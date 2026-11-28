@@ -10,6 +10,12 @@ Scope: sistema-agenciador only, PR #2. No Production changes.
 - Preview deployment dpl_53LXEaeSeyJ9FDj41sKdYA8g8hMH READY, SHA 9b10c0f7a9f54aa4b4c6b459446e29c5378484b9, not Production. Re-attest for final SHA.
 - Neon project shiny-waterfall-35503890, isolated branch br-damp-bar-b60ylf1z, endpoint ep-spring-sun-b6kyphkb. Runtime API auth=no_login. Vercel DATABASE_URL is nonfunctional; AGENCY_DB_HOST attested. No independent login or real Auth0 E2E.
 
+## Superseding evidence — SDK-only
+- SHA d0ad524b521b29a1333ad6f0f5fddb504e38927b, run 46117221918: both foundation and infrastructure-tooling PASS on Node 26; both lockfiles and audits passed. The two vulnerable CLI packages were removed, not patched. The historical candidate remains rejected.
+- Vercel deployment dpl_Ag4iA2CssdUNJhz1xRthCgvwBE4k READY at that SHA. Stable branch alias verified. APP_BASE_URL configured in Preview only; a subsequent deployment must incorporate it.
+- Rechecked main: unprotected, zero rulesets. Runtime authentication remains no_login; credential activation blocked. Auth0 administrative access unavailable. Production HOLD.
+- New local synthetic HTTP 401 test and additional runtime/group role checks are pending CI. Local 401 does not constitute real Auth0/Neon E2E.
+
 ## Required repository controls (proposed, not applied)
 Protect refs/heads/main, require PRs and up-to-date required checks foundation and infrastructure-tooling (select exact check names from GitHub). Require resolution of review threads, prevent force pushes/deletion, no admin bypass. A single maintainer cannot approve their own PR; choose an enforceable approval policy consistent with available reviewers and plan, and document that limitation. Add an independently trusted integrated-auth check before operational release; never use a successful mock or a documentary attestation as real E2E. Do not merge either overlapping draft without reconciliation.
 

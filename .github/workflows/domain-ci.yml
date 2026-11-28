@@ -42,6 +42,30 @@ jobs:
           done
           status=$(curl -sS -o /tmp/agenciador-auth.json -w '%{http_code}' http://127.0.0.1:3000/api/private/authorization)
           test "$status" = 503
+      - name: Verify anonymous HTTP 401 with synthetic local configuration
+        shell: bash
+        env:
+          AUTH0_DOMAIN: example.auth0.com
+          AUTH0_ISSUER: https://example.auth0.com/
+          AUTH0_CLIENT_ID: synthetic-local-client
+          AUTH0_CLIENT_SECRET: synthetic-local-not-a-real-secret
+          AUTH0_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+          APP_BASE_URL: http://localhost:3001
+          AGENCY_OWNER_SUB: synthetic|owner
+        run: |
+          set -euo pipefail
+          unset VERCEL VERCEL_ENV DATABASE_URL AGENCY_DB_HOST
+          npm run start -- --hostname localhost --port 3001 > /tmp/agenciador-local-auth.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 40); do
+            if curl -s -o /dev/null http://localhost:3001/; then break; fi
+            sleep 1
+          done
+          status=$(curl -sS -o /tmp/agenciador-local-auth.json -D /tmp/agenciador-local-auth.headers -w '%{http_code}' http://localhost:3001/api/private/authorization)
+          test "$status" = 401
+          node -e 'const a=JSON.parse(require("node:fs").readFileSync("/tmp/agenciador-local-auth.json","utf8")); if (a.authorized!==false) process.exit(1)'
+          grep -qi '^cache-control:.*no-store' /tmp/agenciador-local-auth.headers
   infrastructure-tooling:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
