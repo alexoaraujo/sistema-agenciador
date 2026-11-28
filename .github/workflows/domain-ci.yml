@@ -19,4 +19,20 @@ jobs:
       # Temporary until a reviewed package-lock.json is committed; no deploy/publishing.
       - run: npm install --no-audit --no-fund
       - run: npm test
+      - run: npm run typecheck
+      - run: npm run cli:neon
+      - run: npm run cli:vercel
       - run: npm run build
+      - name: Verify fail-closed HTTP without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run start -- --hostname 127.0.0.1 --port 3000 > /tmp/agenciador-next.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 40); do
+            if curl -s -o /dev/null http://127.0.0.1:3000/; then break; fi
+            sleep 1
+          done
+          status=$(curl -sS -o /tmp/agenciador-auth.json -w '%{http_code}' http://127.0.0.1:3000/api/private/authorization)
+          test "$status" = 503
