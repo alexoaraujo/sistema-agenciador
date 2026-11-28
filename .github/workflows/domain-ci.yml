@@ -63,3 +63,50 @@ jobs:
       - run: npm run cli:neon
       - run: npm run cli:vercel
       - run: git diff --exit-code -- package-lock.json
+  tooling-remediation-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '26'
+      - name: Resolve compatible candidate without lifecycle scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/infra-candidate"
+          mkdir -p "$dir"
+          cp tools/infra/package.json tools/infra/package-lock.json "$dir/"
+          cd "$dir"
+          npm install --save-dev --save-exact --package-lock-only --ignore-scripts --no-audit --no-fund vercel@68 neon@9
+          npm audit fix --package-lock-only --ignore-scripts --no-fund || true
+          node -e 'const p=require("./package.json"); console.log(JSON.stringify(p.devDependencies,null,2))'
+      - name: Audit candidate (high and critical block)
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/infra-candidate"
+          npm audit --package-lock-only --audit-level=high --json > audit.json
+      - name: Verify candidate install and CLI smoke tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/infra-candidate"
+          npm ci --no-audit --no-fund
+          npm run cli:neon
+          npm run cli:vercel
+          node --input-type=module -e "const n=await import('@neon/sdk'); if(typeof n.createNeonClient!=='function') process.exit(1); await import('@vercel/sdk');"
+      - name: Publish candidate for review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tooling-remediation-candidate
+          path: |
+            ${{ runner.temp }}/infra-candidate/package.json
+            ${{ runner.temp }}/infra-candidate/package-lock.json
+            ${{ runner.temp }}/infra-candidate/audit.json
+          if-no-files-found: error
+          retention-days: 7
