@@ -11,17 +11,24 @@
     "build": "next build",
     "start": "next start",
     "test": "node --test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "cli:neon": "neon --version",
+    "cli:vercel": "vercel --version"
   },
   "dependencies": {
     "next": "16.4.6",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "@auth0/nextjs-auth0": "4.33.0",
+    "@neondatabase/serverless": "1.2.1"
   },
   "devDependencies": {
     "@types/node": "^26.0.0",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "@vercel/sdk": "1.28.68",
+    "neon": "9.10.0",
+    "vercel": "68.0.0"
   }
 }
