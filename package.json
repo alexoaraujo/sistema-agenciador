@@ -11,9 +11,7 @@
     "build": "next build",
     "start": "next start",
     "test": "node --test",
-    "typecheck": "tsc --noEmit",
-    "cli:neon": "neon --version",
-    "cli:vercel": "vercel --version"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "next": "16.4.6",
@@ -26,10 +24,6 @@
     "@types/node": "^26.0.0",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "typescript": "5.9.3",
-    "@vercel/sdk": "1.28.68",
-    "neon": "9.10.0",
-    "vercel": "68.0.0",
-    "@neon/sdk": "7.16.0"
+    "typescript": "5.9.3"
   }
 }
