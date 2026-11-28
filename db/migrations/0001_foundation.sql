@@ -1,4 +1,4 @@
--- PostgreSQL 18. Apply only to isolated development database after review.
+-- PostgreSQL 19 target. UNTESTED: apply only to a disposable Neon PG19 branch after review; never to production.
 BEGIN;
 CREATE SCHEMA agency;
 REVOKE ALL ON SCHEMA agency FROM PUBLIC;
