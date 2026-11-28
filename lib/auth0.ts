@@ -1,0 +1,16 @@
+import { Auth0Client } from "@auth0/nextjs-auth0/server";
+
+export function authConfig() {
+  const { AUTH0_DOMAIN: domain, AUTH0_CLIENT_ID: clientId, AUTH0_CLIENT_SECRET: clientSecret, AUTH0_SECRET: secret, APP_BASE_URL: appBaseUrl, AUTH0_ISSUER: issuer, AGENCY_OWNER_SUB: subject } = process.env;
+  if (!domain || !clientId || !clientSecret || !secret || !appBaseUrl || !issuer || !subject) return null;
+  if (!/^[a-z0-9][a-z0-9.-]*\.auth0\.com$/.test(domain) || issuer !== `https://${domain}/` || !/^[0-9a-f]{64}$/i.test(secret) || subject.trim() !== subject) return null;
+  try {
+    const url = new URL(appBaseUrl);
+    if (url.origin !== appBaseUrl || url.username || url.password || (url.protocol !== "https:" && !(url.protocol === "http:" && url.hostname === "localhost" && !process.env.VERCEL))) return null;
+  } catch { return null; }
+  return {domain, clientId, clientSecret, secret, appBaseUrl, issuer, subject};
+}
+
+export function authClient(config: NonNullable<ReturnType<typeof authConfig>>) {
+  return new Auth0Client({domain: config.domain, clientId: config.clientId, clientSecret: config.clientSecret, secret: config.secret, appBaseUrl: config.appBaseUrl, enableAccessTokenEndpoint: false, authorizationParameters: {scope: "openid profile"}, session: {rolling: true, inactivityDuration: 1800, absoluteDuration: 28800}});
+}
