@@ -7,13 +7,10 @@
     "node": ">=26 <27"
   },
   "scripts": {
-    "cli:neon": "neon --version",
-    "cli:vercel": "vercel --version"
+    "sdk:check": "node --input-type=module -e \"const n=await import('@neon/sdk'); if(typeof n.createNeonClient!=='function') process.exit(1); await import('@vercel/sdk');\""
   },
   "devDependencies": {
     "@neon/sdk": "7.16.0",
-    "@vercel/sdk": "1.28.68",
-    "neon": "9.10.0",
-    "vercel": "68.0.0"
+    "@vercel/sdk": "1.28.68"
   }
 }
