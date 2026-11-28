@@ -1,4 +1,4 @@
-name: Domain CI
+name: Foundation CI
 on:
   pull_request:
   push:
@@ -6,12 +6,17 @@ on:
 permissions:
   contents: read
 jobs:
-  domain:
+  foundation:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: node --version
-      - run: node --test
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '26'
+      # Temporary until a reviewed package-lock.json is committed; no deploy/publishing.
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
