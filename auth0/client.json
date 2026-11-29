@@ -1,0 +1,16 @@
+{
+  "client_id": "https://raw.githubusercontent.com/alexoaraujo/sistema-agenciador/auth0-cimd-preview/auth0/client.json",
+  "client_name": "Sistema Agenciador - CIMD Preview",
+  "description": "Cliente publico experimental para validacao CIMD; nao substitui o cliente web confidencial.",
+  "application_type": "web",
+  "redirect_uris": [
+    "https://sistema-agenciador-git-feat-p0-domain-foundation-aoa4.vercel.app/auth/callback"
+  ],
+  "grant_types": [
+    "authorization_code"
+  ],
+  "response_types": [
+    "code"
+  ],
+  "token_endpoint_auth_method": "none"
+}
