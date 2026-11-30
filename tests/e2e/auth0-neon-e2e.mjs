@@ -241,12 +241,15 @@ async function login(context, username, password) {
   });
 
   await page.locator('button[type="submit"]:visible').first().click();
-  const callbackUrl = await Promise.race([
-    callbackReady,
-    page.waitForTimeout(60_000).then(() => {
-      throw new Error("AUTH0_CALLBACK_REDIRECT_NOT_CAPTURED");
-    }),
-  ]);
+  let callbackTimer;
+  const callbackTimeout = new Promise((_, reject) => {
+    callbackTimer = setTimeout(
+      () => reject(new Error("AUTH0_CALLBACK_REDIRECT_NOT_CAPTURED")),
+      60_000,
+    );
+  });
+  const callbackUrl = await Promise.race([callbackReady, callbackTimeout])
+    .finally(() => clearTimeout(callbackTimer));
   console.log("PASS_AUTH0_CALLBACK_REDIRECT_CAPTURED");
 
   await ensureVercelOidcToken();
