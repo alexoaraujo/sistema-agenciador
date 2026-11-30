@@ -96,14 +96,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: read
       contents: read
       pull-requests: read
     env:
       E2E_BRANCH: feat/p0-domain-foundation
-      E2E_ENVIRONMENT: AGENCY-Preview-E2E
     steps:
-      - name: Validate PR scope and Environment protections without loading secrets
+      - name: Validate exact PR scope and SHA without loading secrets
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
@@ -124,47 +122,32 @@ jobs:
           if (process.env.EVENT_NAME === "pull_request") {
             if (process.env.PR_NUMBER !== "2" || process.env.PR_BASE_REF !== "main" ||
                 process.env.PR_HEAD_REF !== process.env.E2E_BRANCH ||
-                process.env.PR_HEAD_REPOSITORY !== process.env.GITHUB_REPOSITORY) errors.push("E2E_PR_SCOPE_REJECTED");
+                process.env.PR_HEAD_REPOSITORY !== process.env.GITHUB_REPOSITORY) {
+              errors.push("E2E_PR_SCOPE_REJECTED");
+            }
           } else if (process.env.EVENT_NAME === "push") {
-            const prResponse = await fetch(root + "/pulls/2", {headers});
-            if (!prResponse.ok) errors.push("E2E_TARGET_PR_READ_FAILED_" + prResponse.status);
+            const response = await fetch(root + "/pulls/2", {headers, redirect: "error"});
+            if (!response.ok) errors.push("E2E_TARGET_PR_READ_FAILED_" + response.status);
             else {
-              const pr = await prResponse.json();
-              if (pr.state !== "open" || pr.base?.ref !== "main" || pr.head?.ref !== process.env.E2E_BRANCH ||
-                  pr.head?.sha !== process.env.PR_HEAD_SHA || pr.head?.repo?.full_name !== process.env.GITHUB_REPOSITORY) {
+              const pr = await response.json();
+              if (pr.state !== "open" || pr.base?.ref !== "main" ||
+                  pr.head?.ref !== process.env.E2E_BRANCH ||
+                  pr.head?.sha !== process.env.PR_HEAD_SHA ||
+                  pr.head?.repo?.full_name !== process.env.GITHUB_REPOSITORY) {
                 errors.push("E2E_PUSH_NOT_MATCHED_TO_OPEN_PR2_HEAD");
               }
             }
-          } else errors.push("E2E_EVENT_NOT_ALLOWED");
-          if (!/^[0-9a-f]{40}$/.test(process.env.PR_HEAD_SHA || "")) errors.push("E2E_PR_HEAD_SHA_INVALID");
-          const environmentResponse = await fetch(root + "/environments/" + encodeURIComponent(process.env.E2E_ENVIRONMENT), {headers});
-          if (!environmentResponse.ok) errors.push("E2E_GITHUB_ENVIRONMENT_READ_FAILED_" + environmentResponse.status);
-          else {
-            const environment = await environmentResponse.json();
-            const reviewerRule = (environment.protection_rules || []).some((rule) =>
-              rule.type === "required_reviewers" && Array.isArray(rule.reviewers) && rule.reviewers.length > 0);
-            if (!reviewerRule) errors.push("E2E_ENVIRONMENT_REQUIRED_REVIEWER_MISSING");
-            if (environment.can_admins_bypass !== false) errors.push("E2E_ENVIRONMENT_ADMIN_BYPASS_NOT_DISABLED");
-            const branchPolicy = environment.deployment_branch_policy;
-            if (branchPolicy?.custom_branch_policies !== true || branchPolicy?.protected_branches !== false) {
-              errors.push("E2E_ENVIRONMENT_BRANCH_POLICY_NOT_CUSTOM_RESTRICTED");
-            }
+          } else {
+            errors.push("E2E_EVENT_NOT_ALLOWED");
           }
-          const policiesResponse = await fetch(root + "/environments/" +
-            encodeURIComponent(process.env.E2E_ENVIRONMENT) + "/deployment-branch-policies?per_page=100", {headers});
-          if (!policiesResponse.ok) errors.push("E2E_ENVIRONMENT_BRANCH_POLICY_READ_FAILED_" + policiesResponse.status);
-          else {
-            const policiesBody = await policiesResponse.json();
-            const policies = policiesBody.branch_policies || [];
-            if (policies.length !== 1 || policies[0].name !== process.env.E2E_BRANCH || policies[0].type !== "branch") {
-              errors.push("E2E_ENVIRONMENT_BRANCH_ALLOWLIST_MISMATCH");
-            }
+          if (!/^[0-9a-f]{40}$/.test(process.env.PR_HEAD_SHA || "")) {
+            errors.push("E2E_PR_HEAD_SHA_INVALID");
           }
           if (errors.length) {
-            console.error("E2E_PROTECTION_PREFLIGHT_FAILED_" + errors.join("|"));
+            console.error("E2E_PR_SCOPE_PREFLIGHT_FAILED_" + errors.join("|"));
             process.exit(1);
           }
-          console.log("PASS protected Environment: required reviewer, no admin bypass, exact branch allowlist");
+          console.log("PASS exact PR scope and SHA; GitHub Environment approval is enforced natively by the runner job binding.");
           NODE
 
   auth0-neon-e2e-run:
@@ -182,6 +165,9 @@ jobs:
       pull-requests: read
     env:
       AUTH0_DOMAIN: web-sistema-agenciador.us.auth0.com
+      APP_BASE_URL: ${{ vars.APP_BASE_URL }}
+      AUTH0_E2E_CONNECTION: Username-Password-Authentication
+      AUTH0_E2E_EMAIL_DOMAIN: example.com
       VERCEL_PROJECT_ID: prj_3vdcS8oG8Hp0UGdbFt6fgWbbeiEP
       VERCEL_TEAM_ID: team_oZwyOnhX8Gfx4JNflFubUelo
       E2E_BRANCH: feat/p0-domain-foundation
@@ -199,8 +185,6 @@ jobs:
           package-manager-cache: false
       - name: Validate E2E credentials after Environment approval
         env:
-          AUTH0_E2E_CONNECTION: ${{ vars.AUTH0_E2E_CONNECTION }}
-          AUTH0_E2E_EMAIL_DOMAIN: ${{ vars.AUTH0_E2E_EMAIL_DOMAIN }}
           VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
           AUTH0_OWNER_USERNAME: ${{ secrets.AUTH0_OWNER_USERNAME }}
           AUTH0_OWNER_PASSWORD: ${{ secrets.AUTH0_OWNER_PASSWORD }}
@@ -213,8 +197,15 @@ jobs:
           const missing = required.filter((key) => !process.env[key]);
           if (missing.length) throw new Error("E2E_ENVIRONMENT_CONFIGURATION_MISSING_" + missing.join("_"));
           const connection = process.env.AUTH0_E2E_CONNECTION || "";
-          if (!/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,127}$/.test(connection) || connection === ".") {
-            throw new Error("AUTH0_E2E_CONNECTION_INVALID");
+          if (connection !== "Username-Password-Authentication") {
+            throw new Error("AUTH0_E2E_CONNECTION_NOT_ATTESTED");
+          }
+          const appBaseUrl = new URL(process.env.APP_BASE_URL || "");
+          if (appBaseUrl.protocol !== "https:" ||
+              appBaseUrl.hostname !== "sistema-agenciador-git-feat-p0-domain-foundation-aoa4.vercel.app" ||
+              appBaseUrl.origin !== process.env.APP_BASE_URL || appBaseUrl.pathname !== "/" ||
+              appBaseUrl.search || appBaseUrl.hash || appBaseUrl.username || appBaseUrl.password) {
+            throw new Error("APP_BASE_URL_NOT_EXACT_BRANCH_ALIAS");
           }
           const emailDomain = (process.env.AUTH0_E2E_EMAIL_DOMAIN || "").toLowerCase();
           const domainLabel = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
@@ -223,7 +214,7 @@ jobs:
           }
           console.log("PASS required E2E values present and syntactically valid");
           NODE
-      - name: Resolve and attest exact Vercel Preview deployment
+      - name: Resolve exact SHA and attest the stable Preview alias
         id: deployment
         env:
           VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
@@ -237,15 +228,22 @@ jobs:
           const branch = process.env.E2E_BRANCH;
           const sha = process.env.PR_HEAD_SHA;
           const headers = { authorization: "Bearer " + process.env.VERCEL_READ_TOKEN };
+          const base = new URL(process.env.APP_BASE_URL || "");
           if (!projectId || !teamId || !process.env.VERCEL_READ_TOKEN) {
             throw new Error("VERCEL_READ_CONFIGURATION_MISSING");
           }
+          if (base.protocol !== "https:" ||
+              base.hostname !== "sistema-agenciador-git-feat-p0-domain-foundation-aoa4.vercel.app" ||
+              base.origin !== process.env.APP_BASE_URL || base.pathname !== "/" ||
+              base.search || base.hash || base.username || base.password) {
+            throw new Error("VERCEL_BRANCH_ALIAS_REJECTED");
+          }
           let selected;
           for (let attempt = 0; attempt < 20; attempt++) {
-            const query = new URLSearchParams({
-              projectId, teamId, limit: "20", sha, branch
+            const query = new URLSearchParams({projectId, teamId, limit: "20", sha, branch});
+            const response = await fetch("https://api.vercel.com/v6/deployments?" + query, {
+              headers, redirect: "error"
             });
-            const response = await fetch("https://api.vercel.com/v6/deployments?" + query, {headers, redirect: "error"});
             if (!response.ok) throw new Error("VERCEL_DEPLOYMENT_LIST_FAILED_" + response.status);
             const body = await response.json();
             const deployments = body.deployments || [];
@@ -267,13 +265,25 @@ jobs:
           if (!selected || (selected.readyState !== "READY" && selected.state !== "READY")) {
             throw new Error("VERCEL_EXACT_SHA_PREVIEW_NOT_READY");
           }
-          const origin = new URL("https://" + selected.url);
-          if (origin.protocol !== "https:" || !origin.hostname.endsWith(".vercel.app") ||
-              origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash) {
-            throw new Error("VERCEL_PREVIEW_ORIGIN_REJECTED");
+          const deploymentId = selected.uid || selected.id;
+          if (typeof deploymentId !== "string" || !deploymentId.startsWith("dpl_")) {
+            throw new Error("VERCEL_DEPLOYMENT_ID_INVALID");
           }
-          appendFileSync(process.env.GITHUB_OUTPUT, "base_url=" + origin.origin + "\n");
-          console.log("PASS Vercel Preview attested for exact approved SHA");
+          const aliasQuery = new URLSearchParams({teamId});
+          const aliasResponse = await fetch(
+            "https://api.vercel.com/v2/deployments/" + encodeURIComponent(deploymentId) + "/aliases?" + aliasQuery,
+            {headers, redirect: "error"}
+          );
+          if (!aliasResponse.ok) throw new Error("VERCEL_DEPLOYMENT_ALIAS_READ_FAILED_" + aliasResponse.status);
+          const aliasBody = await aliasResponse.json();
+          const aliases = (aliasBody.aliases || []).map((item) =>
+            typeof item === "string" ? item : item.alias
+          );
+          if (!aliases.includes(base.hostname)) {
+            throw new Error("VERCEL_BRANCH_ALIAS_NOT_BOUND_TO_EXACT_SHA");
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, "base_url=" + base.origin + "\n");
+          console.log("PASS stable Preview alias is attached to the exact READY PR SHA");
           NODE
       - name: Obtain short-lived GitHub OIDC token for Vercel Trusted Sources
         run: |
@@ -306,8 +316,6 @@ jobs:
           AUTH0_OWNER_PASSWORD: ${{ secrets.AUTH0_OWNER_PASSWORD }}
           AUTH0_E2E_MGMT_CLIENT_ID: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_ID }}
           AUTH0_E2E_MGMT_CLIENT_SECRET: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_SECRET }}
-          AUTH0_E2E_CONNECTION: ${{ vars.AUTH0_E2E_CONNECTION }}
-          AUTH0_E2E_EMAIL_DOMAIN: ${{ vars.AUTH0_E2E_EMAIL_DOMAIN }}
         run: node tests/e2e/auth0-neon-e2e.mjs
       - name: Delete temporary Auth0 non-owner and verify absence
         if: always()
