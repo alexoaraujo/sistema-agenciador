@@ -39,7 +39,8 @@ export async function verifyDatabaseOwner(issuer: string, subject: string): Prom
       AND NOT has_table_privilege(current_user,to_regclass('agency.loads'),'INSERT,UPDATE,DELETE,TRUNCATE')
       AND NOT has_table_privilege(current_user,to_regclass('agency.freights'),'INSERT,UPDATE,DELETE,TRUNCATE')
       AND (
-        (SELECT count(*)=21 AND coalesce(bool_and(
+        (
+          (SELECT count(*)=21 AND coalesce(bool_and(
           p.prosecdef AND pg_get_userbyid(p.proowner)='agenciador_owner'
           AND p.proconfig=ARRAY['search_path=pg_catalog, pg_temp']
           AND has_function_privilege(current_user,p.oid,'EXECUTE')
@@ -71,6 +72,7 @@ export async function verifyDatabaseOwner(issuer: string, subject: string): Prom
         AND NOT has_function_privilege(current_user,to_regprocedure('agency.confirm_freight(uuid)'),'EXECUTE')
         AND NOT has_function_privilege(current_user,to_regprocedure('agency.record_commission_receipt(uuid,bigint,text,timestamp with time zone)'),'EXECUTE')
         AND NOT has_function_privilege(current_user,to_regprocedure('agency.reverse_commission_receipt(uuid,text,timestamp with time zone)'),'EXECUTE')
+        )
       ) AS schema_ready
       FROM pg_roles r WHERE r.rolname = session_user\`
   ]);
