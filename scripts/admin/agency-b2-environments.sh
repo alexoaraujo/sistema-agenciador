@@ -11,6 +11,9 @@ BUCKET_ID=559262fbf4512aaeaa280611
 PREFIX=sistema-agenciador/backups/
 REGION=us-east-005
 ENDPOINT=https://s3.us-east-005.backblazeb2.com
+WRITE_KEY_ID=005522b41aea8610000000013
+READ_KEY_ID=005522b41aea8610000000014
+RESTORE_KEY_ID=005522b41aea8610000000015
 SOURCE_HOST=ep-mute-lab-b6pm6iwg.c-2.sa-east-1.aws.neon.tech
 TARGET_HOST=ep-weathered-bread-b63z2akl.c-2.sa-east-1.aws.neon.tech
 die(){ echo "BLOCKED_$1" >&2; exit 1; }
@@ -28,6 +31,7 @@ raise SystemExit(0 if ok else 1)
 ' "$2" "$3" "$4"
 }
 valid_days(){ [[ "$1" =~ ^[1-9][0-9]?$ ]] && (( 10#$1 <= 90 )); }
+valid_key_id(){ [[ "$1" =~ ^[0-9a-f]{25}$ ]]; }
 valid_public(){ [[ "$1" =~ ^age1[0-9a-z]{58}$ ]]; }
 valid_private(){ [[ "$1" =~ ^AGE-SECRET-KEY-1[0-9A-Z]+$ ]]; }
 
@@ -42,6 +46,7 @@ self_test(){
   bad="postgresql://agenciador_backup_login:synthetic@$SOURCE_HOST/agenciador_db?sslmode=verify-full"
   if valid_url "$bad" "$SOURCE_HOST" agenciador_db agenciador_backup_login; then die SELFTEST_NO_CHANNEL_BINDING_ACCEPTED; fi
   valid_days 1 && valid_days 30 && valid_days 90 || die SELFTEST_DAYS_VALID
+  valid_key_id "$WRITE_KEY_ID" && valid_key_id "$READ_KEY_ID" && valid_key_id "$RESTORE_KEY_ID" || die SELFTEST_B2_KEY_IDS
   if valid_days 0 || valid_days 91 || valid_days 030; then die SELFTEST_DAYS_INVALID; fi
   pub="age1$(printf 'a%.0s' {1..58})"; priv="AGE-SECRET-KEY-1$(printf 'A%.0s' {1..58})"
   valid_public "$pub" && valid_private "$priv" || die SELFTEST_AGE_KEYS
@@ -51,10 +56,12 @@ plan(){
   echo "Repository: $REPO"
   echo "Environments: $BACKUP, $READBACK, $RESTORE"
   echo "Protection: reviewer alexoaraujo; self-review allowed; bypass disabled; only main"
-  echo "Backup secrets: AGENCY_B2_WRITE_KEY_ID AGENCY_B2_WRITE_KEY AGENCY_BACKUP_RECIPIENT_PUBLIC_KEY AGENCY_BACKUP_DATABASE_URL"
-  echo "Readback secrets: AGENCY_B2_READ_KEY_ID AGENCY_B2_READ_KEY"
-  echo "Restore secrets: AGENCY_RESTORE_DATABASE_URL AGENCY_BACKUP_DECRYPTION_KEY"
-  echo "Bucket variables: AGENCY_B2_BUCKET AGENCY_B2_BUCKET_ID AGENCY_B2_PREFIX AGENCY_B2_REGION AGENCY_B2_ENDPOINT"
+  echo "Backup variables: AGENCY_B2_WRITE_KEY_ID AGENCY_B2_BUCKET AGENCY_B2_BUCKET_ID AGENCY_B2_PREFIX AGENCY_B2_REGION AGENCY_B2_ENDPOINT AGENCY_B2_RETENTION_DAYS"
+  echo "Backup secrets: AGENCY_B2_WRITE_KEY AGENCY_BACKUP_RECIPIENT_PUBLIC_KEY AGENCY_BACKUP_DATABASE_URL"
+  echo "Readback variables: AGENCY_B2_READ_KEY_ID plus bucket binding variables"
+  echo "Readback secrets: AGENCY_B2_READ_KEY"
+  echo "Restore variables: AGENCY_B2_RESTORE_KEY_ID plus bucket binding variables"
+  echo "Restore secrets: AGENCY_B2_RESTORE_KEY AGENCY_RESTORE_DATABASE_URL AGENCY_BACKUP_DECRYPTION_KEY"
   echo "Retention: explicitly chosen from 1 to 90 Compliance days"
 }
 admin_check(){
@@ -138,31 +145,42 @@ apply(){
   read -r -p "Type APPLY B2 ENVIRONMENTS: " confirm </dev/tty || die CONFIRMATION
   [[ "$confirm" == "APPLY B2 ENVIRONMENTS" ]] || die NOT_CONFIRMED
   for env in "$BACKUP" "$READBACK" "$RESTORE"; do configure_env "$env"; done
-  for env in "$BACKUP" "$READBACK"; do
+  for env in "$BACKUP" "$READBACK" "$RESTORE"; do
     setvar "$env" AGENCY_B2_BUCKET "$BUCKET"
     setvar "$env" AGENCY_B2_BUCKET_ID "$BUCKET_ID"
     setvar "$env" AGENCY_B2_PREFIX "$PREFIX"
     setvar "$env" AGENCY_B2_REGION "$REGION"
     setvar "$env" AGENCY_B2_ENDPOINT "$ENDPOINT"
   done
+  setvar "$BACKUP" AGENCY_B2_WRITE_KEY_ID "$WRITE_KEY_ID"
+  setvar "$READBACK" AGENCY_B2_READ_KEY_ID "$READ_KEY_ID"
+  setvar "$RESTORE" AGENCY_B2_RESTORE_KEY_ID "$RESTORE_KEY_ID"
   setvar "$BACKUP" AGENCY_B2_RETENTION_DAYS "$days"
-  secrets "$BACKUP" AGENCY_B2_WRITE_KEY_ID AGENCY_B2_WRITE_KEY AGENCY_BACKUP_RECIPIENT_PUBLIC_KEY AGENCY_BACKUP_DATABASE_URL
-  secrets "$READBACK" AGENCY_B2_READ_KEY_ID AGENCY_B2_READ_KEY
-  secrets "$RESTORE" AGENCY_RESTORE_DATABASE_URL AGENCY_BACKUP_DECRYPTION_KEY
-  verify_env "$BACKUP" AGENCY_B2_WRITE_KEY_ID AGENCY_B2_WRITE_KEY AGENCY_BACKUP_RECIPIENT_PUBLIC_KEY AGENCY_BACKUP_DATABASE_URL
-  verify_env "$READBACK" AGENCY_B2_READ_KEY_ID AGENCY_B2_READ_KEY
-  verify_env "$RESTORE" AGENCY_RESTORE_DATABASE_URL AGENCY_BACKUP_DECRYPTION_KEY
+  secrets "$BACKUP" AGENCY_B2_WRITE_KEY AGENCY_BACKUP_RECIPIENT_PUBLIC_KEY AGENCY_BACKUP_DATABASE_URL
+  secrets "$READBACK" AGENCY_B2_READ_KEY
+  secrets "$RESTORE" AGENCY_B2_RESTORE_KEY AGENCY_RESTORE_DATABASE_URL AGENCY_BACKUP_DECRYPTION_KEY
+  verify_env "$BACKUP" AGENCY_B2_WRITE_KEY AGENCY_BACKUP_RECIPIENT_PUBLIC_KEY AGENCY_BACKUP_DATABASE_URL
+  verify_env "$READBACK" AGENCY_B2_READ_KEY
+  verify_env "$RESTORE" AGENCY_B2_RESTORE_KEY AGENCY_RESTORE_DATABASE_URL AGENCY_BACKUP_DECRYPTION_KEY
   verify_var "$BACKUP" AGENCY_B2_BUCKET "$BUCKET"
   verify_var "$BACKUP" AGENCY_B2_BUCKET_ID "$BUCKET_ID"
   verify_var "$BACKUP" AGENCY_B2_PREFIX "$PREFIX"
   verify_var "$BACKUP" AGENCY_B2_REGION "$REGION"
   verify_var "$BACKUP" AGENCY_B2_ENDPOINT "$ENDPOINT"
+  verify_var "$BACKUP" AGENCY_B2_WRITE_KEY_ID "$WRITE_KEY_ID"
   verify_var "$BACKUP" AGENCY_B2_RETENTION_DAYS "$days"
   verify_var "$READBACK" AGENCY_B2_BUCKET "$BUCKET"
   verify_var "$READBACK" AGENCY_B2_BUCKET_ID "$BUCKET_ID"
   verify_var "$READBACK" AGENCY_B2_PREFIX "$PREFIX"
   verify_var "$READBACK" AGENCY_B2_REGION "$REGION"
   verify_var "$READBACK" AGENCY_B2_ENDPOINT "$ENDPOINT"
+  verify_var "$READBACK" AGENCY_B2_READ_KEY_ID "$READ_KEY_ID"
+  verify_var "$RESTORE" AGENCY_B2_BUCKET "$BUCKET"
+  verify_var "$RESTORE" AGENCY_B2_BUCKET_ID "$BUCKET_ID"
+  verify_var "$RESTORE" AGENCY_B2_PREFIX "$PREFIX"
+  verify_var "$RESTORE" AGENCY_B2_REGION "$REGION"
+  verify_var "$RESTORE" AGENCY_B2_ENDPOINT "$ENDPOINT"
+  verify_var "$RESTORE" AGENCY_B2_RESTORE_KEY_ID "$RESTORE_KEY_ID"
   echo PASS_AGENCY_B2_ENVIRONMENTS_REGULARIZED
 }
 mode=--plan
