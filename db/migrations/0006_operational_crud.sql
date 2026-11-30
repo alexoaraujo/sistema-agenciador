@@ -366,12 +366,12 @@ BEGIN
  SELECT * INTO existing FROM agency.commission_receipts WHERE reference=p_reference;
  IF FOUND THEN
   IF existing.freight_id=p_freight AND existing.amount_cents=p_amount AND existing.received_at=p_received_at THEN RETURN existing.id; END IF;
-  RAISE EXCEPTION USING ERRCODE='23505', MESSAGE='IDEMPOTENCY_CONFLICT';
+  RAISE EXCEPTION 'IDEMPOTENCY_CONFLICT';
  END IF;
  IF f.status NOT IN ('confirmed','collecting','in_transit','delivered') THEN RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='RECEIPT_BLOCKED'; END IF;
  SELECT coalesce(sum(signed_cents),0) INTO v_total FROM agency.commission_ledger WHERE freight_id=p_freight;
  IF v_total<>f.received_cents THEN RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='RECEIPT_BALANCE_MISMATCH'; END IF;
- IF p_amount>f.commission_cents-f.received_cents THEN RAISE EXCEPTION USING ERRCODE='23514', MESSAGE='OVERPAYMENT'; END IF;
+ IF p_amount>f.commission_cents-f.received_cents THEN RAISE EXCEPTION 'OVERPAYMENT'; END IF;
  INSERT INTO agency.commission_receipts(freight_id,amount_cents,reference,received_at)
  VALUES(p_freight,p_amount,p_reference,p_received_at) RETURNING id INTO v_receipt_id;
  UPDATE agency.freights SET received_cents=received_cents+p_amount WHERE id=p_freight;
@@ -394,11 +394,11 @@ BEGIN
  SELECT * INTO existing FROM agency.commission_reversals WHERE reference=p_reference;
  IF FOUND THEN
   IF existing.receipt_id=p_receipt AND existing.reversed_at=p_reversed_at THEN RETURN existing.id; END IF;
-  RAISE EXCEPTION USING ERRCODE='23505', MESSAGE='IDEMPOTENCY_CONFLICT';
+  RAISE EXCEPTION 'IDEMPOTENCY_CONFLICT';
  END IF;
  IF f.status NOT IN ('confirmed','collecting','in_transit','delivered') THEN RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='REVERSAL_BLOCKED'; END IF;
  IF EXISTS(SELECT 1 FROM agency.commission_reversals WHERE receipt_id=p_receipt)
- THEN RAISE EXCEPTION USING ERRCODE='23505', MESSAGE='ALREADY_REVERSED'; END IF;
+ THEN RAISE EXCEPTION 'ALREADY_REVERSED'; END IF;
  SELECT coalesce(sum(signed_cents),0) INTO v_total FROM agency.commission_ledger WHERE freight_id=f.id;
  IF v_total<>f.received_cents OR f.received_cents<r.amount_cents
  THEN RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='RECEIPT_BALANCE_MISMATCH'; END IF;
