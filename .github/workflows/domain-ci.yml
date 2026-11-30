@@ -37,7 +37,7 @@ jobs:
           npm run start -- --hostname 127.0.0.1 --port 3000 > /tmp/agenciador-next.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
-          for i in $(seq 1 40); do
+          for _ in $(seq 1 40); do
             if curl -s -o /dev/null http://127.0.0.1:3000/; then break; fi
             sleep 1
           done
@@ -59,7 +59,7 @@ jobs:
           npm run start -- --hostname localhost --port 3001 > /tmp/agenciador-local-auth.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
-          for i in $(seq 1 40); do
+          for _ in $(seq 1 40); do
             if curl -s -o /dev/null http://localhost:3001/; then break; fi
             sleep 1
           done
@@ -108,9 +108,9 @@ jobs:
       VERCEL_TEAM_ID: team_oZwyOnhX8Gfx4JNflFubUelo
       E2E_BRANCH: feat/p0-domain-foundation
       E2E_ENVIRONMENT: AGENCY-Preview-E2E
-      PLAYWRIGHT_HOME: ${{ runner.temp }}/agency-e2e
-      AUTH0_E2E_USER_ID_FILE: ${{ runner.temp }}/auth0-e2e-user-id
-      VERCEL_OIDC_TOKEN_FILE: ${{ runner.temp }}/vercel-oidc-token
+      PLAYWRIGHT_HOME: ${{ github.workspace }}/.e2e-tmp/agency-e2e
+      AUTH0_E2E_USER_ID_FILE: ${{ github.workspace }}/.e2e-tmp/auth0-e2e-user-id
+      VERCEL_OIDC_TOKEN_FILE: ${{ github.workspace }}/.e2e-tmp/vercel-oidc-token
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -239,6 +239,7 @@ jobs:
           NODE
       - name: Obtain short-lived GitHub OIDC token for Vercel Trusted Sources
         run: |
+          mkdir -p "$(dirname "$VERCEL_OIDC_TOKEN_FILE")"
           node --input-type=module <<'NODE'
           import { writeFileSync } from "node:fs";
           const endpoint = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
