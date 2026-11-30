@@ -32,17 +32,6 @@ if (typeof tokenBody.access_token !== "string") throw new Error("AUTH0_CLEANUP_T
 const headers = { authorization: `Bearer ${tokenBody.access_token}` };
 const userPath = `https://${domain}/api/v2/users/${encodeURIComponent(userId)}`;
 
-for (const resource of ["sessions", "refresh-tokens"]) {
-  const response = await fetch(`${userPath}/${resource}`, {
-    method: "DELETE",
-    headers,
-    redirect: "error",
-  });
-  if (!response.ok && response.status !== 404) {
-    throw new Error(`AUTH0_TEMP_USER_${resource.toUpperCase()}_REVOCATION_FAILED_${response.status}`);
-  }
-}
-
 const deletion = await fetch(userPath, { method: "DELETE", headers, redirect: "error" });
 if (!deletion.ok && deletion.status !== 404) {
   throw new Error(`AUTH0_TEMP_USER_DELETE_FAILED_${deletion.status}`);
@@ -52,4 +41,4 @@ if (readback.status !== 404) {
   throw new Error(`AUTH0_TEMP_USER_DELETE_READBACK_FAILED_${readback.status}`);
 }
 rmSync(idFile, { force: true });
-console.log("PASS_AUTH0_TEMP_USER_SESSIONS_REVOKED_AND_USER_DELETED");
+console.log("PASS_AUTH0_TEMP_USER_DELETED_AND_VERIFIED_ABSENT");
