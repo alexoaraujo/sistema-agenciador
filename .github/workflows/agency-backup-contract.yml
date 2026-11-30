@@ -13,6 +13,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Validate B2 environment provisioning helper
+        run: |
+          bash -n scripts/admin/agency-b2-environments.sh
+          bash scripts/admin/agency-b2-environments.sh --self-test
       - run: python3 scripts/validation/agency-external-backup.py selftest
       - run: python3 scripts/validation/agency-b2-scope-test.py
       - name: Audit and exercise corrected PG19 and age with simulated B2
