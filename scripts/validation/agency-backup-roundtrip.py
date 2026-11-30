@@ -118,4 +118,9 @@ COMMIT;""")
             check(not c.call(["docker","ps","-aq","--filter","name=^/"+source+"$"]).strip(),"SYNTHETIC_SOURCE_RESIDUE")
     print("PASS_SYNTHETIC_SOURCE_CLEANUP_NO_REAL_B2_OR_NEON_CONNECTION")
 
-if __name__=="__main__": main()
+if __name__=="__main__":
+    import sys
+    if len(sys.argv)>1:
+        check(sys.argv[1:]==["--candidate-image","agency-pg19-remediation-candidate:local"],"INVALID_CANDIDATE_ARGUMENT")
+        c.PG_IMAGE=sys.argv[2]
+    main()
