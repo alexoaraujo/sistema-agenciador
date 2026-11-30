@@ -198,6 +198,19 @@ async function assertApiStatus(context, expected, label) {
   console.log(`PASS ${label} HTTP ${expected}`);
 }
 
+async function assertDisabledOperationalRoutes(context, expected, label) {
+  for (const resource of ["companies","drivers","vehicles","loads","freights"]) {
+    await ensureVercelOidcToken();
+    const url = new URL("/api/private/operations/" + resource, base).href;
+    const headers = {"x-vercel-trusted-oidc-idp-token":oidcToken,origin:base.origin};
+    const response = await context.request.get(url,{headers,maxRedirects:0});
+    assert.equal(response.status(),expected,label+" GET "+resource);
+    const write = await context.request.post(url,{headers,data:{},maxRedirects:0});
+    assert.equal(write.status(),expected,label+" POST "+resource);
+  }
+  console.log("PASS_DISABLED_OPERATIONAL_ROUTES_"+label+"_"+expected);
+}
+
 async function login(context, username, password) {
   const page = await context.newPage();
   await attachTrustedSourceToPage(page);
@@ -308,6 +321,7 @@ try {
   const anonymousContext = await browser.newContext({ serviceWorkers: "block" });
   await establishVercelAccess(anonymousContext);
   await assertApiStatus(anonymousContext, 401, "anonymous");
+  await assertDisabledOperationalRoutes(anonymousContext,401,"ANONYMOUS");
   await anonymousContext.close();
 
   const token = await managementToken();
@@ -317,6 +331,7 @@ try {
   await establishVercelAccess(nonOwnerContext);
   const nonOwnerPage = await login(nonOwnerContext, tempEmail, tempPassword);
   await assertApiStatus(nonOwnerContext, 403, "temporary non-owner");
+  await assertDisabledOperationalRoutes(nonOwnerContext,403,"NON_OWNER");
   await logoutAndAssert401(nonOwnerContext, nonOwnerPage, "non-owner after logout");
   await nonOwnerContext.close();
 
@@ -328,6 +343,7 @@ try {
     process.env.AUTH0_OWNER_PASSWORD,
   );
   await assertApiStatus(ownerContext, 200, "configured owner");
+  await assertDisabledOperationalRoutes(ownerContext,503,"OWNER_DISABLED");
   await logoutAndAssert401(ownerContext, ownerPage, "owner after logout");
   await ownerContext.close();
 

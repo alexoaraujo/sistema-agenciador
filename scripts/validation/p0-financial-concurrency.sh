@@ -55,6 +55,12 @@ psql_main < db/validation/p0-financial-ledger.sql >/dev/null
 psql_main < db/validation/p1-operational-crud.sql >/dev/null
 test "$(psql_main -Atc "SELECT count(*) FROM agency.companies WHERE name LIKE 'PEOS P1 %'")" = 0
 echo PASS_OPERATIONAL_CRUD_AUTH_RLS_AUDIT_ROLLBACK
+# Clone only the local synthetic database, run real HTTP + PG19, then destroy it.
+psql_db postgres -c 'CREATE DATABASE agency_http_test TEMPLATE agenciador_db' >/dev/null
+AGENCY_HTTP_TEST_CONTAINER="$name" node scripts/validation/p1-operational-http-e2e.mjs
+psql_db postgres -c 'DROP DATABASE agency_http_test' >/dev/null
+test "$(psql_db postgres -Atc "SELECT count(*) FROM pg_database WHERE datname='agency_http_test'")" = 0
+echo PASS_HTTP_FIXTURE_DATABASE_REMOVED
 # Run first connection until it is demonstrably holding the row lock during pg_sleep.
 cat > "$tmp/winner.sql" <<'SQL'
 SET application_name='peos-winner';
