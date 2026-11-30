@@ -53,7 +53,7 @@ COMMIT;
 SQL
 psql_main < db/validation/p0-financial-ledger.sql >/dev/null
 psql_main < db/validation/p1-operational-crud.sql >/dev/null
-test "$(psql_main -Atc \"SELECT count(*) FROM agency.companies WHERE name LIKE 'PEOS P1 %'\")" = 0
+test "$(psql_main -Atc "SELECT count(*) FROM agency.companies WHERE name LIKE 'PEOS P1 %'")" = 0
 echo PASS_OPERATIONAL_CRUD_AUTH_RLS_AUDIT_ROLLBACK
 # Run first connection until it is demonstrably holding the row lock during pg_sleep.
 cat > "$tmp/winner.sql" <<'SQL'
