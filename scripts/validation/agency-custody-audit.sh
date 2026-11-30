@@ -52,14 +52,7 @@ PY
     status=1
   fi
 done
-# Candidate only. Never use with real credentials; adoption requires separate reviewed pin.
-candidate='postgres@sha256:b13f1941cef69ebbd67354088a7c110fa85af3e7ada9fff86f216d3959084c2c'
-echo "SCAN_PG19_CANDIDATE $candidate"
-if "$work/trivy" image --image-src remote --platform linux/amd64 --skip-db-update --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --timeout 5m "$candidate"; then
-  echo "PASS_CANDIDATE_SCAN_NOT_ACTIVATED"
-else
-  echo "BLOCKED_CANDIDATE_SCAN_OR_FINDINGS"
-fi
+# Wrong-architecture Alpine digest retired from candidate scanning.
 # Build and scan a derived candidate without secrets. It is never the active pin.
 if bash scripts/validation/agency-pg19-candidate.sh "$work" "$work/trivy"; then
   echo PASS_PG19_REMEDIATION_CANDIDATE
