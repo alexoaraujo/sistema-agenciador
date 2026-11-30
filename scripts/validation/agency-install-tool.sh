@@ -6,12 +6,24 @@ dest=$2
 mkdir -p "$dest"
 dest=$(realpath "$dest")
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  # Go intentionally creates read-only module cache directories by default.
+  # Limit permission remediation to the private mktemp tree; never chmod shared caches.
+  if ! find "$tmp" -type d -exec chmod u+w {} + || ! rm -rf -- "$tmp" || test -e "$tmp"; then
+    echo BLOCKED_GO_BUILD_CACHE_CLEANUP >&2
+    exit 1
+  fi
+  echo PASS_GO_BUILD_CACHE_CLEANUP
+  exit "$rc"
+}
+trap cleanup EXIT
 curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 \
   https://go.dev/dl/go1.27.4.linux-amd64.tar.gz -o "$tmp/go.tar.gz"
 echo "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  $tmp/go.tar.gz" | sha256sum --check
 tar -xzf "$tmp/go.tar.gz" -C "$tmp"
-export GOTOOLCHAIN=local GOWORK=off GOENV=off GOFLAGS= GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org
+export GOTOOLCHAIN=local GOWORK=off GOENV=off GOFLAGS=-modcacherw GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org
 export GOPRIVATE= GONOPROXY= GONOSUMDB= CGO_ENABLED=0 GOOS=linux GOARCH=amd64
 export GOBIN="$dest" GOMODCACHE="$tmp/modules" GOCACHE="$tmp/cache"
 go="$tmp/go/bin/go"
