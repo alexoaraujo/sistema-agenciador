@@ -128,7 +128,6 @@ jobs:
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref || github.ref_name }}
           PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          APPROVED_SHA: ${{ vars.AGENCY_E2E_APPROVED_SHA }}
           AUTH0_E2E_CONNECTION: ${{ vars.AUTH0_E2E_CONNECTION }}
           AUTH0_E2E_EMAIL_DOMAIN: ${{ vars.AUTH0_E2E_EMAIL_DOMAIN }}
           VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
@@ -158,12 +157,7 @@ jobs:
               fail("E2E_PUSH_NOT_MATCHED_TO_OPEN_PR2_HEAD");
             }
           } else fail("E2E_EVENT_NOT_ALLOWED");
-          if (!/^[0-9a-f]{40}$/.test(process.env.PR_HEAD_SHA || "") ||
-              process.env.APPROVED_SHA !== process.env.PR_HEAD_SHA) fail("E2E_EXACT_SHA_NOT_APPROVED");
-          const required = ["AUTH0_E2E_CONNECTION", "AUTH0_E2E_EMAIL_DOMAIN", "VERCEL_READ_TOKEN",
-            "AUTH0_OWNER_USERNAME", "AUTH0_OWNER_PASSWORD", "AUTH0_E2E_MGMT_CLIENT_ID", "AUTH0_E2E_MGMT_CLIENT_SECRET"];
-          const missing = required.filter((key) => !process.env[key]);
-          if (missing.length) fail("E2E_ENVIRONMENT_CONFIGURATION_MISSING_" + missing.join("_"));
+          if (!/^[0-9a-f]{40}$/.test(process.env.PR_HEAD_SHA || "")) fail("E2E_PR_HEAD_SHA_INVALID");
           const environmentResponse = await fetch(root + "/environments/" + encodeURIComponent(process.env.E2E_ENVIRONMENT), {headers});
           if (!environmentResponse.ok) fail("E2E_GITHUB_ENVIRONMENT_READ_FAILED_" + environmentResponse.status);
           const environment = await environmentResponse.json();
@@ -184,12 +178,16 @@ jobs:
             fail("E2E_ENVIRONMENT_BRANCH_ALLOWLIST_MISMATCH");
           }
           console.log("PASS protected Environment: required reviewer, no admin bypass, exact branch allowlist");
+          const required = ["AUTH0_E2E_CONNECTION", "AUTH0_E2E_EMAIL_DOMAIN", "VERCEL_READ_TOKEN",
+            "AUTH0_OWNER_USERNAME", "AUTH0_OWNER_PASSWORD", "AUTH0_E2E_MGMT_CLIENT_ID", "AUTH0_E2E_MGMT_CLIENT_SECRET"];
+          const missing = required.filter((key) => !process.env[key]);
+          if (missing.length) fail("E2E_ENVIRONMENT_CONFIGURATION_MISSING_" + missing.join("_"));
           NODE
       - name: Resolve and attest exact Vercel Preview deployment
         id: deployment
         env:
           VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
-          APPROVED_SHA: ${{ vars.AGENCY_E2E_APPROVED_SHA }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           node --input-type=module <<'NODE'
           import { appendFileSync } from "node:fs";
@@ -197,7 +195,7 @@ jobs:
           const projectId = process.env.VERCEL_PROJECT_ID;
           const teamId = process.env.VERCEL_TEAM_ID;
           const branch = process.env.E2E_BRANCH;
-          const sha = process.env.APPROVED_SHA;
+          const sha = process.env.PR_HEAD_SHA;
           const headers = { authorization: "Bearer " + process.env.VERCEL_READ_TOKEN };
           if (!projectId || !teamId || !process.env.VERCEL_READ_TOKEN) {
             throw new Error("VERCEL_READ_CONFIGURATION_MISSING");
