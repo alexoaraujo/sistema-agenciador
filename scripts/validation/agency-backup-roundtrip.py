@@ -86,9 +86,13 @@ COMMIT;""")
                 "AGENCY_RESTORE_DATABASE_URL":url("agenciador_restore_login",c.TARGET_HOST,"agenciador_restore_db"),
                 "AGENCY_BACKUP_RECIPIENT_PUBLIC_KEY":recipient,"AGENCY_BACKUP_DECRYPTION_KEY":identity,
                 "AGENCY_B2_RETENTION_DAYS":"1","AWS_ACCESS_KEY_ID":"synthetic-writer"}
+            age_path=shutil.which("age")
+            keygen_path=shutil.which("age-keygen")
+            check(age_path and keygen_path and pathlib.Path(age_path).parent==pathlib.Path(keygen_path).parent,"AGE_TOOLS_NOT_COLOCATED")
+            tool_dir=str(pathlib.Path(age_path).resolve().parent)
             with unittest.mock.patch.dict(os.environ,env,clear=True), unittest.mock.patch.object(c,"pg_command",fake_pg), unittest.mock.patch.object(c,"psql",fake_target), unittest.mock.patch.object(c,"aws",fake_aws), unittest.mock.patch.object(c,"attest_b2",lambda mode: None), contextlib.redirect_stdout(io.StringIO()):
                 # Preserve only PATH for external commands, no GitHub or provider secrets.
-                os.environ["PATH"]="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+                os.environ["PATH"]=tool_dir+":/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
                 for name in ("backup","reader","restore","agency-restore-input"):
                     (tmp/name).mkdir()
                 c.backup(tmp/"backup")

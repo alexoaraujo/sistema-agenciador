@@ -60,5 +60,11 @@ if "$work/trivy" image --image-src remote --platform linux/amd64 --skip-db-updat
 else
   echo "BLOCKED_CANDIDATE_SCAN_OR_FINDINGS"
 fi
+# Build and scan a derived candidate without secrets. It is never the active pin.
+if bash scripts/validation/agency-pg19-candidate.sh "$work" "$work/trivy"; then
+  echo PASS_PG19_REMEDIATION_CANDIDATE
+else
+  echo BLOCKED_PG19_REMEDIATION_CANDIDATE
+fi
 # Existing PostgreSQL pin still blocks activation.
 exit "$status"
