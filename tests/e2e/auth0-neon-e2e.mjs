@@ -107,6 +107,23 @@ async function createNonOwner(token) {
 }
 
 async function establishVercelAccess(context) {
+  // Trusted Sources authenticates each request with the short-lived OIDC header.
+  // It does not promise to mint the legacy _vercel_jwt bypass cookie.
+  // Scope the header strictly to this deployment origin; never send it to Auth0.
+  await context.route("**/*", async (route) => {
+    const requestUrl = new URL(route.request().url());
+    if (requestUrl.origin !== base.origin) {
+      await route.continue();
+      return;
+    }
+    await route.continue({
+      headers: {
+        ...route.request().headers(),
+        "x-vercel-trusted-oidc-idp-token": oidcToken,
+      },
+    });
+  });
+
   const response = await context.request.get(base.origin, {
     headers: { "x-vercel-trusted-oidc-idp-token": oidcToken },
     maxRedirects: 0,
@@ -115,20 +132,14 @@ async function establishVercelAccess(context) {
   if (location && new URL(location, base.origin).origin !== base.origin) {
     throw new Error("VERCEL_TRUSTED_SOURCE_CROSS_ORIGIN_REDIRECT_REJECTED");
   }
-  if (response.status() >= 400) {
+  if (!response.ok()) {
     throw new Error(`VERCEL_DEPLOYMENT_PROTECTION_FAILED_${response.status()}`);
   }
-  const cookies = await context.cookies(base.origin);
-  const bypassCookie = cookies.find((cookie) =>
-    cookie.name === "_vercel_jwt" &&
-    cookie.secure &&
-    cookie.domain.replace(/^\./, "") === base.hostname
-  );
-  if (!bypassCookie) throw new Error("VERCEL_TRUSTED_SOURCE_COOKIE_NOT_ESTABLISHED");
 }
 
 async function assertApiStatus(context, expected, label) {
   const response = await context.request.get(new URL("/api/private/authorization", base).href, {
+    headers: { "x-vercel-trusted-oidc-idp-token": oidcToken },
     maxRedirects: 0,
   });
   assert.equal(response.status(), expected, `${label}: unexpected HTTP status`);
