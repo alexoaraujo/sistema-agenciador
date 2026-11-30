@@ -8,9 +8,9 @@ export async function verifyDatabaseOwner(issuer: string, subject: string): Prom
   if (!["postgres:", "postgresql:"].includes(u.protocol) || u.username !== "agenciador_runtime_login" || u.hostname !== expectedHost || !u.hostname.endsWith(".neon.tech") || !!u.port || !!u.hash || !u.password || u.searchParams.getAll("sslmode").length !== 1 || u.pathname !== "/agenciador_db" || u.searchParams.get("sslmode") !== "verify-full") throw new Error("database configuration rejected");
   const sql = neon(connection);
   const [, , rows] = await sql.transaction([
-    sql\`SET LOCAL ROLE agenciador_runtime\`,
-    sql\`SELECT set_config('agency.issuer', \${issuer}, true), set_config('agency.subject', \${subject}, true)\`,
-    sql\`SELECT agency.is_owner() AS allowed,
+    sql`SET LOCAL ROLE agenciador_runtime`,
+    sql`SELECT set_config('agency.issuer', ${issuer}, true), set_config('agency.subject', ${subject}, true)`,
+    sql`SELECT agency.is_owner() AS allowed,
       session_user = 'agenciador_runtime_login' AND current_user = 'agenciador_runtime'
       AND NOT r.rolbypassrls AND NOT r.rolsuper AND NOT r.rolcreaterole AND NOT r.rolcreatedb AND NOT r.rolinherit
       AND NOT pg_has_role(session_user, 'agenciador_owner', 'MEMBER')
@@ -74,7 +74,7 @@ export async function verifyDatabaseOwner(issuer: string, subject: string): Prom
         AND NOT has_function_privilege(current_user,to_regprocedure('agency.reverse_commission_receipt(uuid,text,timestamp with time zone)'),'EXECUTE')
         )
       ) AS schema_ready
-      FROM pg_roles r WHERE r.rolname = session_user\`
+      FROM pg_roles r WHERE r.rolname = session_user`
   ]);
   if (rows.length !== 1 || rows[0].restricted !== true) throw new Error("database role rejected");
   if (rows[0].schema_ready !== true) throw new Error("database schema rejected");
