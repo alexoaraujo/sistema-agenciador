@@ -11,7 +11,7 @@ The job resolves a Vercel deployment by the exact approved PR SHA and verifies i
 3. The configured owner Auth0 account → HTTP 200, including the server-side Neon owner check.
 4. Logout of both sessions → HTTP 401 after each logout.
 
-The temporary non-owner is created with a random password, marked as email-verified to avoid email delivery, checked for zero roles, and written to a runner-local file with mode 0600. An unconditional cleanup step revokes its sessions and refresh tokens, deletes it, and verifies that the Management API returns 404. No test passwords, tokens, cookies, or browser state are uploaded as artifacts.
+The temporary non-owner is created with a random password, marked as email-verified to avoid email delivery, checked for zero roles, and written to a runner-local file with mode 0600. An unconditional cleanup step deletes it and verifies that the Management API returns 404. The app requests only `openid profile` (no `offline_access`), so the test does not issue refresh tokens; its browser contexts are isolated to the ephemeral runner and are destroyed when the job ends. No test passwords, tokens, cookies, or browser state are uploaded as artifacts.
 
 ## GitHub Environment — required before adding secrets
 
