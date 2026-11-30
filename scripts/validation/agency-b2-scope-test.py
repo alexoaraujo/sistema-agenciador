@@ -4,7 +4,7 @@ p=pathlib.Path(__file__).with_name("agency-external-backup.py")
 spec=importlib.util.spec_from_file_location("custody",p); c=importlib.util.module_from_spec(spec);spec.loader.exec_module(c)
 class Scope(unittest.TestCase):
     def test_scope(self):
-        for mode in ("backup","readback"):
+        for mode in ("backup","readback","restore"):
             required=["listBuckets","readBucketRetentions"]+(["writeFiles","writeFileRetentions"] if mode=="backup" else ["readFiles","readFileRetentions"])
             env={"AGENCY_B2_BUCKET":c.BUCKET,"AGENCY_B2_BUCKET_ID":c.BUCKET_ID,"AGENCY_B2_PREFIX":c.PREFIX,"AGENCY_B2_REGION":"us-east-005","AGENCY_B2_ENDPOINT":c.ENDPOINT,"AWS_ACCESS_KEY_ID":"synthetic-id","AWS_SECRET_ACCESS_KEY":"synthetic-secret"}
             for defect in ("none","wrong_prefix","wrong_bucket","extra_delete","public","unlocked","wrong_endpoint","missing_cap"):

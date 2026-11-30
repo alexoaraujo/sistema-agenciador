@@ -1,0 +1,5 @@
+# PEOS isolated bootstrap — HOLD
+
+Source: PR #2 exact SHA ba25f5940bfe54f1732122fc3d9a3b3813545991. This reference branch carries only the reviewed custody and P2 runtime executors, the seven migration files as hash/roundtrip inputs, their manifest, dependency scripts and administrative documentation. No application routes, Auth0 configuration, deployment or production migration. All copied blobs must match the source revision exactly. The P2 backup profile is synthetic only; the external workflow still uses its legacy source. Protected execution requires main, approved SHA, audited toolchain and verified Environment policies. Never dispatch with expired credentials.
+
+The required main checks foundation, infrastructure-tooling and auth0-neon-e2e are application checks not supplied by this isolated tree. Do not replace them with stub checks, reduce protection, or bypass. This branch is for review and validation, not eligible to merge independently under the existing ruleset. PR #2 remains the canonical integration candidate. Reconcile the two PRs before any integration. Production active, promotion HOLD.

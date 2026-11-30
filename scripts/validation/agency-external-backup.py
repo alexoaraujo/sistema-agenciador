@@ -11,6 +11,7 @@ PG_IMAGE = "agency-pg19-remediation-candidate:local"
 AWS_IMAGE = "amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3"
 PREFIX = "sistema-agenciador/backups/"
 ENDPOINT = "https://s3.us-east-005.backblazeb2.com"
+PROFILE_VERSION = 1
 TABLES = ("audit_events","commission_receipts","commission_reversals","companies","drivers","freights","loads","owner_identity","vehicles")
 ROLES = ("agenciador_owner","agenciador_migrator","agenciador_runtime","agenciador_audit_reader","agenciador_backup_login","agenciador_migrator_login","agenciador_runtime_login","agenciador_audit_login","agenciador_concurrency_login")
 
@@ -59,8 +60,34 @@ def baseline_sql():
     rows = ["SELECT '%s' AS name,count(*) AS n,encode(sha256(convert_to(coalesce(string_agg(to_jsonb(t)::text,E'\\n' ORDER BY to_jsonb(t)::text COLLATE \"C\"),''),'UTF8')),'hex') AS digest FROM agency.%s t" % (t,t) for t in TABLES]
     return "SELECT jsonb_object_agg(name,jsonb_build_array(n,digest)) FROM ("+" UNION ALL ".join(rows)+") q;"
 
+# The P2 profile is exercised only by the secretless integration harness for now.
+# The production-facing executor remains pinned to the reviewed legacy source.
+P2_HASHES = {"0001":"1667fd31ba9bbb1a556c52a7892e99f25cd7f9503df9566471dcfc385bc1ef25","0002":"a1be30ccda5361cdf133d500272c7458490a224a495152ea0ca7b7378d04d6c9","0003":"6b727f05e00b1ab5334016ef4ceb43a64686f1b04482ca6143f1e599c2a58d43","0004":"677a9436cd6d83568d822d52004e24582d2a98b2e3209f7309039aff66b9a8b0","0005":"4e788b862cc4b0ad8f5a9a5c319403df9983c6139bf78aad324072fd951624b2","0006":"6cfc6c020c424744437c575ed26e23f43042c2d4d1f84ed05288d33cd8451563","0007":"467abce310102540782b84a72a2d78f3c2566da31def033126b61af28abb9766"}
+def configure_p2_synthetic():
+    global TABLES, PROFILE_VERSION
+    TABLES = tuple(sorted((*TABLES, "schema_migrations")))
+    PROFILE_VERSION = 2
+
+def history_guard():
+    expected=json.dumps(P2_HASHES,sort_keys=True)
+    return "(SELECT count(*)=7 AND count(DISTINCT source_commit)=1 AND coalesce(jsonb_object_agg(version,sha256),'{}'::jsonb)='"+expected+"'::jsonb FROM agency.schema_migrations)"
+
+def p2_source_guard():
+    return " AND "+history_guard()+" AND NOT pg_has_role(current_user,'agenciador_owner','MEMBER') AND NOT pg_has_role(current_user,'agenciador_migrator','MEMBER') AND NOT pg_has_role(current_user,'agenciador_runtime','MEMBER')"
+
+def p2_restore_guard():
+    return """ AND """+history_guard()+"""
+      AND (SELECT count(*)=10 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='agency' AND c.relkind='r')
+      AND (SELECT count(*)=3 FROM pg_trigger WHERE NOT tgisinternal AND tgenabled IN ('O','A') AND ((tgrelid='agency.freights'::regclass AND tgname='delivery_evidence_immutable') OR (tgrelid='agency.schema_migrations'::regclass AND tgname='schema_migrations_append_only') OR (tgrelid='agency.audit_events'::regclass AND tgname='audit_events_append_only')))
+      AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='agency.freights'::regclass AND conname='freight_delivery_evidence' AND convalidated)
+      AND NOT EXISTS (SELECT 1 FROM agency.freights WHERE status IN ('delivered','closed') AND (delivery_attested_at IS NULL OR delivery_attested_by IS NULL OR delivery_reference IS NULL OR delivery_sha256 IS NULL OR delivery_sha256 !~ '^[0-9a-f]{64}$'))
+      AND has_function_privilege('agenciador_runtime','agency.confirm_delivery(uuid,text,text)','EXECUTE')
+      AND has_function_privilege('agenciador_runtime','agency.migration_history_matches(jsonb)','EXECUTE')
+      AND NOT has_table_privilege('agenciador_runtime','agency.schema_migrations','SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+      AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='agency' AND c.relkind='r' AND has_table_privilege('agenciador_runtime',c.oid,'INSERT,UPDATE,DELETE,TRUNCATE'))"""
+
 def source_guard():
-    return """SELECT current_setting('server_version_num')::int/10000=19
+    query = """SELECT current_setting('server_version_num')::int/10000=19
       AND current_user='agenciador_backup_login'
       AND NOT (SELECT rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb FROM pg_roles WHERE rolname=current_user)
       AND (SELECT count(*)=9 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -70,9 +97,11 @@ def source_guard():
       AND (SELECT count(*)=9 FROM pg_policies WHERE schemaname='agency' AND policyname='backup_snapshot_read'
       AND roles=ARRAY[current_user::name] AND cmd='SELECT' AND qual='true' AND permissive='PERMISSIVE')
       AND NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='agency' AND permissive='RESTRICTIVE');"""
+    if PROFILE_VERSION==2: query=query.rstrip(';').replace('count(*)=9','count(*)=10')+p2_source_guard()+';'
+    return query
 
 def schema_guard():
-    return """SELECT (SELECT count(*)=9 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    query = """SELECT (SELECT count(*)=9 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
       WHERE n.nspname='agency' AND c.relkind='r' AND c.relrowsecurity AND c.relforcerowsecurity)
       AND (SELECT count(*)=2 FROM pg_trigger WHERE NOT tgisinternal AND tgenabled='O' AND tgname IN ('receipts_append_only','reversals_append_only') AND tgrelid IN ('agency.commission_receipts'::regclass,'agency.commission_reversals'::regclass))
       AND NOT has_table_privilege('agenciador_runtime','agency.commission_receipts','SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
@@ -82,6 +111,9 @@ def schema_guard():
       AND NOT EXISTS (SELECT 1 FROM agency.freights f LEFT JOIN
       (SELECT freight_id,sum(signed_cents) AS total FROM agency.commission_ledger GROUP BY freight_id) l ON l.freight_id=f.id
       WHERE f.received_cents<>coalesce(l.total,0));"""
+    if PROFILE_VERSION==2:
+        query=query.rstrip(";").replace("count(*)=9","count(*)=10").replace("AND NOT has_function_privilege('agenciador_runtime','agency.reverse_commission_receipt(uuid,text,timestamptz)','EXECUTE')","AND has_function_privilege('agenciador_runtime','agency.reverse_commission_receipt(uuid,text,timestamptz)','EXECUTE')")+p2_restore_guard()+";"
+    return query
 
 def b2_binding():
     require(env("AGENCY_B2_BUCKET")==BUCKET and env("AGENCY_B2_BUCKET_ID")==BUCKET_ID
@@ -162,7 +194,7 @@ def verify_context():
 def object_key():
     run,attempt=env("GITHUB_RUN_ID"),env("GITHUB_RUN_ATTEMPT")
     require(run.isdigit() and attempt.isdigit(),"INVALID_RUN")
-    return PREFIX+env("GITHUB_SHA")+"/"+run+"-"+attempt+"/agency.tar.age"
+    return PREFIX+("p2/" if PROFILE_VERSION==2 else "")+env("GITHUB_SHA")+"/"+run+"-"+attempt+"/agency.tar.age"
 
 def require_audited_toolchain():
     global PG_IMAGE
@@ -205,7 +237,7 @@ def backup(tmp):
             session.wait(timeout=20)
             require(session.returncode==0,"SNAPSHOT_SESSION_EXIT_FAILED")
     require(dump.stat().st_size>0,"EMPTY_DUMP")
-    meta={"schema":1,"sha":env("GITHUB_SHA"),"source_host":SOURCE_HOST,"dump_sha256":sha(dump),"tables":manifest}
+    meta={"schema":PROFILE_VERSION,"sha":env("GITHUB_SHA"),"source_host":SOURCE_HOST,"dump_sha256":sha(dump),"tables":manifest}
     (tmp/"manifest.json").write_text(json.dumps(meta,sort_keys=True))
     bundle=tmp/"agency.tar"
     with tarfile.open(bundle,"w") as tar:
@@ -234,10 +266,7 @@ def readback(tmp):
     require(meta.get("VersionId")==version and sha(target)==digest,"B2_READBACK_MISMATCH")
     retention=aws("get-object-retention",ref).get("Retention",{})
     require(retention.get("Mode")=="COMPLIANCE" and datetime.datetime.fromisoformat(retention["RetainUntilDate"].replace("Z","+00:00"))>datetime.datetime.now(datetime.timezone.utc),"B2_RETENTION_NOT_VERIFIED")
-    # Only ciphertext is transferred to the separately approved restore runner.
-    dest=pathlib.Path(env("RUNNER_TEMP"))/"agency-readback.age"
-    require(not dest.exists(),"READBACK_PATH_EXISTS")
-    target.rename(dest)
+    output(reader_id_hash=hashlib.sha256(env("AWS_ACCESS_KEY_ID").encode()).hexdigest())
     print("PASS_INDEPENDENT_B2_READBACK_SHA256_COMPLIANCE",digest)
 
 def unpack(bundle,tmp):
@@ -250,15 +279,26 @@ def unpack(bundle,tmp):
                 while chunk:=src.read(1024*1024): dst.write(chunk)
 
 def restore(tmp):
-    cipher=pathlib.Path(env("RUNNER_TEMP"))/"agency-restore-input"/"agency-readback.age"
-    require(sha(cipher)==env("BACKUP_FINGERPRINT"),"RESTORE_CIPHERTEXT_MISMATCH")
+    # A third, independent read-only B2 key downloads the exact immutable version.
+    attest_b2("readback")
+    key,version,digest=env("BACKUP_KEY"),env("BACKUP_VERSION"),env("BACKUP_FINGERPRINT")
+    require(key==object_key() and re.fullmatch("[0-9a-f]{64}",digest),"INVALID_RESTORE_BACKUP_REFERENCE")
+    restore_id_hash=hashlib.sha256(env("AWS_ACCESS_KEY_ID").encode()).hexdigest()
+    require(restore_id_hash not in (env("WRITER_ID_HASH"),env("READER_ID_HASH")),"B2_RESTORE_CREDENTIAL_REUSE")
+    ref=["--bucket",BUCKET,"--key",key,"--version-id",version]
+    cipher=tmp/"agency.tar.age"
+    meta=aws("get-object",[*ref,str(cipher)])
+    require(meta.get("VersionId")==version and sha(cipher)==digest,"RESTORE_CIPHERTEXT_MISMATCH")
+    retention=aws("get-object-retention",ref).get("Retention",{})
+    require(retention.get("Mode")=="COMPLIANCE" and datetime.datetime.fromisoformat(retention["RetainUntilDate"].replace("Z","+00:00"))>datetime.datetime.now(datetime.timezone.utc),"RESTORE_B2_RETENTION_NOT_VERIFIED")
+    print("PASS_THIRD_B2_READ_KEY_VERSION_FINGERPRINT_COMPLIANCE")
     identity=tmp/"identity.txt";identity.write_text(env("AGENCY_BACKUP_DECRYPTION_KEY").strip()+"\n")
     require(re.fullmatch(r"AGE-SECRET-KEY-1[0-9A-Z]+\n",identity.read_text()),"AGE_IDENTITY_REQUIRED")
     bundle=tmp/"agency.tar"
     call(["age","-d","-i",str(identity),"-o",str(bundle),str(cipher)])
     unpack(bundle,tmp)
     meta=json.loads((tmp/"manifest.json").read_text())
-    require(meta["schema"]==1 and meta["sha"]==env("GITHUB_SHA") and meta["source_host"]==SOURCE_HOST
+    require(meta["schema"]==PROFILE_VERSION and meta["sha"]==env("GITHUB_SHA") and meta["source_host"]==SOURCE_HOST
             and meta["dump_sha256"]==sha(tmp/"agency.dump") and set(meta["tables"])==set(TABLES),"RESTORE_MANIFEST_MISMATCH")
     # Check the reserved Neon target remains empty. No privilege elevation or remote writes.
     cfg=pg_env(env("AGENCY_RESTORE_DATABASE_URL"),TARGET_HOST,"agenciador_restore_db","agenciador_restore_login")
