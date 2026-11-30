@@ -13,7 +13,6 @@ export TRIVY_CACHE_DIR="$work/cache"
 "$work/trivy" image --download-db-only --timeout 5m
 status=0
 for image in \
-  'postgres@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e' \
   'amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3'; do
   echo "SCAN_IMAGE $image"
   if "$work/trivy" image --image-src remote --platform linux/amd64 --skip-db-update --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --timeout 5m "$image"; then
@@ -52,12 +51,7 @@ PY
     status=1
   fi
 done
-# Wrong-architecture Alpine digest retired from candidate scanning.
-# Build and scan a derived candidate without secrets. It is never the active pin.
-if bash scripts/validation/agency-pg19-candidate.sh "$work" "$work/trivy"; then
-  echo PASS_PG19_REMEDIATION_CANDIDATE
-else
-  echo BLOCKED_PG19_REMEDIATION_CANDIDATE
-fi
-# Existing PostgreSQL pin still blocks activation.
-exit "$status"
+# Only the corrected image will be used by the external executor.
+test "$status" = 0
+bash scripts/validation/agency-pg19-candidate.sh "$work" "$work/trivy" "${1:-}"
+echo PASS_CUSTODY_TOOLCHAIN_AUDIT

@@ -7,7 +7,7 @@ SOURCE_HOST = "ep-mute-lab-b6pm6iwg.c-2.sa-east-1.aws.neon.tech"
 TARGET_HOST = "ep-weathered-bread-b63z2akl.c-2.sa-east-1.aws.neon.tech"
 BUCKET = "sistema-agenciador-backups"
 BUCKET_ID = "559262fbf4512aaeaa280611"
-PG_IMAGE = "postgres@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e"
+PG_IMAGE = "agency-pg19-remediation-candidate:local"
 AWS_IMAGE = "amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3"
 PREFIX = "sistema-agenciador/backups/"
 ENDPOINT = "https://s3.us-east-005.backblazeb2.com"
@@ -48,7 +48,7 @@ def pg_env(url, host, db, user):
 
 def pg_command(config, command):
     # Pass only named libpq variables to the disposable client container.
-    return ["docker","run","--rm","-i",*sum((["-e",k] for k in config),[]),
+    return ["docker","run","--pull=never","--rm","-i",*sum((["-e",k] for k in config),[]),
             PG_IMAGE,*command], {**os.environ,**config}
 
 def psql(config, sql):
@@ -164,6 +164,16 @@ def object_key():
     require(run.isdigit() and attempt.isdigit(),"INVALID_RUN")
     return PREFIX+env("GITHUB_SHA")+"/"+run+"-"+attempt+"/agency.tar.age"
 
+def require_audited_toolchain():
+    global PG_IMAGE
+    import shutil
+    image=env("AGENCY_PG_IMAGE_ID")
+    require(re.fullmatch(r"sha256:[0-9a-f]{64}",image),"INVALID_AUDITED_IMAGE_ID")
+    require(call(["docker","image","inspect","--format","{{.Id}} {{.Os}}/{{.Architecture}}",image]).decode().strip()==image+" linux/amd64","AUDITED_IMAGE_MISMATCH")
+    executable=shutil.which("age")
+    require(executable and sha(pathlib.Path(executable))==env("AGENCY_AGE_SHA256"),"AUDITED_AGE_MISMATCH")
+    PG_IMAGE=image
+
 def backup(tmp):
     attest_b2("backup")
     cfg=pg_env(env("AGENCY_BACKUP_DATABASE_URL"),SOURCE_HOST,"agenciador_db","agenciador_backup_login")
@@ -257,7 +267,7 @@ def restore(tmp):
     # Independent fresh cluster, with no network and no source role passwords.
     name="agency-recovery-"+uuid.uuid4().hex
     try:
-        call(["docker","run","-d","--name",name,"--network","none","-e","POSTGRES_HOST_AUTH_METHOD=trust","-e","POSTGRES_DB=agenciador_restore_db",PG_IMAGE])
+        call(["docker","run","--pull=never","-d","--name",name,"--network","none","-e","POSTGRES_HOST_AUTH_METHOD=trust","-e","POSTGRES_DB=agenciador_restore_db",PG_IMAGE])
         import time
         for _ in range(60):
             if subprocess.run(["docker","exec",name,"pg_isready","-h","127.0.0.1","-U","postgres","-d","agenciador_restore_db"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0: break
@@ -309,6 +319,7 @@ if __name__=="__main__":
         if mode=="selftest": selftest()
         else:
             verify_context()
+            if mode in ("backup","restore"): require_audited_toolchain()
             with tempfile.TemporaryDirectory(prefix="agency-custody-") as d:
                 {"backup":backup,"readback":readback,"restore":restore}[mode](pathlib.Path(d))
     except Exception as e:
