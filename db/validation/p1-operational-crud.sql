@@ -69,8 +69,7 @@ BEGIN
  PERFORM agency.record_commission_receipt(v_freight,500,'peos-p1-receipt-final',v_now);
  PERFORM agency.advance_freight(v_freight,'closed');
  IF (SELECT received_cents FROM agency.freights WHERE id=v_freight)<>500
-    OR (SELECT sum(signed_cents) FROM agency.commission_ledger WHERE freight_id=v_freight)<>500
- THEN RAISE EXCEPTION 'TEST_FINANCIAL_LEDGER_BALANCE_FAILED'; END IF;
+ THEN RAISE EXCEPTION 'TEST_FINANCIAL_RECEIVED_BALANCE_FAILED'; END IF;
 
  v_cancel_load:=agency.create_load(v_company,'Santos/SP','São Paulo/SP','cancel fixture',1000,'truck',v_now,NULL);
  v_cancel_freight:=agency.create_freight(v_cancel_load,NULL,NULL,10000,0,'other');
@@ -117,6 +116,17 @@ BEGIN
   OR NOT has_function_privilege(current_user,'agency.reverse_commission_receipt(uuid,text,timestamptz)','EXECUTE')
  THEN RAISE EXCEPTION 'TEST_RUNTIME_FUNCTION_ACL_FAILED'; END IF;
 END $owner$;
+
+RESET ROLE;
+SET LOCAL ROLE agenciador_owner;
+DO $ledger$
+DECLARE v_freight uuid;
+BEGIN
+ SELECT freight_id INTO STRICT v_freight FROM agency.commission_receipts WHERE reference='peos-p1-receipt-final';
+ IF (SELECT sum(signed_cents) FROM agency.commission_ledger WHERE freight_id=v_freight)<>500
+    OR (SELECT received_cents FROM agency.freights WHERE id=v_freight)<>500
+ THEN RAISE EXCEPTION 'TEST_FINANCIAL_LEDGER_BALANCE_FAILED'; END IF;
+END $ledger$;
 
 RESET ROLE;
 SET LOCAL ROLE agenciador_audit_reader;
