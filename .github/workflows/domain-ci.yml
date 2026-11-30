@@ -182,6 +182,15 @@ jobs:
             "AUTH0_OWNER_USERNAME", "AUTH0_OWNER_PASSWORD", "AUTH0_E2E_MGMT_CLIENT_ID", "AUTH0_E2E_MGMT_CLIENT_SECRET"];
           const missing = required.filter((key) => !process.env[key]);
           if (missing.length) fail("E2E_ENVIRONMENT_CONFIGURATION_MISSING_" + missing.join("_"));
+          const connection = process.env.AUTH0_E2E_CONNECTION || "";
+          if (!/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,127}$/.test(connection)) {
+            fail("AUTH0_E2E_CONNECTION_INVALID");
+          }
+          const emailDomain = (process.env.AUTH0_E2E_EMAIL_DOMAIN || "").toLowerCase();
+          const domainLabel = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+          if (!new RegExp("^" + domainLabel + "(?:\\\\." + domainLabel + ")+$").test(emailDomain)) {
+            fail("AUTH0_E2E_EMAIL_DOMAIN_INVALID");
+          }
           NODE
       - name: Resolve and attest exact Vercel Preview deployment
         id: deployment
