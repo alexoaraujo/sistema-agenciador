@@ -220,8 +220,55 @@ async function login(context, username, password) {
   }
   await passwordInput.waitFor({ state: "visible", timeout: 30_000 });
   await passwordInput.fill(password);
+
+  // Capture Auth0's authorization redirect before the browser follows it into
+  // Vercel Deployment Protection. Complete the callback through the context's
+  // shared cookie jar with the Trusted Sources OIDC header.
+  let resolveCallback;
+  const callbackReady = new Promise((resolve) => { resolveCallback = resolve; });
+  page.on("response", (response) => {
+    try {
+      if (new URL(response.url()).origin !== `https://${auth0Domain}`) return;
+      const location = response.headers().location;
+      if (!location) return;
+      const target = new URL(location, response.url());
+      if (target.origin === base.origin && target.pathname === "/auth/callback") {
+        resolveCallback(target.href);
+      }
+    } catch {
+      // Ignore unrelated Auth0 responses; only a validated callback URL is accepted.
+    }
+  });
+
   await page.locator('button[type="submit"]:visible').first().click();
-  await page.waitForURL((url) => url.origin === base.origin, { timeout: 60_000 });
+  const callbackUrl = await Promise.race([
+    callbackReady,
+    page.waitForTimeout(60_000).then(() => {
+      throw new Error("AUTH0_CALLBACK_REDIRECT_NOT_CAPTURED");
+    }),
+  ]);
+  console.log("PASS_AUTH0_CALLBACK_REDIRECT_CAPTURED");
+
+  await ensureVercelOidcToken();
+  const callbackResponse = await context.request.get(callbackUrl, {
+    headers: { "x-vercel-trusted-oidc-idp-token": oidcToken },
+    maxRedirects: 0,
+  });
+  if (callbackResponse.status() >= 400) {
+    throw new Error(`AUTH0_CALLBACK_HTTP_FAILED_${callbackResponse.status()}`);
+  }
+
+  const callbackLocation = callbackResponse.headers().location;
+  const destination = callbackLocation
+    ? new URL(callbackLocation, base.origin)
+    : new URL("/", base.origin);
+  if (destination.origin !== base.origin || destination.pathname === "/auth/callback") {
+    throw new Error("AUTH0_CALLBACK_DESTINATION_REJECTED");
+  }
+
+  await page.goto(destination.href, { waitUntil: "domcontentloaded" });
+  await page.waitForURL((url) => url.origin === base.origin, { timeout: 30_000 });
+  console.log("PASS_AUTH0_CALLBACK_COMPLETED_WITH_TRUSTED_OIDC");
   return page;
 }
 
