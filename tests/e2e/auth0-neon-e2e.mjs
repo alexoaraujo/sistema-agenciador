@@ -154,23 +154,6 @@ async function createNonOwner(token) {
 async function establishVercelAccess(context) {
   await ensureVercelOidcToken();
 
-  // Restrict the Trusted Sources header to the exact Preview origin.
-  // Never send the GitHub OIDC token to Auth0 or any other third party.
-  await context.route(`${base.origin}/**`, async (route) => {
-    await ensureVercelOidcToken();
-    const requestUrl = new URL(route.request().url());
-    if (requestUrl.origin !== base.origin) {
-      await route.continue();
-      return;
-    }
-    const headers = {
-      ...route.request().headers(),
-      "x-vercel-trusted-oidc-idp-token": oidcToken,
-    };
-    console.log(`VERCEL_TRUSTED_SOURCE_HEADER_ATTACHED ${requestUrl.pathname}`);
-    await route.continue({ headers });
-  });
-
   const response = await context.request.get(base.origin, {
     headers: { "x-vercel-trusted-oidc-idp-token": oidcToken },
     maxRedirects: 0,
@@ -182,6 +165,25 @@ async function establishVercelAccess(context) {
   if (!response.ok()) {
     throw new Error(`VERCEL_DEPLOYMENT_PROTECTION_FAILED_${response.status()}`);
   }
+}
+
+async function attachTrustedSourceToPage(page) {
+  // Page-level interception covers the Auth0 cross-origin redirect back to
+  // /auth/callback. Attach the token only to this exact Vercel origin.
+  await page.route("**/*", async (route) => {
+    const requestUrl = new URL(route.request().url());
+    const headers = { ...route.request().headers() };
+
+    if (requestUrl.origin === base.origin) {
+      await ensureVercelOidcToken();
+      headers["x-vercel-trusted-oidc-idp-token"] = oidcToken;
+      console.log(`VERCEL_TRUSTED_SOURCE_HEADER_ATTACHED ${requestUrl.pathname}`);
+    } else {
+      delete headers["x-vercel-trusted-oidc-idp-token"];
+    }
+
+    await route.continue({ headers });
+  });
 }
 
 async function assertApiStatus(context, expected, label) {
@@ -198,6 +200,7 @@ async function assertApiStatus(context, expected, label) {
 
 async function login(context, username, password) {
   const page = await context.newPage();
+  await attachTrustedSourceToPage(page);
   await page.goto(new URL("/auth/login", base).href, { waitUntil: "domcontentloaded" });
   await page.waitForURL((url) => url.hostname === auth0Domain, { timeout: 30_000 });
   const auth0Url = new URL(page.url());
