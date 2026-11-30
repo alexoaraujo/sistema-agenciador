@@ -1,0 +1,73 @@
+# PEOS — Auth0 → Next.js → Neon required E2E gate
+
+This runbook defines the protected GitHub Actions gate `auth0-neon-e2e` for PR #2. It is Preview-only. It never deploys, migrates, writes business data, or promotes Production.
+
+## What the gate proves
+
+The job resolves a Vercel deployment by the exact approved PR SHA and verifies its project, branch, Preview target, and READY state before opening the URL. It then establishes Vercel Deployment Protection access with a short-lived GitHub OIDC token (no persistent Vercel bypass secret) and uses a pinned Playwright browser to run:
+
+1. Anonymous request to `GET /api/private/authorization` → HTTP 401.
+2. A freshly created Auth0 database user with zero roles → HTTP 403.
+3. The configured owner Auth0 account → HTTP 200, including the server-side Neon owner check.
+4. Logout of both sessions → HTTP 401 after each logout.
+
+The temporary non-owner is created with a random password, marked as email-verified to avoid email delivery, checked for zero roles, and written to a runner-local file with mode 0600. An unconditional cleanup step revokes its sessions and refresh tokens, deletes it, and verifies that the Management API returns 404. No test passwords, tokens, cookies, or browser state are uploaded as artifacts.
+
+## GitHub Environment — required before adding secrets
+
+Create `AGENCY-Preview-E2E` in repository Settings → Environments, then configure:
+
+- Required reviewer(s): at least one authorized reviewer.
+- Administrator bypass: disabled (`can_admins_bypass=false`).
+- Deployment branch policy: custom branch policies only; exactly `feat/p0-domain-foundation`. Do not enable all branches or wildcard patterns.
+- Do not add any secret until the protection rules and branch allowlist have been read back and verified.
+
+The workflow reads the Environment API and fails unless a required-reviewer rule exists, administrator bypass is disabled, and the custom branch allowlist contains exactly the approved branch. If self-review is disabled, a reviewer other than the PR author must approve the job. Do not weaken branch restrictions to get a green check.
+
+## Environment variables
+
+Set these as variables in `AGENCY-Preview-E2E`:
+
+| Variable | Value / purpose |
+|---|---|
+| `AGENCY_E2E_APPROVED_SHA` | Exact 40-character head SHA of PR #2. Update for every new commit after its Preview deployment is READY. |
+| `AUTH0_E2E_CONNECTION` | Exact Auth0 database connection name enabled for the Regular Web Application. |
+| `AUTH0_E2E_EMAIL_DOMAIN` | Email domain accepted by that database connection for disposable test identities. |
+
+The workflow pins the Auth0 tenant, Vercel project ID, Vercel team ID, PR number, and source branch in reviewed code. It discovers the matching Preview deployment by project, branch, and exact SHA.
+
+## Environment secrets
+
+Set these only after Environment protections are verified:
+
+| Secret | Purpose |
+|---|---|
+| `VERCEL_READ_TOKEN` | Project-scoped, read-only Vercel token used only to attest deployment metadata. |
+| `AUTH0_OWNER_USERNAME` | Username/email for the existing Auth0 owner account. |
+| `AUTH0_OWNER_PASSWORD` | Password for that owner account. |
+| `AUTH0_E2E_MGMT_CLIENT_ID` | Dedicated Auth0 M2M client ID for temporary test-user lifecycle. |
+| `AUTH0_E2E_MGMT_CLIENT_SECRET` | Dedicated Auth0 M2M client secret. |
+
+The dedicated Auth0 M2M client must be authorized for the Auth0 Management API with only `create:users`, `read:users`, and `delete:users`. Do not reuse a tenant administrator's personal credentials or the application's owner credentials for Management API access. The owner login must resolve to the same subject configured in the Preview deployment and the isolated Neon owner row; otherwise the 200 test fails.
+
+## Vercel Trusted Sources
+
+The project `sistema-agenciador` was configured through the Vercel project API to accept GitHub Actions OIDC tokens only when the repository, repository/owner IDs, `AGENCY-Preview-E2E` environment, `pull_request` event, source branch, and `Foundation CI` workflow claims match. The destination is `preview` only.
+
+- OIDC issuer: `https://token.actions.githubusercontent.com`
+- Audience: `https://github.com/alexoaraujo`
+- Immutable subject: `repo:alexoaraujo@325264809/sistema-agenciador@1475209225:environment:AGENCY-Preview-E2E`
+- Legacy subject is also included for compatibility with repositories that have not opted into immutable subjects.
+- Production is not an allowed destination.
+
+The workflow requests this audience and sends the short-lived token only to the verified Preview origin to establish Vercel's scoped cookie. It rejects cross-origin redirects and never sends the OIDC token to Auth0 or Neon.
+
+## Dependency and runner policy
+
+Playwright `1.65.1` is installed in a runner-temporary directory, not added to the application dependencies or root lockfile. npm generates a temporary lockfile and the workflow runs `npm audit --audit-level=high` against it before installing Chromium. The existing Node.js 26 application lockfile remains unchanged.
+
+## Release rule
+
+A green `auth0-neon-e2e` check is meaningful only for the exact SHA attested by `AGENCY_E2E_APPROVED_SHA`. Missing secrets, unprotected Environment, branch-policy drift, Vercel mismatch, Auth0 login failure, database failure, any HTTP status mismatch, or cleanup failure all fail the job.
+
+PR #2 remains Draft until the required check and all other required checks pass. Production remains HOLD.
