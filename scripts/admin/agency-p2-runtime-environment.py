@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Operator-local administration for AGENCY-P2-Runtime-Preflight.
+No workflow dispatch, no database writes, no secret disclosure.
+"""
+import argparse, datetime as dt, getpass, importlib.util, json, pathlib, re, subprocess, sys, warnings
+REPO="alexoaraujo/sistema-agenciador"
+ENV="AGENCY-P2-Runtime-Preflight"
+API="repos/"+REPO
+PATH=API+"/environments/"+ENV
+VARS=("AGENCY_P2_BRANCH_ID","AGENCY_P2_ENDPOINT_ID","AGENCY_P2_DB_HOST","AGENCY_P2_LEASE_EXPIRES_AT")
+SECRETS=("AGENCY_P2_RUNTIME_DATABASE_URL","AGENCY_P2_NEON_METADATA_TOKEN")
+spec=importlib.util.spec_from_file_location("probe",pathlib.Path(__file__).resolve().parents[1]/"validation/agency-p2-runtime.py")
+probe=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(probe)
+def require(ok,code):
+    if not ok: raise ValueError(code)
+def gh(*args,stdin=None):
+    p=subprocess.run(["gh",*args],input=stdin,text=True,capture_output=True,timeout=45)
+    require(p.returncode==0,"GITHUB_CLI_FAILED")
+    return p.stdout
+def api(path,method="GET",payload=None,paginate=False):
+    args=["api","--hostname","github.com","--method",method]
+    if paginate: args.extend(["--paginate","--slurp"])
+    if payload is not None: args.extend(["--input","-"])
+    out=gh(*args,path,stdin=None if payload is None else json.dumps(payload))
+    return json.loads(out) if out.strip() else None
+def pages(path,key):
+    rows=api(path+"?per_page=100",paginate=True)
+    require(isinstance(rows,list),"PAGINATION_REJECTED")
+    entries=[x for page in rows for x in page[key]]
+    if rows and "total_count" in rows[0]:
+        require(len(entries)==rows[0]["total_count"],"INCOMPLETE_READBACK")
+    return entries
+def operator():
+    u=api("user")
+    require(u["login"]=="alexoaraujo" and isinstance(u["id"],int),"WRONG_OPERATOR")
+    require(api(API)["permissions"]["admin"] is True,"ADMIN_REQUIRED")
+    return u["id"]
+def policy_ok(data,branches,uid):
+    rules=[r for r in data.get("protection_rules",[]) if r.get("type")=="required_reviewers"]
+    return (data.get("can_admins_bypass") is False
+        and data.get("deployment_branch_policy")=={"protected_branches":False,"custom_branch_policies":True}
+        and len(rules)==1 and rules[0].get("prevent_self_review") is False
+        and len(rules[0].get("reviewers",[]))==1
+        and rules[0]["reviewers"][0].get("type")=="User"
+        and rules[0]["reviewers"][0].get("reviewer",{}).get("id")==uid
+        and len(branches)==1 and branches[0].get("name")=="main" and branches[0].get("type")=="branch")
+def verify_policy(uid):
+    require(policy_ok(api(PATH),pages(PATH+"/deployment-branch-policies","branch_policies"),uid),"ENVIRONMENT_POLICY_REJECTED")
+def configure(uid):
+    api(PATH,"PUT",{"wait_timer":0,"reviewers":[{"type":"User","id":uid}],
+        "prevent_self_review":False,"can_admins_bypass":False,
+        "deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True}})
+    keep=False
+    for row in pages(PATH+"/deployment-branch-policies","branch_policies"):
+        if row.get("name")=="main" and row.get("type")=="branch" and not keep: keep=True
+        else:
+            require(isinstance(row["id"],int),"BRANCH_POLICY_ID_REJECTED")
+            api(PATH+"/deployment-branch-policies/"+str(row["id"]),"DELETE")
+    if not keep: api(PATH+"/deployment-branch-policies","POST",{"name":"main","type":"branch"})
+    verify_policy(uid)
+def values(args):
+    data=dict(zip(VARS,[args.branch,args.endpoint,args.host,args.expires]))
+    require(all(data.values()),"LEASE_ARGUMENTS_REQUIRED")
+    probe.binding(*data.values(),dt.datetime.now(dt.timezone.utc))
+    return data
+def readback(uid,data):
+    verify_policy(uid)
+    actual={x["name"]:x["value"] for x in pages(PATH+"/variables","variables")}
+    require(all(actual.get(k)==v for k,v in data.items()),"VARIABLE_READBACK_MISMATCH")
+    names={x["name"] for x in pages(PATH+"/secrets","secrets")}
+    require(set(SECRETS).issubset(names),"SECRET_NAMES_MISSING")
+    print("PASS_P2_ENVIRONMENT_POLICY_VARIABLES_AND_SECRET_NAMES")
+    print("NOTE_SECRET_VALUES_AND_DIRECT_TLS_NOT_ATTESTED")
+def selftest():
+    uid=123
+    data={"can_admins_bypass":False,"deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},
+        "protection_rules":[{"type":"required_reviewers","prevent_self_review":False,"reviewers":[{"type":"User","reviewer":{"id":uid}}]}]}
+    branches=[{"name":"main","type":"branch"}]
+    require(policy_ok(data,branches,uid),"SELFTEST_VALID_POLICY")
+    require(not policy_ok(data,[{"name":"main","type":"tag"}],uid),"SELFTEST_TAG_ACCEPTED")
+    require(not policy_ok(data,branches+[{"name":"*","type":"branch"}],uid),"SELFTEST_WILDCARD_ACCEPTED")
+    require(not policy_ok({**data,"can_admins_bypass":True},branches,uid),"SELFTEST_BYPASS_ACCEPTED")
+    require(not policy_ok(data,branches,124),"SELFTEST_WRONG_REVIEWER")
+    probe.selftest()
+    print("PASS_P2_ENVIRONMENT_ADMIN_SELFTEST")
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("mode",choices=["selftest","plan","verify","apply"])
+    for name in ("branch","endpoint","host","expires"): p.add_argument("--"+name)
+    args=p.parse_args()
+    if args.mode=="selftest": selftest(); return
+    if args.mode=="plan":
+        print(ENV, "main-only, reviewer alexoaraujo, self-review permitted, no bypass")
+        print("\n".join(VARS+SECRETS)); return
+    data=values(args)
+    uid=operator()
+    if args.mode=="verify": readback(uid,data); return
+    require(sys.stdin.isatty(),"INTERACTIVE_TERMINAL_REQUIRED")
+    # Hidden input must fail instead of falling back to echoed input.
+    warnings.simplefilter("error",getpass.GetPassWarning)
+    token=getpass.getpass("Dedicated Neon metadata token (hidden): ")
+    require(bool(token.strip()) and token==token.strip(),"TOKEN_REQUIRED")
+    probe.attest(*data.values(),token)
+    url=getpass.getpass("Direct runtime database URL (hidden): ")
+    probe.config(url,data[VARS[2]])
+    require(input("Type APPLY P2 ENVIRONMENT: ")=="APPLY P2 ENVIRONMENT","NOT_CONFIRMED")
+    probe.binding(*data.values(),dt.datetime.now(dt.timezone.utc))
+    configure(uid)
+    for k,v in data.items(): gh("variable","set",k,"--repo","github.com/"+REPO,"--env",ENV,"--body",v)
+    # Recheck policy and lease before either secret crosses the GitHub boundary.
+    verify_policy(uid)
+    probe.binding(*data.values(),dt.datetime.now(dt.timezone.utc))
+    probe.attest(*data.values(),token)
+    gh("secret","set",SECRETS[0],"--repo","github.com/"+REPO,"--env",ENV,stdin=url)
+    gh("secret","set",SECRETS[1],"--repo","github.com/"+REPO,"--env",ENV,stdin=token)
+    readback(uid,data)
+if __name__=="__main__":
+    try: main()
+    except Exception:
+        print("BLOCKED_P2_ENVIRONMENT_ADMIN; no successful full attestation; inspect partial changes before retry",file=sys.stderr)
+        sys.exit(1)
