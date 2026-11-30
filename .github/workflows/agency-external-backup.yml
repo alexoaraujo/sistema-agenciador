@@ -61,7 +61,7 @@ jobs:
           APPROVED_SHA: ${{ inputs.approved_sha }}
           AGENCY_BACKUP_DATABASE_URL: ${{ secrets.AGENCY_BACKUP_DATABASE_URL }}
           AGENCY_BACKUP_RECIPIENT_PUBLIC_KEY: ${{ secrets.AGENCY_BACKUP_RECIPIENT_PUBLIC_KEY }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.AGENCY_B2_WRITE_KEY_ID }}
+          AWS_ACCESS_KEY_ID: ${{ vars.AGENCY_B2_WRITE_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_WRITE_KEY }}
           AGENCY_B2_BUCKET: ${{ vars.AGENCY_B2_BUCKET }}
           AGENCY_B2_BUCKET_ID: ${{ vars.AGENCY_B2_BUCKET_ID }}
@@ -77,14 +77,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: AGENCY-B2-Readback
+    outputs:
+      reader_id_hash: ${{ steps.verify.outputs.reader_id_hash }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - run: docker pull amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3
-      - env:
+      - id: verify
+        env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.AGENCY_B2_READ_KEY_ID }}
+          AWS_ACCESS_KEY_ID: ${{ vars.AGENCY_B2_READ_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_READ_KEY }}
           AGENCY_B2_BUCKET: ${{ vars.AGENCY_B2_BUCKET }}
           AGENCY_B2_BUCKET_ID: ${{ vars.AGENCY_B2_BUCKET_ID }}
@@ -96,15 +99,6 @@ jobs:
           BACKUP_FINGERPRINT: ${{ needs.backup.outputs.fingerprint }}
           WRITER_ID_HASH: ${{ needs.backup.outputs.writer_id_hash }}
         run: python3 scripts/validation/agency-external-backup.py readback
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: agency-readback-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/agency-readback.age
-          retention-days: 1
-          if-no-files-found: error
-          compression-level: 0
-      - if: always()
-        run: rm -f "$RUNNER_TEMP/agency-readback.age"
   restore:
     needs: [preflight, backup, readback]
     runs-on: ubuntu-24.04
@@ -121,15 +115,22 @@ jobs:
       - env:
           AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.preflight.outputs.manifest_sha }}
         run: python3 scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/agency-toolchain"
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: agency-readback-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/agency-restore-input
       - env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
+          BACKUP_KEY: ${{ needs.backup.outputs.key }}
+          BACKUP_VERSION: ${{ needs.backup.outputs.version }}
           BACKUP_FINGERPRINT: ${{ needs.backup.outputs.fingerprint }}
+          WRITER_ID_HASH: ${{ needs.backup.outputs.writer_id_hash }}
+          READER_ID_HASH: ${{ needs.readback.outputs.reader_id_hash }}
+          AWS_ACCESS_KEY_ID: ${{ vars.AGENCY_B2_RESTORE_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_RESTORE_KEY }}
+          AGENCY_B2_BUCKET: ${{ vars.AGENCY_B2_BUCKET }}
+          AGENCY_B2_BUCKET_ID: ${{ vars.AGENCY_B2_BUCKET_ID }}
+          AGENCY_B2_PREFIX: ${{ vars.AGENCY_B2_PREFIX }}
+          AGENCY_B2_REGION: ${{ vars.AGENCY_B2_REGION }}
+          AGENCY_B2_ENDPOINT: ${{ vars.AGENCY_B2_ENDPOINT }}
           AGENCY_BACKUP_DECRYPTION_KEY: ${{ secrets.AGENCY_BACKUP_DECRYPTION_KEY }}
           AGENCY_RESTORE_DATABASE_URL: ${{ secrets.AGENCY_RESTORE_DATABASE_URL }}
         run: python3 scripts/validation/agency-external-backup.py restore
       - if: always()
-        run: rm -rf "$RUNNER_TEMP/agency-restore-input" "$RUNNER_TEMP/agency-toolchain"
+        run: rm -rf "$RUNNER_TEMP/agency-toolchain"
