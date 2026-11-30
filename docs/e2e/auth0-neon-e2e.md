@@ -24,7 +24,7 @@ Create `AGENCY-Preview-E2E` in repository Settings → Environments, then config
 - Administrator bypass: disabled.
 - Deployment branch policy: selected branches only; exactly `feat/p0-domain-foundation`. Do not enable all branches or wildcard patterns.
 
-These settings were read back in GitHub Settings. The runner job's `environment: AGENCY-Preview-E2E` binding is the enforcement point; do not replace it with a custom check or remove it to get a green check. GitHub will hold the runner before secrets are made available until the required approval is given.
+These settings were read back in GitHub Settings. The E2E preflight and runner execute only on a `push` to `feat/p0-domain-foundation`: GitHub's environment branch policy evaluates the branch ref, while a `pull_request` workflow uses a merge ref (`refs/pull/.../merge`) and is not an allowed deployment ref. The push preflight verifies that PR #2 is still open and that its head SHA is exactly the pushed SHA. The runner's `environment: AGENCY-Preview-E2E` binding is the enforcement point; GitHub holds it before secrets are made available until the required approval is given. The required `auth0-neon-e2e` check is produced by that push run on the same commit. Do not remove the Environment binding to get a green check.
 
 ## Environment variables
 
@@ -72,4 +72,4 @@ Playwright `1.65.1` is installed in a runner-temporary directory, not added to t
 
 A green `auth0-neon-e2e` check is meaningful only for the exact SHA supplied by the authenticated GitHub event; push-triggered runs additionally verify that the same SHA is the head of the still-open PR #2. Missing secrets, an unprotected Environment, branch-policy drift, Vercel mismatch, Auth0 login failure, database failure, any HTTP status mismatch, or cleanup failure all fail the job.
 
-PR #2 remains Draft until the required check and all other required checks pass. Production remains HOLD.
+The workflow uses a concurrency group per ref so a newer branch push cancels an older in-progress E2E attempt. PR #2 remains Draft until the push-generated `auth0-neon-e2e` check and all other required checks pass. Production remains HOLD.
