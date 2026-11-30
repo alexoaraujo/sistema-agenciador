@@ -1,3 +1,5 @@
+import {operationalEnabled} from "../lib/operational-db";
+export const dynamic="force-dynamic";
 export default function Home() {
   return (
     <main className="shell">
@@ -7,14 +9,14 @@ export default function Home() {
         <p className="lede">
           Gestão individual de agenciamento de fretes rodoviários.
         </p>
-        <div className="notice" role="status">
+        {operationalEnabled()?<div className="notice"><strong>Validação P2</strong><p><a href="/operacoes">Acessar os cinco módulos de ensaio</a></p></div>:<div className="notice" role="status">
           <strong>Operações indisponíveis</strong>
           <p>
             Esta interface é exclusivamente uma validação técnica do Next.js.
             O acesso autenticado, os cadastros, as propostas, os fretes e os recebimentos
             ainda não estão habilitados.
           </p>
-        </div>
+        </div>}
         <dl className="details">
           <div><dt>Fase</dt><dd>Fundação e testes</dd></div>
           <div><dt>Operadores</dt><dd>Um único agenciador</dd></div>
@@ -22,7 +24,7 @@ export default function Home() {
           <div><dt>Produção</dt><dd>Bloqueada</dd></div>
         </dl>
       </section>
-      <footer>Sem login, APIs de negócio, persistência ou operações comerciais neste estágio.</footer>
+      <footer>Ambiente técnico. Operações comerciais não autorizadas.</footer>
     </main>
   );
 }
