@@ -4,7 +4,9 @@ This runbook defines the protected GitHub Actions gate `auth0-neon-e2e` for PR #
 
 ## What the gate proves
 
-The job resolves a Vercel deployment by the exact approved PR SHA and verifies its project, branch, Preview target, and READY state before opening the URL. It then establishes Vercel Deployment Protection access with a short-lived GitHub OIDC token (no persistent Vercel bypass secret) and uses a pinned Playwright browser to run:
+The workflow is split into three jobs. `auth0-neon-e2e-preflight` has no Environment binding and receives no Auth0/Vercel secrets or Environment variables; it verifies PR scope, required reviewers, disabled administrator bypass, and the exact custom branch allowlist using only the GitHub token. Only after preflight succeeds does `auth0-neon-e2e-run` bind `AGENCY-Preview-E2E`, wait for GitHub Environment approval, and load its credentials. The final `auth0-neon-e2e` aggregate check fails unless both preflight and the real E2E runner succeed. This prevents an unprotected Environment from exposing credentials to a job whose first step merely checks whether protection exists.
+
+The E2E runner resolves a Vercel deployment by the exact PR head SHA and verifies its project, branch, Preview target, and READY state before opening the URL. It then establishes Vercel Deployment Protection access with a short-lived GitHub OIDC token (no persistent Vercel bypass secret) and uses a pinned Playwright browser to run:
 
 1. Anonymous request to `GET /api/private/authorization` → HTTP 401.
 2. A freshly created Auth0 database user with zero roles → HTTP 403.
@@ -30,8 +32,8 @@ Set these as variables in `AGENCY-Preview-E2E`:
 
 | Variable | Value / purpose |
 |---|---|
-| `AUTH0_E2E_CONNECTION` | Exact Auth0 database connection name enabled for the Regular Web Application. |
-| `AUTH0_E2E_EMAIL_DOMAIN` | Email domain accepted by that database connection for disposable test identities. |
+| `AUTH0_E2E_CONNECTION` | Exact Auth0 database connection name enabled for the Regular Web Application. Confirm under Auth0 → Authentication → Database. `Username-Password-Authentication` is only a candidate if that is the actual tenant connection. |
+| `AUTH0_E2E_EMAIL_DOMAIN` | `example.com` is the recommended non-deliverable test domain if accepted by the tenant's database connection; the test user is created with `email_verified: true` and no verification email is sent. Otherwise use a dedicated test domain you control. |
 
 The workflow rejects placeholder values: the connection name must begin with an alphanumeric character and contain only letters, digits, spaces, periods, underscores, or hyphens; the email domain must be a valid multi-label DNS name (at least one dot), without leading/trailing dots or invalid labels. Use the exact connection name read from the Auth0 tenant and a domain you control for disposable identities.
 
@@ -49,7 +51,7 @@ Set these only after Environment protections are verified:
 | `AUTH0_E2E_MGMT_CLIENT_ID` | Dedicated Auth0 M2M client ID for temporary test-user lifecycle. |
 | `AUTH0_E2E_MGMT_CLIENT_SECRET` | Dedicated Auth0 M2M client secret. |
 
-The dedicated Auth0 M2M client must be authorized for the Auth0 Management API with only `create:users`, `read:users`, and `delete:users`. Do not reuse a tenant administrator's personal credentials or the application's owner credentials for Management API access. The owner login must resolve to the same subject configured in the Preview deployment and the isolated Neon owner row; otherwise the 200 test fails.
+The dedicated Auth0 M2M client must be authorized for the Auth0 Management API with only `create:users`, `read:users`, and `delete:users`. Do not reuse a tenant administrator's personal credentials or the application's owner credentials for Management API access. The owner login must resolve to the same subject configured in the Preview deployment and the isolated Neon owner row; otherwise the 200 test fails. The owner username/password are separate login credentials and must be entered directly as Environment secrets; never commit them or send them in chat.
 
 ## Vercel Trusted Sources
 
