@@ -10,7 +10,7 @@ spec.loader.exec_module(c)
 def check(ok, message):
     if not ok: raise RuntimeError(message)
 
-def main():
+def main(p2=False):
     os.umask(0o077)
     source="agency-synthetic-"+uuid.uuid4().hex
     with tempfile.TemporaryDirectory(prefix="agency-synthetic-") as directory:
@@ -23,8 +23,11 @@ def main():
                 if subprocess.run(["docker","exec",source,"pg_isready","-h","127.0.0.1","-U","postgres","-d","agenciador_db"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0: break
                 time.sleep(1)
             else: raise RuntimeError("SYNTHETIC_SOURCE_NOT_READY")
-            for migration in sorted((ROOT/"db/migrations").glob("000[1-5]_*.sql")):
-                local(migration.read_text())
+            if p2:
+                local(subprocess.check_output(["python3",str(ROOT/"scripts/admin/agency-bootstrap-pg19.py")],text=True,cwd=ROOT))
+            else:
+                for migration in sorted((ROOT/"db/migrations").glob("000[1-5]_*.sql")):
+                    local(migration.read_text())
             local("""BEGIN;
 SET LOCAL ROLE agenciador_owner;
 INSERT INTO agency.owner_identity(issuer,subject) VALUES('https://synthetic.invalid/','fixture-owner');
@@ -40,6 +43,13 @@ SET LOCAL agency.issuer='https://synthetic.invalid/';
 SET LOCAL agency.subject='fixture-owner';
 SELECT agency.confirm_freight('10000000-0000-4000-8000-000000000005');
 COMMIT;""")
+            if p2:
+                local("""BEGIN; SET LOCAL ROLE agenciador_owner; SET LOCAL agency.issuer='https://synthetic.invalid/'; SET LOCAL agency.subject='fixture-owner';
+SELECT agency.advance_freight('10000000-0000-4000-8000-000000000005','collecting');
+SELECT agency.advance_freight('10000000-0000-4000-8000-000000000005','in_transit');
+SELECT agency.confirm_delivery('10000000-0000-4000-8000-000000000005','synthetic delivery',repeat('a',64));
+SELECT agency.record_commission_receipt('10000000-0000-4000-8000-000000000005',1000,'synthetic-p2-payment','2000-01-01T00:00:00Z');
+SELECT agency.advance_freight('10000000-0000-4000-8000-000000000005','closed'); COMMIT;""")
             local("""CREATE ROLE agenciador_backup_login LOGIN NOINHERIT NOBYPASSRLS;
             CREATE ROLE agenciador_concurrency_login NOLOGIN NOINHERIT NOBYPASSRLS;
             SET ROLE agenciador_owner;
@@ -115,7 +125,7 @@ COMMIT;""")
                 os.environ.update(READER_ID_HASH=read_values["reader_id_hash"],AWS_ACCESS_KEY_ID="synthetic-restore-reader")
                 c.restore(tmp/"restore")
                 check(store.get("readers")=={"synthetic-reader","synthetic-restore-reader"},"THREE_KEY_SEPARATION_FAILED")
-            print("PASS_SYNTHETIC_PG19_AGE_DUMP_READBACK_RESTORE_DATA_ACL_RLS")
+            print("PASS_SYNTHETIC_P2_TEN_TABLES_DELIVERY_HISTORY_AGE_RESTORE" if p2 else "PASS_SYNTHETIC_PG19_AGE_DUMP_READBACK_RESTORE_DATA_ACL_RLS")
             print("PASS_SYNTHETIC_TAMPER_AND_KEY_REUSE_REJECTED")
         finally:
             c.call(["docker","rm","-fv",source])
@@ -128,3 +138,5 @@ if __name__=="__main__":
         check(sys.argv[1:]==["--candidate-image","agency-pg19-remediation-candidate:local"],"INVALID_CANDIDATE_ARGUMENT")
         c.PG_IMAGE=sys.argv[2]
     main()
+    c.configure_p2_synthetic()
+    main(p2=True)
