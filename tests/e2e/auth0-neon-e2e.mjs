@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const required = [
@@ -41,7 +41,7 @@ if (!/^[a-z0-9.-]+$/.test(emailDomain) || emailDomain.startsWith(".") || emailDo
   throw new Error("AUTH0_E2E_EMAIL_DOMAIN_REJECTED");
 }
 if (existsSync(idFile)) throw new Error("STALE_AUTH0_E2E_USER_ID_FILE");
-const oidcToken = (await import("node:fs")).readFileSync(process.env.VERCEL_OIDC_TOKEN_FILE, "utf8").trim();
+const oidcToken = readFileSync(process.env.VERCEL_OIDC_TOKEN_FILE, "utf8").trim();
 if (!oidcToken) throw new Error("VERCEL_TRUSTED_SOURCE_TOKEN_MISSING");
 
 const browser = await chromium.launch({ headless: true });
