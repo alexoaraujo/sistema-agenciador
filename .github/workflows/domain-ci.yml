@@ -187,7 +187,7 @@ jobs:
           const branch = process.env.E2E_BRANCH;
           const sha = process.env.APPROVED_SHA;
           const headers = { authorization: "Bearer " + process.env.VERCEL_READ_TOKEN };
-          if (!projectId || !teamId || !headers.authorization.endsWith(process.env.VERCEL_READ_TOKEN)) {
+          if (!projectId || !teamId || !process.env.VERCEL_READ_TOKEN) {
             throw new Error("VERCEL_READ_CONFIGURATION_MISSING");
           }
           let selected;
