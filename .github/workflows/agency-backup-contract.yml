@@ -8,9 +8,13 @@ permissions:
 jobs:
   backup-contract:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - run: python3 scripts/validation/agency-external-backup.py selftest
+      - name: Install age for synthetic encryption test
+        run: sudo apt-get update -qq && sudo apt-get install -y age
+      - name: Exercise actual PG19 and age with simulated B2
+        run: python3 scripts/validation/agency-backup-roundtrip.py

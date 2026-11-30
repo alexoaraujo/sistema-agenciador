@@ -198,7 +198,7 @@ def restore(tmp):
         call(["docker","run","-d","--name",name,"--network","none","-e","POSTGRES_HOST_AUTH_METHOD=trust","-e","POSTGRES_DB=agenciador_restore_db","postgres:19"])
         import time
         for _ in range(60):
-            if subprocess.run(["docker","exec",name,"pg_isready","-U","postgres","-d","agenciador_restore_db"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0: break
+            if subprocess.run(["docker","exec",name,"pg_isready","-h","127.0.0.1","-U","postgres","-d","agenciador_restore_db"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0: break
             time.sleep(1)
         else: raise ValueError("RESTORE_CLUSTER_NOT_READY")
         def local(sql):
@@ -208,6 +208,7 @@ def restore(tmp):
         local("GRANT agenciador_runtime TO agenciador_runtime_login WITH INHERIT FALSE, SET TRUE;")
         local("GRANT agenciador_audit_reader TO agenciador_audit_login WITH INHERIT FALSE, SET TRUE;")
         local("GRANT agenciador_migrator TO agenciador_migrator_login WITH INHERIT FALSE, SET TRUE;")
+        local("GRANT agenciador_owner TO agenciador_migrator WITH INHERIT FALSE, SET TRUE;")
         call(["docker","exec","-i",name,"pg_restore","-U","postgres","-d","agenciador_restore_db","--single-transaction","--exit-on-error"],data=(tmp/"agency.dump").read_bytes())
         require(json.loads(local("SET timezone='UTC';"+baseline_sql()))==meta["tables"],"RESTORED_DATA_MISMATCH")
         require(local(schema_guard())=="t","RESTORED_RLS_ACL_LEDGER_MISMATCH")
