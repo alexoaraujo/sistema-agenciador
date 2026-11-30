@@ -51,7 +51,7 @@ The dedicated Auth0 M2M client must be authorized for the Auth0 Management API w
 
 ## Vercel Trusted Sources
 
-The project `sistema-agenciador` was configured through the Vercel project API to accept GitHub Actions OIDC tokens only when the repository, repository/owner IDs, `AGENCY-Preview-E2E` environment, `pull_request` event, source branch, and `Foundation CI` workflow claims match. The destination is `preview` only.
+The project `sistema-agenciador` was configured through the Vercel project API to accept GitHub Actions OIDC tokens only when the repository, repository/owner IDs, `AGENCY-Preview-E2E` environment, the `pull_request` or narrowly scoped `push` event, source branch/ref, and `Foundation CI` workflow claims match. The destination is `preview` only.
 
 - OIDC issuer: `https://token.actions.githubusercontent.com`
 - Audience: `https://github.com/alexoaraujo`
@@ -67,6 +67,6 @@ Playwright `1.65.1` is installed in a runner-temporary directory, not added to t
 
 ## Release rule
 
-A green `auth0-neon-e2e` check is meaningful only for the exact SHA attested by `AGENCY_E2E_APPROVED_SHA`. Missing secrets, unprotected Environment, branch-policy drift, Vercel mismatch, Auth0 login failure, database failure, any HTTP status mismatch, or cleanup failure all fail the job.
+A green `auth0-neon-e2e` check is meaningful only for the exact SHA supplied by the authenticated GitHub event; push-triggered runs additionally verify that the same SHA is the head of the still-open PR #2. Missing secrets, an unprotected Environment, branch-policy drift, Vercel mismatch, Auth0 login failure, database failure, any HTTP status mismatch, or cleanup failure all fail the job.
 
 PR #2 remains Draft until the required check and all other required checks pass. Production remains HOLD.
