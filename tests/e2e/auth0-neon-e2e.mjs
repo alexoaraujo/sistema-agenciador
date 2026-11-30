@@ -226,17 +226,19 @@ async function login(context, username, password) {
   // shared cookie jar with the Trusted Sources OIDC header.
   let resolveCallback;
   const callbackReady = new Promise((resolve) => { resolveCallback = resolve; });
-  page.on("response", (response) => {
+  page.on("request", (request) => {
     try {
-      if (new URL(response.url()).origin !== `https://${auth0Domain}`) return;
-      const location = response.headers().location;
-      if (!location) return;
-      const target = new URL(location, response.url());
+      const target = new URL(request.url());
       if (target.origin === base.origin && target.pathname === "/auth/callback") {
-        resolveCallback(target.href);
+        resolveCallback({
+          url: request.url(),
+          method: request.method(),
+          contentType: request.headers()["content-type"] || "",
+          postData: request.postData(),
+        });
       }
     } catch {
-      // Ignore unrelated Auth0 responses; only a validated callback URL is accepted.
+      // Ignore unrelated browser requests.
     }
   });
 
@@ -244,23 +246,15 @@ async function login(context, username, password) {
   let callbackTimer;
   const callbackTimeout = new Promise((_, reject) => {
     callbackTimer = setTimeout(
-      () => reject(new Error("AUTH0_CALLBACK_REDIRECT_NOT_CAPTURED")),
+      () => reject(new Error("AUTH0_CALLBACK_REQUEST_NOT_OBSERVED")),
       60_000,
     );
   });
-  const callbackUrl = await Promise.race([callbackReady, callbackTimeout])
+  const callbackRequest = await Promise.race([callbackReady, callbackTimeout])
     .finally(() => clearTimeout(callbackTimer));
-  console.log("PASS_AUTH0_CALLBACK_REDIRECT_CAPTURED");
+
 
   await ensureVercelOidcToken();
-  const callbackResponse = await context.request.get(callbackUrl, {
-    headers: { "x-vercel-trusted-oidc-idp-token": oidcToken },
-    maxRedirects: 0,
-  });
-  if (callbackResponse.status() >= 400) {
-    throw new Error(`AUTH0_CALLBACK_HTTP_FAILED_${callbackResponse.status()}`);
-  }
-
   const callbackLocation = callbackResponse.headers().location;
   const destination = callbackLocation
     ? new URL(callbackLocation, base.origin)
