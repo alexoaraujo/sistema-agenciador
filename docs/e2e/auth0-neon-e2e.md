@@ -33,6 +33,8 @@ Set these as variables in `AGENCY-Preview-E2E`:
 | `AUTH0_E2E_CONNECTION` | Exact Auth0 database connection name enabled for the Regular Web Application. |
 | `AUTH0_E2E_EMAIL_DOMAIN` | Email domain accepted by that database connection for disposable test identities. |
 
+The workflow rejects placeholder values: the connection name must begin with an alphanumeric character and contain only letters, digits, spaces, periods, underscores, or hyphens; the email domain must be a valid multi-label DNS name (at least one dot), without leading/trailing dots or invalid labels. Use the exact connection name read from the Auth0 tenant and a domain you control for disposable identities.
+
 The workflow pins the Auth0 tenant, Vercel project ID, Vercel team ID, PR number, and source branch in reviewed code. It derives the expected SHA from the authenticated GitHub event (or verifies the open PR head for a branch-push run), then discovers the matching Preview deployment by project, branch, and that exact SHA. The required Environment approval is therefore attached to the same run and commit; no manually maintained SHA variable can become stale.
 
 ## Environment secrets
