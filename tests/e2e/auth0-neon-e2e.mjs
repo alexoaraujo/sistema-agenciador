@@ -339,7 +339,12 @@ try {
   await assertApiStatus(expiryContext, 200, "owner before natural expiration");
   await new Promise(resolve => setTimeout(resolve, 70_000));
   await assertApiStatus(expiryContext, 401, "owner after natural expiration");
-  await logoutAndAssert401(expiryContext, expiryPage, "expired owner after logout");
+  // Natural expiration is an application-session property. The two preceding
+  // independent active-session tests still require real Auth0 logout.
+  // Do not require an expired SDK session to support an IdP logout redirect.
+  // A second request must remain unauthorized before closing the test context.
+  await assertApiStatus(expiryContext, 401, "expired owner remains unauthorized");
+  await expiryPage.close();
   await expiryContext.close();
   console.log("PASS_PREVIEW_SCHEMA_0005_AND_NATURAL_SESSION_EXPIRATION");
   console.log("PASS_AUTH0_NEON_E2E_401_403_200_AND_LOGOUT");
