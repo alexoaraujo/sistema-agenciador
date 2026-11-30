@@ -2,12 +2,30 @@
 set -euo pipefail
 umask 077
 # Ephemeral, local-only database; never reads DATABASE_URL or any repository secret.
-name="peos-pg19-${GITHUB_RUN_ID:-local}-$$"
+image_id="${AGENCY_PG_IMAGE_ID:?audited image ID required}"
+[[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+test "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image_id")" = "$image_id linux/amd64"
+name="peos-pg19-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
+restore_name="${name}-restore"
 tmp=$(mktemp -d)
-trap 'docker rm -f "$name" "${name}-restore" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
-docker run --rm -d --name "$name" -e POSTGRES_PASSWORD=synthetic-ci-only -e POSTGRES_DB=agenciador_db postgres:19 >/dev/null
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  for container in "$name" "$restore_name"; do
+    if docker container inspect "$container" >/dev/null 2>&1; then
+      docker rm -fv "$container" >/dev/null || exit 1
+    fi
+    test -z "$(docker ps -aq --filter "name=^/$container$")" || exit 1
+  done
+  rm -rf -- "$tmp"
+  test ! -e "$tmp" || exit 1
+  echo PASS_FINANCIAL_SYNTHETIC_CLEANUP
+  exit "$rc"
+}
+trap cleanup EXIT
+docker run --pull=never -d --network none --name "$name" -e POSTGRES_PASSWORD=synthetic-ci-only -e POSTGRES_DB=agenciador_db "$image_id" >/dev/null
 for i in $(seq 1 60); do
-  if docker exec "$name" pg_isready -U postgres -d agenciador_db >/dev/null 2>&1; then break; fi
+  if docker exec "$name" pg_isready -h 127.0.0.1 -U postgres -d agenciador_db >/dev/null 2>&1; then break; fi
   sleep 1
 done
 psql_db() { docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U postgres -d "$1" "${@:2}"; }
@@ -108,9 +126,9 @@ docker exec "$name" pg_dumpall -U postgres --roles-only --no-role-passwords > "$
 test -s "$tmp/foundation.dump"
 test -s "$tmp/roles.sql"
 (cd "$tmp" && sha256sum foundation.dump roles.sql > SHA256SUMS && sha256sum -c SHA256SUMS)
-docker run --rm -d --name "$restore_name" -e POSTGRES_PASSWORD=synthetic-restore-only postgres:19 >/dev/null
+docker run --pull=never -d --network none --name "$restore_name" -e POSTGRES_PASSWORD=synthetic-restore-only "$image_id" >/dev/null
 for i in $(seq 1 60); do
-  if docker exec "$restore_name" pg_isready -U postgres -d postgres >/dev/null 2>&1; then break; fi
+  if docker exec "$restore_name" pg_isready -h 127.0.0.1 -U postgres -d postgres >/dev/null 2>&1; then break; fi
   sleep 1
 done
 psql_restore() { docker exec -i "$restore_name" psql -X -v ON_ERROR_STOP=1 -U postgres -d "$1" "${@:2}"; }
