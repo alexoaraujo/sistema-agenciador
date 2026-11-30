@@ -180,8 +180,7 @@ jobs:
           APPROVED_SHA: ${{ vars.AGENCY_E2E_APPROVED_SHA }}
         run: |
           node --input-type=module <<'NODE'
-          import { appendFileSync } from "node:fs";
-          import { setTimeout as delay } from "node:timers/promises";
+                    import { setTimeout as delay } from "node:timers/promises";
           const projectId = process.env.VERCEL_PROJECT_ID;
           const teamId = process.env.VERCEL_TEAM_ID;
           const branch = process.env.E2E_BRANCH;
@@ -193,7 +192,7 @@ jobs:
           let selected;
           for (let attempt = 0; attempt < 20; attempt++) {
             const query = new URLSearchParams({
-              projectId, teamId, limit: "20", target: "preview", sha, branch
+              projectId, teamId, limit: "20", sha, branch
             });
             const response = await fetch("https://api.vercel.com/v6/deployments?" + query, {headers, redirect: "error"});
             if (!response.ok) throw new Error("VERCEL_DEPLOYMENT_LIST_FAILED_" + response.status);
@@ -259,7 +258,7 @@ jobs:
           AUTH0_E2E_CONNECTION: ${{ vars.AUTH0_E2E_CONNECTION }}
           AUTH0_E2E_EMAIL_DOMAIN: ${{ vars.AUTH0_E2E_EMAIL_DOMAIN }}
         run: node tests/e2e/auth0-neon-e2e.mjs
-      - name: Revoke sessions and delete temporary Auth0 non-owner
+      - name: Delete temporary Auth0 non-owner and verify absence
         if: always()
         env:
           AUTH0_E2E_MGMT_CLIENT_ID: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_ID }}
