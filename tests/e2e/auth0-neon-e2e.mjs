@@ -41,8 +41,58 @@ if (!/^[a-z0-9.-]+$/.test(emailDomain) || emailDomain.startsWith(".") || emailDo
   throw new Error("AUTH0_E2E_EMAIL_DOMAIN_REJECTED");
 }
 if (existsSync(idFile)) throw new Error("STALE_AUTH0_E2E_USER_ID_FILE");
-const oidcToken = readFileSync(process.env.VERCEL_OIDC_TOKEN_FILE, "utf8").trim();
-if (!oidcToken) throw new Error("VERCEL_TRUSTED_SOURCE_TOKEN_MISSING");
+const initialOidcToken = readFileSync(process.env.VERCEL_OIDC_TOKEN_FILE, "utf8").trim();
+if (!initialOidcToken) throw new Error("VERCEL_TRUSTED_SOURCE_TOKEN_MISSING");
+
+let oidcToken = "";
+let oidcTokenExpiresAt = 0;
+
+async function refreshVercelOidcToken() {
+  const requestUrl = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
+  const requestToken = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+  if (!requestUrl || !requestToken) {
+    throw new Error("GITHUB_OIDC_REFRESH_CONFIGURATION_MISSING");
+  }
+
+  const endpoint = new URL(requestUrl);
+  endpoint.searchParams.set("audience", "https://github.com/alexoaraujo");
+  const response = await fetch(endpoint, {
+    headers: { authorization: `Bearer ${requestToken}` },
+    redirect: "error",
+  });
+  if (!response.ok) throw new Error(`GITHUB_OIDC_REFRESH_FAILED_${response.status}`);
+
+  const body = await response.json();
+  if (typeof body.value !== "string" || !body.value) {
+    throw new Error("GITHUB_OIDC_REFRESH_TOKEN_INVALID");
+  }
+
+  let claims;
+  try {
+    claims = JSON.parse(Buffer.from(body.value.split(".")[1], "base64url").toString("utf8"));
+  } catch {
+    throw new Error("GITHUB_OIDC_REFRESH_CLAIMS_INVALID");
+  }
+
+  const audience = claims.aud;
+  const validAudience = audience === "https://github.com/alexoaraujo" ||
+    (Array.isArray(audience) && audience.includes("https://github.com/alexoaraujo"));
+  const expiresAt = Number(claims.exp) * 1000;
+  if (!validAudience || !Number.isFinite(expiresAt) || expiresAt <= Date.now() + 30_000) {
+    throw new Error("GITHUB_OIDC_REFRESH_CLAIMS_REJECTED");
+  }
+
+  oidcToken = body.value;
+  oidcTokenExpiresAt = expiresAt;
+  writeFileSync(process.env.VERCEL_OIDC_TOKEN_FILE, oidcToken, { encoding: "utf8", mode: 0o600 });
+  console.log("PASS refreshed short-lived Vercel Trusted Sources OIDC token");
+}
+
+async function ensureVercelOidcToken() {
+  if (!oidcToken || oidcTokenExpiresAt - Date.now() < 90_000) {
+    await refreshVercelOidcToken();
+  }
+}
 
 const browser = await chromium.launch({ headless: true });
 let tempUserId;
@@ -102,21 +152,23 @@ async function createNonOwner(token) {
 }
 
 async function establishVercelAccess(context) {
-  // Trusted Sources authenticates each request with the short-lived OIDC header.
-  // It does not promise to mint the legacy _vercel_jwt bypass cookie.
-  // Scope the header strictly to this deployment origin; never send it to Auth0.
-  await context.route("**/*", async (route) => {
+  await ensureVercelOidcToken();
+
+  // Restrict the Trusted Sources header to the exact Preview origin.
+  // Never send the GitHub OIDC token to Auth0 or any other third party.
+  await context.route(`${base.origin}/**`, async (route) => {
+    await ensureVercelOidcToken();
     const requestUrl = new URL(route.request().url());
     if (requestUrl.origin !== base.origin) {
       await route.continue();
       return;
     }
-    await route.continue({
-      headers: {
-        ...route.request().headers(),
-        "x-vercel-trusted-oidc-idp-token": oidcToken,
-      },
-    });
+    const headers = {
+      ...route.request().headers(),
+      "x-vercel-trusted-oidc-idp-token": oidcToken,
+    };
+    console.log(`VERCEL_TRUSTED_SOURCE_HEADER_ATTACHED ${requestUrl.pathname}`);
+    await route.continue({ headers });
   });
 
   const response = await context.request.get(base.origin, {
@@ -133,6 +185,7 @@ async function establishVercelAccess(context) {
 }
 
 async function assertApiStatus(context, expected, label) {
+  await ensureVercelOidcToken();
   const response = await context.request.get(new URL("/api/private/authorization", base).href, {
     headers: { "x-vercel-trusted-oidc-idp-token": oidcToken },
     maxRedirects: 0,
@@ -177,7 +230,7 @@ async function logoutAndAssert401(context, page, label) {
 }
 
 try {
-  const anonymousContext = await browser.newContext();
+  const anonymousContext = await browser.newContext({ serviceWorkers: "block" });
   await establishVercelAccess(anonymousContext);
   await assertApiStatus(anonymousContext, 401, "anonymous");
   await anonymousContext.close();
@@ -185,14 +238,14 @@ try {
   const token = await managementToken();
   await createNonOwner(token);
 
-  const nonOwnerContext = await browser.newContext();
+  const nonOwnerContext = await browser.newContext({ serviceWorkers: "block" });
   await establishVercelAccess(nonOwnerContext);
   const nonOwnerPage = await login(nonOwnerContext, tempEmail, tempPassword);
   await assertApiStatus(nonOwnerContext, 403, "temporary non-owner");
   await logoutAndAssert401(nonOwnerContext, nonOwnerPage, "non-owner after logout");
   await nonOwnerContext.close();
 
-  const ownerContext = await browser.newContext();
+  const ownerContext = await browser.newContext({ serviceWorkers: "block" });
   await establishVercelAccess(ownerContext);
   const ownerPage = await login(
     ownerContext,
