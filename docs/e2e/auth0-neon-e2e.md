@@ -4,9 +4,9 @@ This runbook defines the protected GitHub Actions gate `auth0-neon-e2e` for PR #
 
 ## What the gate proves
 
-The workflow is split into three jobs. `auth0-neon-e2e-preflight` has no Environment binding and receives no Auth0/Vercel secrets or Environment variables; it verifies PR scope, required reviewers, disabled administrator bypass, and the exact custom branch allowlist using only the GitHub token. Only after preflight succeeds does `auth0-neon-e2e-run` bind `AGENCY-Preview-E2E`, wait for GitHub Environment approval, and load its credentials. The final `auth0-neon-e2e` aggregate check fails unless both preflight and the real E2E runner succeed. This prevents an unprotected Environment from exposing credentials to a job whose first step merely checks whether protection exists.
+The workflow is split into three jobs. `auth0-neon-e2e-preflight` has no Environment binding and receives no Auth0/Vercel secrets or Environment variables; it validates only the PR number, base branch, source repository, source branch, and exact event SHA. It deliberately does not query Environment administration endpoints: the workflow `GITHUB_TOKEN` cannot reliably read required-reviewer metadata, and the previous query returned a false negative even though the protection was configured in GitHub Settings. Only after preflight succeeds does `auth0-neon-e2e-run` bind `AGENCY-Preview-E2E`. GitHub natively enforces that Environment's required reviewer, administrator-bypass setting, and exact deployment-branch allowlist before any Environment secrets or variables are released to the runner. The final `auth0-neon-e2e` aggregate check fails unless both preflight and the real E2E runner succeed.
 
-The E2E runner resolves a Vercel deployment by the exact PR head SHA and verifies its project, branch, Preview target, and READY state before opening the URL. It then establishes Vercel Deployment Protection access with a short-lived GitHub OIDC token (no persistent Vercel bypass secret) and uses a pinned Playwright browser to run:
+The E2E runner resolves a Vercel deployment by the exact PR head SHA, then calls `GET /v2/deployments/{id}/aliases` and requires the stable `APP_BASE_URL` branch alias to be assigned to that exact READY deployment. The Auth0 SDK callback URL and Playwright browser therefore use the same origin. It establishes Vercel Deployment Protection access on that alias with a short-lived GitHub OIDC token (no persistent Vercel bypass secret) and uses a pinned Playwright browser to run:
 
 1. Anonymous request to `GET /api/private/authorization` → HTTP 401.
 2. A freshly created Auth0 database user with zero roles → HTTP 403.
@@ -19,25 +19,24 @@ The temporary non-owner is created with a random password, marked as email-verif
 
 Create `AGENCY-Preview-E2E` in repository Settings → Environments, then configure:
 
-- Required reviewer(s): at least one authorized reviewer.
-- Administrator bypass: disabled (`can_admins_bypass=false`).
-- Deployment branch policy: custom branch policies only; exactly `feat/p0-domain-foundation`. Do not enable all branches or wildcard patterns.
-- Do not add any secret until the protection rules and branch allowlist have been read back and verified.
+- Required reviewer: `@alexoaraujo`.
+- Prevent self-review: disabled (the single maintainer may approve their own run).
+- Administrator bypass: disabled.
+- Deployment branch policy: selected branches only; exactly `feat/p0-domain-foundation`. Do not enable all branches or wildcard patterns.
 
-The workflow reads the Environment API and fails unless a required-reviewer rule exists, administrator bypass is disabled, and the custom branch allowlist contains exactly the approved branch. If self-review is disabled, a reviewer other than the PR author must approve the job. Do not weaken branch restrictions to get a green check.
+These settings were read back in GitHub Settings. The runner job's `environment: AGENCY-Preview-E2E` binding is the enforcement point; do not replace it with a custom check or remove it to get a green check. GitHub will hold the runner before secrets are made available until the required approval is given.
 
 ## Environment variables
 
-Set these as variables in `AGENCY-Preview-E2E`:
+Set this variable in `AGENCY-Preview-E2E`:
 
 | Variable | Value / purpose |
 |---|---|
-| `AUTH0_E2E_CONNECTION` | Exact Auth0 database connection name enabled for the Regular Web Application. Confirm under Auth0 → Authentication → Database. `Username-Password-Authentication` is only a candidate if that is the actual tenant connection. |
-| `AUTH0_E2E_EMAIL_DOMAIN` | `example.com` is the recommended non-deliverable test domain if accepted by the tenant's database connection; the test user is created with `email_verified: true` and no verification email is sent. Otherwise use a dedicated test domain you control. |
+| `APP_BASE_URL` | `https://sistema-agenciador-git-feat-p0-domain-foundation-aoa4.vercel.app` — stable Preview alias for the approved branch. It must be identical to the Vercel Preview `APP_BASE_URL` and must resolve to the deployment selected by exact SHA. |
 
-The workflow rejects placeholder values: the connection name must begin with an alphanumeric character and contain only letters, digits, spaces, periods, underscores, or hyphens; the email domain must be a valid multi-label DNS name (at least one dot), without leading/trailing dots or invalid labels. Use the exact connection name read from the Auth0 tenant and a domain you control for disposable identities.
+The Auth0 tenant's existing owner identity is on the `Username-Password-Authentication` database connection; the workflow pins this exact connection name in reviewed code. It also pins `example.com` as the reserved, non-deliverable test email domain; the temporary user is created with `email_verified: true`, so no email is sent. These are non-secret test constants, not Environment variables. The previous placeholder variables `AUTH0_E2E_CONNECTION` and `AUTH0_E2E_EMAIL_DOMAIN` are no longer consumed.
 
-The workflow pins the Auth0 tenant, Vercel project ID, Vercel team ID, PR number, and source branch in reviewed code. It derives the expected SHA from the authenticated GitHub event (or verifies the open PR head for a branch-push run), then discovers the matching Preview deployment by project, branch, and that exact SHA. The required Environment approval is therefore attached to the same run and commit; no manually maintained SHA variable can become stale.
+The workflow pins the Auth0 tenant, Vercel project ID, Vercel team ID, PR number, and source branch in reviewed code. It derives the expected SHA from the authenticated GitHub event (or verifies the open PR head for a branch-push run), discovers the matching Preview deployment by project, branch, and exact SHA, then verifies that the stable branch alias is assigned to that deployment. The required Environment approval is attached to the same run and commit; manually maintained `AGENCY_E2E_APPROVED_SHA` and `AGENCY_E2E_DEPLOYMENT_ID` variables are not consumed.
 
 ## Environment secrets
 
@@ -63,7 +62,7 @@ The project `sistema-agenciador` was configured through the Vercel project API t
 - Legacy subject is also included for compatibility with repositories that have not opted into immutable subjects.
 - Production is not an allowed destination.
 
-The workflow requests this audience and sends the short-lived token only to the verified Preview origin to establish Vercel's scoped cookie. It rejects cross-origin redirects and never sends the OIDC token to Auth0 or Neon.
+The workflow requests this audience and sends the short-lived token only to the verified stable Preview alias to establish Vercel's scoped cookie. It rejects cross-origin redirects and never sends the OIDC token to Auth0 or Neon.
 
 ## Dependency and runner policy
 
