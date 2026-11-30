@@ -12,12 +12,17 @@ O helper scripts/admin/agency-b2-environments.sh configura exclusivamente AGENCY
 
 ## Variáveis
 
-Backup e Readback:
+Todos os três Environments recebem:
 - AGENCY_B2_BUCKET = sistema-agenciador-backups
 - AGENCY_B2_BUCKET_ID = 559262fbf4512aaeaa280611
 - AGENCY_B2_PREFIX = sistema-agenciador/backups/
 - AGENCY_B2_REGION = us-east-005
 - AGENCY_B2_ENDPOINT = https://s3.us-east-005.backblazeb2.com
+
+IDs não secretos das Application Keys, armazenados como Environment Variables:
+- AGENCY-Backup-Custody: AGENCY_B2_WRITE_KEY_ID = 005522b41aea8610000000013
+- AGENCY-B2-Readback: AGENCY_B2_READ_KEY_ID = 005522b41aea8610000000014
+- AGENCY-Restore-Validation: AGENCY_B2_RESTORE_KEY_ID = 005522b41aea8610000000015
 
 Somente Backup:
 - AGENCY_B2_RETENTION_DAYS = prazo escolhido pelo mantenedor, de 1 a 90 dias.
@@ -27,27 +32,27 @@ O prazo é aplicado por objeto com Object Lock COMPLIANCE e não pode ser reduzi
 ## Secrets
 
 AGENCY-Backup-Custody:
-- AGENCY_B2_WRITE_KEY_ID
 - AGENCY_B2_WRITE_KEY
 - AGENCY_BACKUP_RECIPIENT_PUBLIC_KEY
 - AGENCY_BACKUP_DATABASE_URL
 
 AGENCY-B2-Readback:
-- AGENCY_B2_READ_KEY_ID
 - AGENCY_B2_READ_KEY
 
 AGENCY-Restore-Validation:
+- AGENCY_B2_RESTORE_KEY
 - AGENCY_RESTORE_DATABASE_URL
 - AGENCY_BACKUP_DECRYPTION_KEY
 
-O helper solicita apenas secrets ausentes, sem ecoá-los, e envia os valores por stdin ao GitHub CLI. Secrets existentes são preservados. A substituição exige AGENCY_OVERWRITE_SECRETS=1. Nunca cole credenciais no chat, no código ou em logs.
+O helper solicita apenas secrets ausentes, sem ecoá-los, e envia os valores por stdin ao GitHub CLI. Secrets existentes são preservados. A substituição exige AGENCY_OVERWRITE_SECRETS=1. Se houver secrets antigos AGENCY_B2_*_KEY_ID, eles deixam de ser usados pelo workflow após a migração para Environment Variables; só os remova depois de confirmar o readback das novas variáveis. Nunca cole credenciais no chat, no código ou em logs.
 
 ## Backblaze B2
 
-Criar duas Application Keys distintas, restritas ao bucket e prefixo informados.
+Criar três Application Keys distintas, restritas ao bucket e prefixo informados.
 
 Chave de escrita: listBuckets, readBucketRetentions, writeFiles, writeFileRetentions.
-Chave de leitura: listBuckets, readBucketRetentions, readFiles, readFileRetentions.
+Chave de leitura independente: listBuckets, readBucketRetentions, readFiles, readFileRetentions.
+Chave de leitura da restauração: listBuckets, readBucketRetentions, readFiles, readFileRetentions. Deve ser diferente das outras duas chaves.
 
 Não conceder deleteFiles nem bypassGovernance. O bucket precisa ser privado e ter Object Lock habilitado. O executor verifica bucket ID, nome, prefixo, região, endpoint, capabilities e separação entre chaves.
 
@@ -79,6 +84,6 @@ O modo apply pede o prazo Compliance e a confirmação literal APPLY B2 ENVIRONM
 
 ## Limite da restauração atual
 
-O workflow faz backup cifrado e versionado, readback independente e validação. A etapa restore confirma que o destino Neon reservado continua vazio, mas restaura o dump em um cluster PostgreSQL 19 local e isolado. Ela não escreve no banco Neon reservado. Isso preserva o destino até existir um gate separado, aprovado, para restauração remota.
+O workflow faz backup cifrado e versionado. A etapa Readback usa a chave de leitura independente; a etapa Restore usa uma terceira chave read-only para baixar diretamente do B2 a mesma versão, verificar novamente SHA-256 e retenção Compliance e só então descriptografar. O arquivo cifrado não é retransmitido como artifact do GitHub Actions. A restauração ocorre em um cluster PostgreSQL 19 local e isolado; o destino Neon reservado é apenas verificado como vazio e nunca recebe escrita. Isso preserva o destino até existir um gate separado, aprovado, para restauração remota.
 
 A PR #2 permanece Draft. Não executar agency-external-backup.yml até o executor estar integrado em main, os três Environments terem readback aprovado e um SHA exato da main ser aprovado.
