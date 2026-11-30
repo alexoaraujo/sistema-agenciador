@@ -1,0 +1,72 @@
+name: Agency P2 direct runtime preflight
+on:
+  pull_request:
+  push:
+    branches: [main, feat/p0-domain-foundation]
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Reviewed main executor SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: agency-p2-runtime-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  binding-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/validation/agency-p2-runtime.py selftest
+  preflight:
+    needs: binding-contract
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      manifest_sha: ${{ steps.audit.outputs.manifest_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: audit
+        run: bash scripts/validation/agency-custody-audit.sh "$RUNNER_TEMP/agency-toolchain"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: agency-neon-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-toolchain/
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+  protected-probe:
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: AGENCY-P2-Runtime-Preflight
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: agency-neon-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-toolchain
+      - env:
+          AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.preflight.outputs.manifest_sha }}
+        run: python3 scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/agency-toolchain"
+      - env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          AGENCY_P2_RUNTIME_DATABASE_URL: ${{ secrets.AGENCY_P2_RUNTIME_DATABASE_URL }}
+          AGENCY_P2_NEON_METADATA_TOKEN: ${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}
+          AGENCY_P2_BRANCH_ID: ${{ vars.AGENCY_P2_BRANCH_ID }}
+          AGENCY_P2_ENDPOINT_ID: ${{ vars.AGENCY_P2_ENDPOINT_ID }}
+          AGENCY_P2_DB_HOST: ${{ vars.AGENCY_P2_DB_HOST }}
+          AGENCY_P2_LEASE_EXPIRES_AT: ${{ vars.AGENCY_P2_LEASE_EXPIRES_AT }}
+        run: python3 scripts/validation/agency-p2-runtime.py probe
+      - if: always()
+        run: rm -rf "$RUNNER_TEMP/agency-toolchain"
