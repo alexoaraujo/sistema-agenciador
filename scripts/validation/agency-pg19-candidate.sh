@@ -81,4 +81,10 @@ else
   name=""
   echo PASS_PG19_CANDIDATE_SMOKE_CLEANUP
 fi
+if test -n "${3:-}"; then
+  mkdir -p "$3"
+  cp "$archive" "$3/pg19.tar"
+  cp "$work/bin/age" "$work/bin/age-keygen" "$3/"
+  python3 scripts/validation/agency-toolchain-handoff.py seal "$3" "$image_id"
+fi
 echo PASS_PG19_DERIVED_CANDIDATE_SCAN_NOT_ACTIVATED

@@ -16,12 +16,24 @@ jobs:
     if: github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      manifest_sha: ${{ steps.audit.outputs.manifest_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - run: python3 scripts/validation/agency-external-backup.py selftest
-      - run: bash scripts/validation/agency-custody-audit.sh
+      - id: audit
+        run: |
+          test -f scripts/validation/agency-backup-roundtrip.py
+          bash scripts/validation/agency-custody-audit.sh "$RUNNER_TEMP/agency-toolchain"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: agency-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-toolchain/
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
   backup:
     needs: preflight
     runs-on: ubuntu-24.04
@@ -36,8 +48,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: bash scripts/validation/agency-install-tool.sh age "$RUNNER_TEMP/agency-tools" && echo "$RUNNER_TEMP/agency-tools" >> "$GITHUB_PATH"
-      - run: docker pull postgres@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: agency-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-toolchain
+      - env:
+          AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.preflight.outputs.manifest_sha }}
+        run: python3 scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/agency-toolchain"
       - run: docker pull amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3
       - id: custody
         env:
@@ -53,6 +70,8 @@ jobs:
           AGENCY_B2_ENDPOINT: ${{ vars.AGENCY_B2_ENDPOINT }}
           AGENCY_B2_RETENTION_DAYS: ${{ vars.AGENCY_B2_RETENTION_DAYS }}
         run: python3 scripts/validation/agency-external-backup.py backup
+      - if: always()
+        run: rm -rf "$RUNNER_TEMP/agency-toolchain"
   readback:
     needs: backup
     runs-on: ubuntu-24.04
@@ -87,7 +106,7 @@ jobs:
       - if: always()
         run: rm -f "$RUNNER_TEMP/agency-readback.age"
   restore:
-    needs: [backup, readback]
+    needs: [preflight, backup, readback]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: AGENCY-Restore-Validation
@@ -95,8 +114,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: bash scripts/validation/agency-install-tool.sh age "$RUNNER_TEMP/agency-tools" && echo "$RUNNER_TEMP/agency-tools" >> "$GITHUB_PATH"
-      - run: docker pull postgres@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: agency-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-toolchain
+      - env:
+          AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.preflight.outputs.manifest_sha }}
+        run: python3 scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/agency-toolchain"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: agency-readback-${{ github.run_id }}-${{ github.run_attempt }}
@@ -108,4 +132,4 @@ jobs:
           AGENCY_RESTORE_DATABASE_URL: ${{ secrets.AGENCY_RESTORE_DATABASE_URL }}
         run: python3 scripts/validation/agency-external-backup.py restore
       - if: always()
-        run: rm -rf "$RUNNER_TEMP/agency-restore-input"
+        run: rm -rf "$RUNNER_TEMP/agency-restore-input" "$RUNNER_TEMP/agency-toolchain"
