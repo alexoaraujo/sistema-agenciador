@@ -234,10 +234,7 @@ def readback(tmp):
     require(meta.get("VersionId")==version and sha(target)==digest,"B2_READBACK_MISMATCH")
     retention=aws("get-object-retention",ref).get("Retention",{})
     require(retention.get("Mode")=="COMPLIANCE" and datetime.datetime.fromisoformat(retention["RetainUntilDate"].replace("Z","+00:00"))>datetime.datetime.now(datetime.timezone.utc),"B2_RETENTION_NOT_VERIFIED")
-    # Only ciphertext is transferred to the separately approved restore runner.
-    dest=pathlib.Path(env("RUNNER_TEMP"))/"agency-readback.age"
-    require(not dest.exists(),"READBACK_PATH_EXISTS")
-    target.rename(dest)
+    output(reader_id_hash=hashlib.sha256(env("AWS_ACCESS_KEY_ID").encode()).hexdigest())
     print("PASS_INDEPENDENT_B2_READBACK_SHA256_COMPLIANCE",digest)
 
 def unpack(bundle,tmp):
@@ -250,8 +247,19 @@ def unpack(bundle,tmp):
                 while chunk:=src.read(1024*1024): dst.write(chunk)
 
 def restore(tmp):
-    cipher=pathlib.Path(env("RUNNER_TEMP"))/"agency-restore-input"/"agency-readback.age"
-    require(sha(cipher)==env("BACKUP_FINGERPRINT"),"RESTORE_CIPHERTEXT_MISMATCH")
+    # A third, independent read-only B2 key downloads the exact immutable version.
+    attest_b2("readback")
+    key,version,digest=env("BACKUP_KEY"),env("BACKUP_VERSION"),env("BACKUP_FINGERPRINT")
+    require(key==object_key() and re.fullmatch("[0-9a-f]{64}",digest),"INVALID_RESTORE_BACKUP_REFERENCE")
+    restore_id_hash=hashlib.sha256(env("AWS_ACCESS_KEY_ID").encode()).hexdigest()
+    require(restore_id_hash not in (env("WRITER_ID_HASH"),env("READER_ID_HASH")),"B2_RESTORE_CREDENTIAL_REUSE")
+    ref=["--bucket",BUCKET,"--key",key,"--version-id",version]
+    cipher=tmp/"agency.tar.age"
+    meta=aws("get-object",[*ref,str(cipher)])
+    require(meta.get("VersionId")==version and sha(cipher)==digest,"RESTORE_CIPHERTEXT_MISMATCH")
+    retention=aws("get-object-retention",ref).get("Retention",{})
+    require(retention.get("Mode")=="COMPLIANCE" and datetime.datetime.fromisoformat(retention["RetainUntilDate"].replace("Z","+00:00"))>datetime.datetime.now(datetime.timezone.utc),"RESTORE_B2_RETENTION_NOT_VERIFIED")
+    print("PASS_THIRD_B2_READ_KEY_VERSION_FINGERPRINT_COMPLIANCE")
     identity=tmp/"identity.txt";identity.write_text(env("AGENCY_BACKUP_DECRYPTION_KEY").strip()+"\n")
     require(re.fullmatch(r"AGE-SECRET-KEY-1[0-9A-Z]+\n",identity.read_text()),"AGE_IDENTITY_REQUIRED")
     bundle=tmp/"agency.tar"
