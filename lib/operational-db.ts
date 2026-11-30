@@ -1,32 +1,23 @@
 import { neon } from "@neondatabase/serverless";
 import { guardedQuery } from "./operational-http.mjs";
+import { operationalBinding } from "./operational-binding.mjs";
 
 type Identity = {issuer: string; subject: string};
 type Operation = Parameters<typeof guardedQuery>[0] & {values: (string | number | null)[]};
 
 export function operationalEnabled() {
-  return process.env.VERCEL_ENV === "preview" &&
-    process.env.AGENCY_OPERATIONAL_API_ENABLED === "true" &&
-    !!process.env.AGENCY_OPERATIONAL_DB_HOST &&
-    process.env.AGENCY_OPERATIONAL_DB_HOST === process.env.AGENCY_DB_HOST;
+  return operationalBinding(process.env)!==null;
 }
 export async function executeOperational(auth: Identity, op: Operation) {
-  if (!operationalEnabled()) throw new Error("operational API disabled");
-  const connection = process.env.DATABASE_URL;
-  if (!connection) throw new Error("database unavailable");
-  const u = new URL(connection);
-  if (!["postgres:", "postgresql:"].includes(u.protocol) ||
-      u.username !== "agenciador_runtime_login" || !u.password ||
-      u.hostname !== process.env.AGENCY_OPERATIONAL_DB_HOST ||
-      !u.hostname.endsWith(".neon.tech") || u.hostname.includes("-pooler.") ||
-      u.port || u.hash || u.pathname !== "/agenciador_db" ||
-      u.searchParams.getAll("sslmode").length !== 1 || u.searchParams.get("sslmode") !== "verify-full")
-    throw new Error("database configuration rejected");
-  const sql = neon(connection);
-  const [, , rows] = await sql.transaction([
+  const binding=operationalBinding(process.env);
+  if (!binding || !binding.connection) throw new Error("operational API disabled");
+  // The SDK uses HTTPS transport; libpq TLS/channel binding is attested separately.
+  const sql=neon(binding.connection);
+  const [, , , rows]=await sql.transaction([
     sql.query("SET LOCAL ROLE agenciador_runtime", []),
+    sql.query("SET LOCAL statement_timeout = '10s'", []),
     sql.query("SELECT set_config('agency.issuer',$1,true),set_config('agency.subject',$2,true)", [auth.issuer,auth.subject]),
     sql.query(guardedQuery(op), op.values)
   ]);
-  return rows.length === 1 ? rows[0] : null;
+  return rows.length===1 ? rows[0] : null;
 }

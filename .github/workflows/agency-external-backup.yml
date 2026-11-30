@@ -12,7 +12,20 @@ concurrency:
   group: agency-external-backup
   cancel-in-progress: false
 jobs:
+  dispatch-authorization:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$APPROVED_SHA" = "$GITHUB_SHA"
+          [[ "$APPROVED_SHA" =~ ^[a-f0-9]{40}$ ]]
   preflight:
+    needs: dispatch-authorization
     if: github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
     runs-on: ubuntu-24.04
     timeout-minutes: 30

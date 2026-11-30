@@ -15,6 +15,18 @@ concurrency:
   group: agency-p2-runtime-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  dispatch-authorization:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$APPROVED_SHA" = "$GITHUB_SHA"
+          [[ "$APPROVED_SHA" =~ ^[a-f0-9]{40}$ ]]
   binding-contract:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -24,7 +36,7 @@ jobs:
           persist-credentials: false
       - run: python3 scripts/validation/agency-p2-runtime.py selftest
   preflight:
-    needs: binding-contract
+    needs: [binding-contract, dispatch-authorization]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
     runs-on: ubuntu-24.04
     timeout-minutes: 30
