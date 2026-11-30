@@ -58,7 +58,7 @@ BEGIN
  PERFORM agency.confirm_freight(v_freight);
  PERFORM agency.advance_freight(v_freight,'collecting');
  PERFORM agency.advance_freight(v_freight,'in_transit');
- PERFORM agency.advance_freight(v_freight,'delivered');
+ PERFORM agency.confirm_delivery(v_freight,'synthetic delivery P1',repeat('a',64));
 
  v_receipt:=agency.record_commission_receipt(v_freight,200,'peos-p1-receipt-partial',v_now-interval '1 second');
  v_reversal:=agency.reverse_commission_receipt(v_receipt,'peos-p1-reversal-partial',v_now);

@@ -31,9 +31,10 @@ done
 psql_db() { docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U postgres -d "$1" "${@:2}"; }
 psql_main() { psql_db agenciador_db "$@"; }
 test "$(psql_main -Atc "SELECT current_setting('server_version_num')::int / 10000")" = 19
-for file in db/migrations/000{1,2,3,4,5,6}_*.sql; do
-  psql_main < "$file" >/dev/null
-done
+python3 scripts/admin/agency-bootstrap-pg19.py > "$tmp/bootstrap.sql"
+psql_main < "$tmp/bootstrap.sql" >/dev/null
+test "$(psql_main -Atc 'SELECT count(*) FROM agency.schema_migrations')" = 7
+echo PASS_HASHED_ATOMIC_PG19_BOOTSTRAP
 psql_main <<'SQL'
 BEGIN;
 SET LOCAL ROLE agenciador_owner;

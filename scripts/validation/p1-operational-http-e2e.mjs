@@ -112,11 +112,20 @@ try{
  await req("POST","freights/"+f2+"/advance",200,{status:"in_transit"});
  const afterTransit=auditCount();
  await req("POST","freights/"+f2+"/advance",400,{status:"delivered"});
- await req("POST","freights/"+f2+"/advance",400,{status:"closed"});
+ await req("POST","freights/"+f2+"/advance",409,{status:"closed"});
+ await req("POST","freights/"+f2+"/delivery",400,{reference:"fixture",sha256:"bad"});
  await req("DELETE","freights/"+f2,409);
  assert.equal(auditCount(),afterTransit);
  assert.equal((await req("GET","freights/"+f2,200)).status,"in_transit");
- const expected=new Map([[company,["company.created","company.updated","company.archived"]],[driver,["driver.created","driver.documents_checked","driver.updated","driver.archived"]],[vehicle,["vehicle.created","vehicle.updated","vehicle.documents_checked","vehicle.archived"]],[load,["load.created","load.updated","load.archived"]],[freight,["freight.created","freight.updated","freight.status.negotiating","freight.cancelled"]],[second,["company.created"]],[d2,["driver.created","driver.documents_checked","driver.updated"]],[v2,["vehicle.created","vehicle.documents_checked"]],[l2,["load.created"]],[f2,["freight.created","freight.confirmed","freight.status.collecting","freight.status.in_transit"]]]);
+ await req("POST","freights/"+f2+"/delivery",200,{reference:"synthetic receipt",sha256:"a".repeat(64)});
+ const afterProof=auditCount();
+ await req("POST","freights/"+f2+"/delivery",200,{reference:"synthetic receipt",sha256:"a".repeat(64)});
+ await req("POST","freights/"+f2+"/delivery",409,{reference:"different",sha256:"b".repeat(64)});
+ assert.equal(auditCount(),afterProof);
+ assert.equal((await req("GET","freights/"+f2,200)).delivery_sha256,"a".repeat(64));
+ await req("POST","freights/"+f2+"/advance",200,{status:"closed"});
+ assert.equal((await req("GET","freights/"+f2,200)).status,"closed");
+ const expected=new Map([[company,["company.created","company.updated","company.archived"]],[driver,["driver.created","driver.documents_checked","driver.updated","driver.archived"]],[vehicle,["vehicle.created","vehicle.updated","vehicle.documents_checked","vehicle.archived"]],[load,["load.created","load.updated","load.archived"]],[freight,["freight.created","freight.updated","freight.status.negotiating","freight.cancelled"]],[second,["company.created"]],[d2,["driver.created","driver.documents_checked","driver.updated"]],[v2,["vehicle.created","vehicle.documents_checked"]],[l2,["load.created"]],[f2,["freight.created","freight.confirmed","freight.status.collecting","freight.status.in_transit","freight.delivery.attested","freight.status.closed"]]]);
  for(const [id,events] of expected){const rows=JSON.parse(psql("postgres","SELECT coalesce(json_agg(event_type ORDER BY id),'[]') FROM agency.audit_events WHERE actor_subject='fixture-owner' AND entity_id="+quote(id)+"::uuid;"));assert.deepEqual(rows,events);}
  assert.equal(auditCount(),before+[...expected.values()].reduce((n,x)=>n+x.length,0));
  assert.equal(psql("postgres","SELECT count(*) FROM agency.commission_receipts;"),"0");
