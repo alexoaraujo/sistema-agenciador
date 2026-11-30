@@ -90,9 +90,87 @@ jobs:
         run: npm run sdk:check
       - run: git diff --exit-code -- package-lock.json
 
-  auth0-neon-e2e:
-    name: auth0-neon-e2e
+  auth0-neon-e2e-preflight:
+    name: auth0-neon-e2e-preflight
     if: ${{ (github.event_name == 'pull_request' && (github.event.pull_request.number == 2 || github.event.pull_request.head.ref == 'feat/p0-domain-foundation')) || (github.event_name == 'push' && github.ref == 'refs/heads/feat/p0-domain-foundation') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    env:
+      E2E_BRANCH: feat/p0-domain-foundation
+      E2E_ENVIRONMENT: AGENCY-Preview-E2E
+    steps:
+      - name: Validate PR scope and Environment protections without loading secrets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number || '2' }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref || 'main' }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node --input-type=module <<'NODE'
+          const errors = [];
+          const headers = {
+            authorization: "Bearer " + process.env.GH_TOKEN,
+            accept: "application/vnd.github+json",
+            "x-github-api-version": "2022-11-28"
+          };
+          const root = "https://api.github.com/repos/" + process.env.GITHUB_REPOSITORY;
+          if (process.env.EVENT_NAME === "pull_request") {
+            if (process.env.PR_NUMBER !== "2" || process.env.PR_BASE_REF !== "main" ||
+                process.env.PR_HEAD_REF !== process.env.E2E_BRANCH ||
+                process.env.PR_HEAD_REPOSITORY !== process.env.GITHUB_REPOSITORY) errors.push("E2E_PR_SCOPE_REJECTED");
+          } else if (process.env.EVENT_NAME === "push") {
+            const prResponse = await fetch(root + "/pulls/2", {headers});
+            if (!prResponse.ok) errors.push("E2E_TARGET_PR_READ_FAILED_" + prResponse.status);
+            else {
+              const pr = await prResponse.json();
+              if (pr.state !== "open" || pr.base?.ref !== "main" || pr.head?.ref !== process.env.E2E_BRANCH ||
+                  pr.head?.sha !== process.env.PR_HEAD_SHA || pr.head?.repo?.full_name !== process.env.GITHUB_REPOSITORY) {
+                errors.push("E2E_PUSH_NOT_MATCHED_TO_OPEN_PR2_HEAD");
+              }
+            }
+          } else errors.push("E2E_EVENT_NOT_ALLOWED");
+          if (!/^[0-9a-f]{40}$/.test(process.env.PR_HEAD_SHA || "")) errors.push("E2E_PR_HEAD_SHA_INVALID");
+          const environmentResponse = await fetch(root + "/environments/" + encodeURIComponent(process.env.E2E_ENVIRONMENT), {headers});
+          if (!environmentResponse.ok) errors.push("E2E_GITHUB_ENVIRONMENT_READ_FAILED_" + environmentResponse.status);
+          else {
+            const environment = await environmentResponse.json();
+            const reviewerRule = (environment.protection_rules || []).some((rule) =>
+              rule.type === "required_reviewers" && Array.isArray(rule.reviewers) && rule.reviewers.length > 0);
+            if (!reviewerRule) errors.push("E2E_ENVIRONMENT_REQUIRED_REVIEWER_MISSING");
+            if (environment.can_admins_bypass !== false) errors.push("E2E_ENVIRONMENT_ADMIN_BYPASS_NOT_DISABLED");
+            const branchPolicy = environment.deployment_branch_policy;
+            if (branchPolicy?.custom_branch_policies !== true || branchPolicy?.protected_branches !== false) {
+              errors.push("E2E_ENVIRONMENT_BRANCH_POLICY_NOT_CUSTOM_RESTRICTED");
+            }
+          }
+          const policiesResponse = await fetch(root + "/environments/" +
+            encodeURIComponent(process.env.E2E_ENVIRONMENT) + "/deployment-branch-policies?per_page=100", {headers});
+          if (!policiesResponse.ok) errors.push("E2E_ENVIRONMENT_BRANCH_POLICY_READ_FAILED_" + policiesResponse.status);
+          else {
+            const policiesBody = await policiesResponse.json();
+            const policies = policiesBody.branch_policies || [];
+            if (policies.length !== 1 || policies[0].name !== process.env.E2E_BRANCH || policies[0].type !== "branch") {
+              errors.push("E2E_ENVIRONMENT_BRANCH_ALLOWLIST_MISMATCH");
+            }
+          }
+          if (errors.length) {
+            console.error("E2E_PROTECTION_PREFLIGHT_FAILED_" + errors.join("|"));
+            process.exit(1);
+          }
+          console.log("PASS protected Environment: required reviewer, no admin bypass, exact branch allowlist");
+          NODE
+
+  auth0-neon-e2e-run:
+    name: auth0-neon-e2e-run
+    needs: auth0-neon-e2e-preflight
+    if: ${{ needs.auth0-neon-e2e-preflight.result == 'success' && ((github.event_name == 'pull_request' && (github.event.pull_request.number == 2 || github.event.pull_request.head.ref == 'feat/p0-domain-foundation')) || (github.event_name == 'push' && github.ref == 'refs/heads/feat/p0-domain-foundation')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment:
@@ -119,15 +197,8 @@ jobs:
         with:
           node-version: '26'
           package-manager-cache: false
-      - name: Validate exact PR context and protected Environment
+      - name: Validate E2E credentials after Environment approval
         env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          PR_NUMBER: ${{ github.event.pull_request.number || '2' }}
-          PR_BASE_REF: ${{ github.event.pull_request.base.ref || 'main' }}
-          PR_HEAD_REF: ${{ github.event.pull_request.head.ref || github.ref_name }}
-          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           AUTH0_E2E_CONNECTION: ${{ vars.AUTH0_E2E_CONNECTION }}
           AUTH0_E2E_EMAIL_DOMAIN: ${{ vars.AUTH0_E2E_EMAIL_DOMAIN }}
           VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
@@ -137,60 +208,20 @@ jobs:
           AUTH0_E2E_MGMT_CLIENT_SECRET: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_SECRET }}
         run: |
           node --input-type=module <<'NODE'
-          const fail = (code) => { console.error(code); process.exit(1); };
-          const headers = {
-            authorization: "Bearer " + process.env.GH_TOKEN,
-            accept: "application/vnd.github+json",
-            "x-github-api-version": "2022-11-28"
-          };
-          const root = "https://api.github.com/repos/" + process.env.GITHUB_REPOSITORY;
-          if (process.env.EVENT_NAME === "pull_request") {
-            if (process.env.PR_NUMBER !== "2" || process.env.PR_BASE_REF !== "main" ||
-                process.env.PR_HEAD_REF !== process.env.E2E_BRANCH ||
-                process.env.PR_HEAD_REPOSITORY !== process.env.GITHUB_REPOSITORY) fail("E2E_PR_SCOPE_REJECTED");
-          } else if (process.env.EVENT_NAME === "push") {
-            const prResponse = await fetch(root + "/pulls/2", {headers});
-            if (!prResponse.ok) fail("E2E_TARGET_PR_READ_FAILED_" + prResponse.status);
-            const pr = await prResponse.json();
-            if (pr.state !== "open" || pr.base?.ref !== "main" || pr.head?.ref !== process.env.E2E_BRANCH ||
-                pr.head?.sha !== process.env.PR_HEAD_SHA || pr.head?.repo?.full_name !== process.env.GITHUB_REPOSITORY) {
-              fail("E2E_PUSH_NOT_MATCHED_TO_OPEN_PR2_HEAD");
-            }
-          } else fail("E2E_EVENT_NOT_ALLOWED");
-          if (!/^[0-9a-f]{40}$/.test(process.env.PR_HEAD_SHA || "")) fail("E2E_PR_HEAD_SHA_INVALID");
-          const environmentResponse = await fetch(root + "/environments/" + encodeURIComponent(process.env.E2E_ENVIRONMENT), {headers});
-          if (!environmentResponse.ok) fail("E2E_GITHUB_ENVIRONMENT_READ_FAILED_" + environmentResponse.status);
-          const environment = await environmentResponse.json();
-          const reviewerRule = (environment.protection_rules || []).some((rule) =>
-            rule.type === "required_reviewers" && Array.isArray(rule.reviewers) && rule.reviewers.length > 0);
-          if (!reviewerRule) fail("E2E_ENVIRONMENT_REQUIRED_REVIEWER_MISSING");
-          if (environment.can_admins_bypass !== false) fail("E2E_ENVIRONMENT_ADMIN_BYPASS_NOT_DISABLED");
-          const branchPolicy = environment.deployment_branch_policy;
-          if (branchPolicy?.custom_branch_policies !== true || branchPolicy?.protected_branches !== false) {
-            fail("E2E_ENVIRONMENT_BRANCH_POLICY_NOT_CUSTOM_RESTRICTED");
-          }
-          const policiesResponse = await fetch(root + "/environments/" +
-            encodeURIComponent(process.env.E2E_ENVIRONMENT) + "/deployment-branch-policies?per_page=100", {headers});
-          if (!policiesResponse.ok) fail("E2E_ENVIRONMENT_BRANCH_POLICY_READ_FAILED_" + policiesResponse.status);
-          const policiesBody = await policiesResponse.json();
-          const policies = policiesBody.branch_policies || [];
-          if (policies.length !== 1 || policies[0].name !== process.env.E2E_BRANCH || policies[0].type !== "branch") {
-            fail("E2E_ENVIRONMENT_BRANCH_ALLOWLIST_MISMATCH");
-          }
-          console.log("PASS protected Environment: required reviewer, no admin bypass, exact branch allowlist");
           const required = ["AUTH0_E2E_CONNECTION", "AUTH0_E2E_EMAIL_DOMAIN", "VERCEL_READ_TOKEN",
             "AUTH0_OWNER_USERNAME", "AUTH0_OWNER_PASSWORD", "AUTH0_E2E_MGMT_CLIENT_ID", "AUTH0_E2E_MGMT_CLIENT_SECRET"];
           const missing = required.filter((key) => !process.env[key]);
-          if (missing.length) fail("E2E_ENVIRONMENT_CONFIGURATION_MISSING_" + missing.join("_"));
+          if (missing.length) throw new Error("E2E_ENVIRONMENT_CONFIGURATION_MISSING_" + missing.join("_"));
           const connection = process.env.AUTH0_E2E_CONNECTION || "";
-          if (!/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,127}$/.test(connection)) {
-            fail("AUTH0_E2E_CONNECTION_INVALID");
+          if (!/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,127}$/.test(connection) || connection === ".") {
+            throw new Error("AUTH0_E2E_CONNECTION_INVALID");
           }
           const emailDomain = (process.env.AUTH0_E2E_EMAIL_DOMAIN || "").toLowerCase();
           const domainLabel = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
-          if (!new RegExp("^" + domainLabel + "(?:\\\\." + domainLabel + ")+$").test(emailDomain)) {
-            fail("AUTH0_E2E_EMAIL_DOMAIN_INVALID");
+          if (!new RegExp("^" + domainLabel + "(?:\\." + domainLabel + ")+$").test(emailDomain) || emailDomain === ".") {
+            throw new Error("AUTH0_E2E_EMAIL_DOMAIN_INVALID");
           }
+          console.log("PASS required E2E values present and syntactically valid");
           NODE
       - name: Resolve and attest exact Vercel Preview deployment
         id: deployment
@@ -284,3 +315,30 @@ jobs:
           AUTH0_E2E_MGMT_CLIENT_ID: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_ID }}
           AUTH0_E2E_MGMT_CLIENT_SECRET: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_SECRET }}
         run: node scripts/e2e/cleanup-auth0-e2e-user.mjs
+  auth0-neon-e2e:
+    name: auth0-neon-e2e
+    if: ${{ always() && ((github.event_name == 'pull_request' && (github.event.pull_request.number == 2 || github.event.pull_request.head.ref == 'feat/p0-domain-foundation')) || (github.event_name == 'push' && github.ref == 'refs/heads/feat/p0-domain-foundation')) }}
+    needs:
+      - auth0-neon-e2e-preflight
+      - auth0-neon-e2e-run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Require protection preflight and complete real E2E
+        env:
+          PREFLIGHT_RESULT: ${{ needs.auth0-neon-e2e-preflight.result }}
+          E2E_RESULT: ${{ needs.auth0-neon-e2e-run.result }}
+        run: |
+          set -euo pipefail
+          if [ "$PREFLIGHT_RESULT" != "success" ]; then
+            echo "E2E_GATE_BLOCKED_PROTECTION_PREFLIGHT_$PREFLIGHT_RESULT"
+            exit 1
+          fi
+          if [ "$E2E_RESULT" != "success" ]; then
+            echo "E2E_GATE_NOT_PASSED_$E2E_RESULT"
+            exit 1
+          fi
+          echo "PASS_AUTH0_NEON_E2E_401_403_200_AND_LOGOUT"
+
