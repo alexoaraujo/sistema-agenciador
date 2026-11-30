@@ -89,3 +89,179 @@ jobs:
       - name: Verify SDK imports without credentials
         run: npm run sdk:check
       - run: git diff --exit-code -- package-lock.json
+
+  auth0-neon-e2e:
+    name: auth0-neon-e2e
+    if: github.event_name == 'pull_request' && (github.event.pull_request.number == 2 || github.event.pull_request.head.ref == 'feat/p0-domain-foundation')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: AGENCY-Preview-E2E
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      AUTH0_DOMAIN: web-sistema-agenciador.us.auth0.com
+      VERCEL_PROJECT_ID: prj_3vdcS8oG8Hp0UGdbFt6fgWbbeiEP
+      VERCEL_TEAM_ID: team_oZwyOnhX8Gfx4JNflFubUelo
+      E2E_BRANCH: feat/p0-domain-foundation
+      E2E_ENVIRONMENT: AGENCY-Preview-E2E
+      PLAYWRIGHT_HOME: ${{ runner.temp }}/agency-e2e
+      AUTH0_E2E_USER_ID_FILE: ${{ runner.temp }}/auth0-e2e-user-id
+      VERCEL_OIDC_TOKEN_FILE: ${{ runner.temp }}/vercel-oidc-token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Validate exact PR context and protected Environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          APPROVED_SHA: ${{ vars.AGENCY_E2E_APPROVED_SHA }}
+          AUTH0_E2E_CONNECTION: ${{ vars.AUTH0_E2E_CONNECTION }}
+          AUTH0_E2E_EMAIL_DOMAIN: ${{ vars.AUTH0_E2E_EMAIL_DOMAIN }}
+          VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
+          AUTH0_OWNER_USERNAME: ${{ secrets.AUTH0_OWNER_USERNAME }}
+          AUTH0_OWNER_PASSWORD: ${{ secrets.AUTH0_OWNER_PASSWORD }}
+          AUTH0_E2E_MGMT_CLIENT_ID: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_ID }}
+          AUTH0_E2E_MGMT_CLIENT_SECRET: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          const fail = (code) => { console.error(code); process.exit(1); };
+          if (process.env.PR_NUMBER !== "2" || process.env.PR_BASE_REF !== "main" ||
+              process.env.PR_HEAD_REF !== process.env.E2E_BRANCH ||
+              process.env.PR_HEAD_REPOSITORY !== process.env.GITHUB_REPOSITORY) fail("E2E_PR_SCOPE_REJECTED");
+          if (!/^[0-9a-f]{40}$/.test(process.env.PR_HEAD_SHA || "") ||
+              process.env.APPROVED_SHA !== process.env.PR_HEAD_SHA) fail("E2E_EXACT_SHA_NOT_APPROVED");
+          const required = ["AUTH0_E2E_CONNECTION", "AUTH0_E2E_EMAIL_DOMAIN", "VERCEL_READ_TOKEN",
+            "AUTH0_OWNER_USERNAME", "AUTH0_OWNER_PASSWORD", "AUTH0_E2E_MGMT_CLIENT_ID", "AUTH0_E2E_MGMT_CLIENT_SECRET"];
+          const missing = required.filter((key) => !process.env[key]);
+          if (missing.length) fail("E2E_ENVIRONMENT_CONFIGURATION_MISSING_" + missing.join("_"));
+          const headers = {
+            authorization: "Bearer " + process.env.GH_TOKEN,
+            accept: "application/vnd.github+json",
+            "x-github-api-version": "2022-11-28"
+          };
+          const root = "https://api.github.com/repos/" + process.env.GITHUB_REPOSITORY;
+          const environmentResponse = await fetch(root + "/environments/" + encodeURIComponent(process.env.E2E_ENVIRONMENT), {headers});
+          if (!environmentResponse.ok) fail("E2E_GITHUB_ENVIRONMENT_READ_FAILED_" + environmentResponse.status);
+          const environment = await environmentResponse.json();
+          const reviewerRule = (environment.protection_rules || []).some((rule) =>
+            rule.type === "required_reviewers" && Array.isArray(rule.reviewers) && rule.reviewers.length > 0);
+          if (!reviewerRule) fail("E2E_ENVIRONMENT_REQUIRED_REVIEWER_MISSING");
+          if (environment.can_admins_bypass !== false) fail("E2E_ENVIRONMENT_ADMIN_BYPASS_NOT_DISABLED");
+          const branchPolicy = environment.deployment_branch_policy;
+          if (branchPolicy?.custom_branch_policies !== true || branchPolicy?.protected_branches !== false) {
+            fail("E2E_ENVIRONMENT_BRANCH_POLICY_NOT_CUSTOM_RESTRICTED");
+          }
+          const policiesResponse = await fetch(root + "/environments/" +
+            encodeURIComponent(process.env.E2E_ENVIRONMENT) + "/deployment-branch-policies?per_page=100", {headers});
+          if (!policiesResponse.ok) fail("E2E_ENVIRONMENT_BRANCH_POLICY_READ_FAILED_" + policiesResponse.status);
+          const policiesBody = await policiesResponse.json();
+          const policies = policiesBody.branch_policies || [];
+          if (policies.length !== 1 || policies[0].name !== process.env.E2E_BRANCH || policies[0].type !== "branch") {
+            fail("E2E_ENVIRONMENT_BRANCH_ALLOWLIST_MISMATCH");
+          }
+          console.log("PASS protected Environment: required reviewer, no admin bypass, exact branch allowlist");
+          NODE
+      - name: Resolve and attest exact Vercel Preview deployment
+        id: deployment
+        env:
+          VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
+          APPROVED_SHA: ${{ vars.AGENCY_E2E_APPROVED_SHA }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from "node:fs";
+          import { setTimeout as delay } from "node:timers/promises";
+          const projectId = process.env.VERCEL_PROJECT_ID;
+          const teamId = process.env.VERCEL_TEAM_ID;
+          const branch = process.env.E2E_BRANCH;
+          const sha = process.env.APPROVED_SHA;
+          const headers = { authorization: "Bearer " + process.env.VERCEL_READ_TOKEN };
+          if (!projectId || !teamId || !headers.authorization.endsWith(process.env.VERCEL_READ_TOKEN)) {
+            throw new Error("VERCEL_READ_CONFIGURATION_MISSING");
+          }
+          let selected;
+          for (let attempt = 0; attempt < 20; attempt++) {
+            const query = new URLSearchParams({
+              projectId, teamId, limit: "20", target: "preview", sha, branch
+            });
+            const response = await fetch("https://api.vercel.com/v6/deployments?" + query, {headers, redirect: "error"});
+            if (!response.ok) throw new Error("VERCEL_DEPLOYMENT_LIST_FAILED_" + response.status);
+            const body = await response.json();
+            const deployments = body.deployments || [];
+            const matches = deployments.filter((item) =>
+              item.projectId === projectId &&
+              item.meta?.githubCommitSha === sha &&
+              item.meta?.githubCommitRef === branch &&
+              item.target !== "production" &&
+              typeof item.url === "string"
+            );
+            selected = matches[0];
+            if (selected?.readyState === "READY" || selected?.state === "READY") break;
+            if (selected && ["ERROR", "CANCELED"].includes(selected.readyState || selected.state)) {
+              throw new Error("VERCEL_PREVIEW_DEPLOYMENT_FAILED");
+            }
+            selected = undefined;
+            await delay(15_000);
+          }
+          if (!selected || (selected.readyState !== "READY" && selected.state !== "READY")) {
+            throw new Error("VERCEL_EXACT_SHA_PREVIEW_NOT_READY");
+          }
+          const origin = new URL("https://" + selected.url);
+          if (origin.protocol !== "https:" || !origin.hostname.endsWith(".vercel.app") ||
+              origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash) {
+            throw new Error("VERCEL_PREVIEW_ORIGIN_REJECTED");
+          }
+          appendFileSync(process.env.GITHUB_ENV, "VERIFIED_DEPLOYMENT_URL=" + origin.origin + "\n");
+          appendFileSync(process.env.GITHUB_ENV, "VERIFIED_DEPLOYMENT_ID=" + selected.uid + "\n");
+          console.log("PASS Vercel Preview attested for exact approved SHA");
+          NODE
+      - name: Obtain short-lived GitHub OIDC token for Vercel Trusted Sources
+        run: |
+          node --input-type=module <<'NODE'
+          import { writeFileSync } from "node:fs";
+          const endpoint = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+          endpoint.searchParams.set("audience", "https://github.com/alexoaraujo");
+          const response = await fetch(endpoint, {
+            headers: { authorization: "Bearer " + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN },
+            redirect: "error"
+          });
+          if (!response.ok) throw new Error("GITHUB_OIDC_TOKEN_REQUEST_FAILED_" + response.status);
+          const body = await response.json();
+          if (typeof body.value !== "string" || !body.value) throw new Error("GITHUB_OIDC_TOKEN_INVALID");
+          writeFileSync(process.env.VERCEL_OIDC_TOKEN_FILE, body.value, { encoding: "utf8", mode: 0o600 });
+          NODE
+      - name: Install isolated, pinned Playwright and audit its lockfile
+        run: |
+          set -euo pipefail
+          mkdir -p "$PLAYWRIGHT_HOME"
+          printf '{"name":"agency-e2e-runner","version":"1.0.0","private":true}\n' > "$PLAYWRIGHT_HOME/package.json"
+          npm install --prefix "$PLAYWRIGHT_HOME" --save-exact --ignore-scripts playwright@1.65.1
+          npm audit --prefix "$PLAYWRIGHT_HOME" --audit-level=high
+          "$PLAYWRIGHT_HOME/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Execute real Auth0 to Next.js to Neon HTTP 401, 403 and 200 tests
+        env:
+          BASE_URL: ${{ env.VERIFIED_DEPLOYMENT_URL }}
+          AUTH0_OWNER_USERNAME: ${{ secrets.AUTH0_OWNER_USERNAME }}
+          AUTH0_OWNER_PASSWORD: ${{ secrets.AUTH0_OWNER_PASSWORD }}
+          AUTH0_E2E_MGMT_CLIENT_ID: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_ID }}
+          AUTH0_E2E_MGMT_CLIENT_SECRET: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_SECRET }}
+          AUTH0_E2E_CONNECTION: ${{ vars.AUTH0_E2E_CONNECTION }}
+          AUTH0_E2E_EMAIL_DOMAIN: ${{ vars.AUTH0_E2E_EMAIL_DOMAIN }}
+        run: node tests/e2e/auth0-neon-e2e.mjs
+      - name: Revoke sessions and delete temporary Auth0 non-owner
+        if: always()
+        env:
+          AUTH0_E2E_MGMT_CLIENT_ID: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_ID }}
+          AUTH0_E2E_MGMT_CLIENT_SECRET: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_SECRET }}
+        run: node scripts/e2e/cleanup-auth0-e2e-user.mjs
