@@ -331,6 +331,17 @@ try {
   await logoutAndAssert401(ownerContext, ownerPage, "owner after logout");
   await ownerContext.close();
 
+  // Fresh owner login, keep its unmodified browser cookie jar, no logout or API
+  // requests during the wait. The Preview SDK enforces 60 s absolute lifetime.
+  const expiryContext = await browser.newContext({ serviceWorkers: "block" });
+  await establishVercelAccess(expiryContext);
+  const expiryPage = await login(expiryContext, process.env.AUTH0_OWNER_USERNAME, process.env.AUTH0_OWNER_PASSWORD);
+  await assertApiStatus(expiryContext, 200, "owner before natural expiration");
+  await new Promise(resolve => setTimeout(resolve, 70_000));
+  await assertApiStatus(expiryContext, 401, "owner after natural expiration");
+  await logoutAndAssert401(expiryContext, expiryPage, "expired owner after logout");
+  await expiryContext.close();
+  console.log("PASS_PREVIEW_SCHEMA_0005_AND_NATURAL_SESSION_EXPIRATION");
   console.log("PASS_AUTH0_NEON_E2E_401_403_200_AND_LOGOUT");
 } finally {
   await browser.close();

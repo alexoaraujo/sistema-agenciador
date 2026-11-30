@@ -4,7 +4,7 @@ umask 077
 # Ephemeral, local-only database; never reads DATABASE_URL or any repository secret.
 name="peos-pg19-${GITHUB_RUN_ID:-local}-$$"
 tmp=$(mktemp -d)
-trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+trap 'docker rm -f "$name" "${name}-restore" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
 docker run --rm -d --name "$name" -e POSTGRES_PASSWORD=synthetic-ci-only -e POSTGRES_DB=agenciador_db postgres:19 >/dev/null
 for i in $(seq 1 60); do
   if docker exec "$name" pg_isready -U postgres -d agenciador_db >/dev/null 2>&1; then break; fi
@@ -100,16 +100,32 @@ END $$;
 ROLLBACK;
 SQL
 echo PASS_APPEND_ONLY_MUTATION_GUARDS
-# Logical backup/restore to a separate local database, preserving owners and ACLs.
-# Roles are shared by the local cluster; this is not an independent-cluster disaster recovery.
-docker exec "$name" pg_dump -U postgres -Fc agenciador_db > "$tmp/foundation.dump"
+# Logical backup/restore to a second isolated PostgreSQL cluster.
+# No shared volume, network access or role state; restore roles without passwords.
+restore_name="${name}-restore"
+docker exec "$name" pg_dump -U postgres -Fc --create agenciador_db > "$tmp/foundation.dump"
+docker exec "$name" pg_dumpall -U postgres --roles-only --no-role-passwords > "$tmp/roles.sql"
 test -s "$tmp/foundation.dump"
-docker exec "$name" createdb -U postgres agenciador_restore
-docker exec -i "$name" pg_restore -U postgres -d agenciador_restore --exit-on-error < "$tmp/foundation.dump"
+test -s "$tmp/roles.sql"
+(cd "$tmp" && sha256sum foundation.dump roles.sql > SHA256SUMS && sha256sum -c SHA256SUMS)
+docker run --rm -d --name "$restore_name" -e POSTGRES_PASSWORD=synthetic-restore-only postgres:19 >/dev/null
+for i in $(seq 1 60); do
+  if docker exec "$restore_name" pg_isready -U postgres -d postgres >/dev/null 2>&1; then break; fi
+  sleep 1
+done
+psql_restore() { docker exec -i "$restore_name" psql -X -v ON_ERROR_STOP=1 -U postgres -d "$1" "${@:2}"; }
+test "$(psql_restore postgres -Atc "SELECT current_setting('server_version_num')::int / 10000")" = 19
+test "$(psql_main -Atc 'SELECT system_identifier FROM pg_control_system()')" != "$(psql_restore postgres -Atc 'SELECT system_identifier FROM pg_control_system()')"
+# The target bootstrap already has its postgres role. All other roles are restored.
+sed '/^CREATE ROLE postgres;$/d' "$tmp/roles.sql" | psql_restore postgres >/dev/null
+docker exec -i "$restore_name" pg_restore -U postgres -d postgres --create --exit-on-error < "$tmp/foundation.dump"
 readback="SELECT f.received_cents,(SELECT sum(signed_cents) FROM agency.commission_ledger),(SELECT count(*) FROM agency.commission_receipts),(SELECT count(*) FROM agency.audit_events),(SELECT relforcerowsecurity FROM pg_class WHERE oid='agency.commission_reversals'::regclass),has_function_privilege('agenciador_runtime','agency.reverse_commission_receipt(uuid,text,timestamptz)','EXECUTE') FROM agency.freights f"
-test "$(psql_db agenciador_db -Atc "$readback")" = '600|600|1|2|t|f'
-test "$(psql_db agenciador_restore -Atc "$readback")" = '600|600|1|2|t|f'
-psql_db agenciador_restore <<'SQL'
+test "$(psql_main -Atc "$readback")" = '600|600|1|2|t|f'
+test "$(psql_restore agenciador_db -Atc "$readback")" = '600|600|1|2|t|f'
+rolecheck="SELECT count(*)=7 AND bool_and(NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolinherit) FROM pg_roles WHERE rolname IN ('agenciador_owner','agenciador_migrator','agenciador_runtime','agenciador_audit_reader','agenciador_migrator_login','agenciador_runtime_login','agenciador_audit_login')"
+test "$(psql_restore agenciador_db -Atc "$rolecheck")" = t
+test "$(psql_restore agenciador_db -Atc "SELECT pg_has_role('agenciador_runtime_login','agenciador_runtime','SET') AND NOT pg_has_role('agenciador_runtime_login','agenciador_owner','MEMBER')")" = t
+psql_restore agenciador_db <<'SQL'
 BEGIN;
 SET LOCAL ROLE agenciador_runtime;
 DO $$ BEGIN
@@ -118,4 +134,4 @@ DO $$ BEGIN
 END $$;
 ROLLBACK;
 SQL
-echo PASS_LOCAL_LOGICAL_RESTORE_BALANCE_RLS_AND_RUNTIME_DENIAL
+echo PASS_INDEPENDENT_CLUSTER_LOGICAL_RESTORE_BALANCE_RLS_AND_RUNTIME_DENIAL

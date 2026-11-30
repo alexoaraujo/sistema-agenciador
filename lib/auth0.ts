@@ -13,5 +13,8 @@ export function authConfig() {
 }
 
 export function authClient(config: NonNullable<ReturnType<typeof authConfig>>) {
-  return new Auth0Client({domain: config.domain, clientId: config.clientId, clientSecret: config.clientSecret, secret: config.secret, appBaseUrl: config.appBaseUrl, enableAccessTokenEndpoint: false, authorizationParameters: {scope: "openid profile"}, session: {rolling: true, inactivityDuration: 1800, absoluteDuration: 28800}});
+  // Short absolute lifetime in isolated Vercel Preview for real expiration tests.
+  // Production remains disabled by authConfig; local development keeps the normal policy.
+  const preview = process.env.VERCEL_ENV === "preview";
+  return new Auth0Client({domain: config.domain, clientId: config.clientId, clientSecret: config.clientSecret, secret: config.secret, appBaseUrl: config.appBaseUrl, enableAccessTokenEndpoint: false, authorizationParameters: {scope: "openid profile"}, session: {rolling: true, inactivityDuration: preview ? 60 : 1800, absoluteDuration: preview ? 60 : 28800}});
 }
