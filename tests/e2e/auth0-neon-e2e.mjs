@@ -254,7 +254,35 @@ async function login(context, username, password) {
     .finally(() => clearTimeout(callbackTimer));
 
 
+  console.log(`PASS_AUTH0_CALLBACK_REQUEST_CAPTURED_${callbackRequest.method}`);
+
   await ensureVercelOidcToken();
+  const callbackHeaders = {
+    "x-vercel-trusted-oidc-idp-token": oidcToken,
+  };
+  if (callbackRequest.contentType) {
+    callbackHeaders["content-type"] = callbackRequest.contentType;
+  }
+
+  let callbackResponse;
+  if (callbackRequest.method === "GET") {
+    callbackResponse = await context.request.get(callbackRequest.url, {
+      headers: callbackHeaders,
+      maxRedirects: 0,
+    });
+  } else if (callbackRequest.method === "POST" && typeof callbackRequest.postData === "string") {
+    callbackResponse = await context.request.post(callbackRequest.url, {
+      headers: callbackHeaders,
+      data: callbackRequest.postData,
+      maxRedirects: 0,
+    });
+  } else {
+    throw new Error("AUTH0_CALLBACK_METHOD_OR_BODY_REJECTED");
+  }
+  if (callbackResponse.status() >= 400) {
+    throw new Error(`AUTH0_CALLBACK_HTTP_FAILED_${callbackResponse.status()}`);
+  }
+
   const callbackLocation = callbackResponse.headers().location;
   const destination = callbackLocation
     ? new URL(callbackLocation, base.origin)
