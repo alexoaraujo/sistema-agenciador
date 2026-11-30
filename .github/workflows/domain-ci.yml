@@ -92,7 +92,7 @@ jobs:
 
   auth0-neon-e2e:
     name: auth0-neon-e2e
-    if: (github.event_name == 'pull_request' && (github.event.pull_request.number == 2 || github.event.pull_request.head.ref == 'feat/p0-domain-foundation')) || (github.event_name == 'push' && github.ref == 'refs/heads/feat/p0-domain-foundation')
+    if: ${{ (github.event_name == 'pull_request' && (github.event.pull_request.number == 2 || github.event.pull_request.head.ref == 'feat/p0-domain-foundation')) || (github.event_name == 'push' && github.ref == 'refs/heads/feat/p0-domain-foundation') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment:
@@ -192,7 +192,8 @@ jobs:
           APPROVED_SHA: ${{ vars.AGENCY_E2E_APPROVED_SHA }}
         run: |
           node --input-type=module <<'NODE'
-                    import { setTimeout as delay } from "node:timers/promises";
+          import { appendFileSync } from "node:fs";
+          import { setTimeout as delay } from "node:timers/promises";
           const projectId = process.env.VERCEL_PROJECT_ID;
           const teamId = process.env.VERCEL_TEAM_ID;
           const branch = process.env.E2E_BRANCH;
