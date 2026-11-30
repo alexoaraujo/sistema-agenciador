@@ -31,7 +31,7 @@ done
 psql_db() { docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U postgres -d "$1" "${@:2}"; }
 psql_main() { psql_db agenciador_db "$@"; }
 test "$(psql_main -Atc "SELECT current_setting('server_version_num')::int / 10000")" = 19
-for file in db/migrations/000{1,2,3,4,5}_*.sql; do
+for file in db/migrations/000{1,2,3,4,5,6}_*.sql; do
   psql_main < "$file" >/dev/null
 done
 psql_main <<'SQL'
@@ -52,6 +52,9 @@ SELECT agency.confirm_freight('10000000-0000-4000-8000-000000000005');
 COMMIT;
 SQL
 psql_main < db/validation/p0-financial-ledger.sql >/dev/null
+psql_main < db/validation/p1-operational-crud.sql >/dev/null
+test "$(psql_main -Atc \"SELECT count(*) FROM agency.companies WHERE name LIKE 'PEOS P1 %'\")" = 0
+echo PASS_OPERATIONAL_CRUD_AUTH_RLS_AUDIT_ROLLBACK
 # Run first connection until it is demonstrably holding the row lock during pg_sleep.
 cat > "$tmp/winner.sql" <<'SQL'
 SET application_name='peos-winner';
