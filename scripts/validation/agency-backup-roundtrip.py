@@ -73,9 +73,11 @@ COMMIT;""")
                     check(body.startswith(b"age-encryption.org/v1"),"NOT_ENCRYPTED")
                     store["body"]=body
                     return {"VersionId":version}
-                check(os.environ["AWS_ACCESS_KEY_ID"]=="synthetic-reader" and arg("--version-id")==version,"READ_CONTRACT_MISMATCH")
+                key_id=os.environ["AWS_ACCESS_KEY_ID"]
+                check(key_id in ("synthetic-reader","synthetic-restore-reader") and arg("--version-id")==version,"READ_CONTRACT_MISMATCH")
                 if op=="get-object":
                     pathlib.Path(args[-1]).write_bytes(store["body"])
+                    store.setdefault("readers",set()).add(key_id)
                     return {"VersionId":version}
                 if op=="get-object-retention":
                     return {"Retention":{"Mode":"COMPLIANCE","RetainUntilDate":(datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(days=2)).isoformat()}}
@@ -93,7 +95,7 @@ COMMIT;""")
             with unittest.mock.patch.dict(os.environ,env,clear=True), unittest.mock.patch.object(c,"pg_command",fake_pg), unittest.mock.patch.object(c,"psql",fake_target), unittest.mock.patch.object(c,"aws",fake_aws), unittest.mock.patch.object(c,"attest_b2",lambda mode: None), contextlib.redirect_stdout(io.StringIO()):
                 # Preserve only PATH for external commands, no GitHub or provider secrets.
                 os.environ["PATH"]=tool_dir+":/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-                for name in ("backup","reader","restore","agency-restore-input"):
+                for name in ("backup","reader","restore"):
                     (tmp/name).mkdir()
                 c.backup(tmp/"backup")
                 values=dict(x.split("=",1) for x in (tmp/"output").read_text().splitlines())
@@ -109,8 +111,10 @@ COMMIT;""")
                 else: raise RuntimeError("TAMPER_ACCEPTED")
                 store["body"]=original
                 c.readback(tmp/"reader")
-                shutil.move(tmp/"agency-readback.age",tmp/"agency-restore-input"/"agency-readback.age")
+                read_values=dict(x.split("=",1) for x in (tmp/"output").read_text().splitlines())
+                os.environ.update(READER_ID_HASH=read_values["reader_id_hash"],AWS_ACCESS_KEY_ID="synthetic-restore-reader")
                 c.restore(tmp/"restore")
+                check(store.get("readers")=={"synthetic-reader","synthetic-restore-reader"},"THREE_KEY_SEPARATION_FAILED")
             print("PASS_SYNTHETIC_PG19_AGE_DUMP_READBACK_RESTORE_DATA_ACL_RLS")
             print("PASS_SYNTHETIC_TAMPER_AND_KEY_REUSE_REJECTED")
         finally:
