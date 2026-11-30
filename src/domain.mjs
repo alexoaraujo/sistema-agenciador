@@ -30,14 +30,30 @@ export function commissionCents({freightCents, mode, rate, weightKg}) {
   else throw new Error('INVALID_MODE');
   return integer(Number(value));
 }
+// Only server-loaded records may be supplied; this function does not authenticate callers.
+export function confirmationEligible({load, vehicle, driver, at} = {}) {
+  const timestamp = typeof at === 'string' ? Date.parse(at) : NaN;
+  const checked = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) && Date.parse(value) <= timestamp;
+  const id = value => typeof value === 'string' && value.trim().length > 0;
+  const positive = value => Number.isSafeInteger(value) && value > 0;
+  return Boolean(load && vehicle && driver && Number.isFinite(timestamp) &&
+    id(load.id) && id(vehicle.id) && id(driver.id) &&
+    driver.availability === 'available' && driver.archivedAt === null &&
+    vehicle.archivedAt === null && vehicle.driverId === driver.id &&
+    typeof vehicle.plate === 'string' && /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(vehicle.plate) &&
+    checked(driver.documentsCheckedAt) && checked(vehicle.documentsCheckedAt) &&
+    id(load.vehicleKind) && load.vehicleKind === vehicle.kind &&
+    positive(load.weightKg) && positive(vehicle.capacityKg) && vehicle.capacityKg >= load.weightKg);
+}
 export function advanceFreight(freight, target, context = {}) {
   if (!Object.hasOwn(transitions, freight.status) || !transitions[freight.status].includes(target)) throw new Error('INVALID_TRANSITION');
   const commission = integer(freight.commissionCents);
   const received = integer(freight.receivedCents);
   if (received > commission) throw new Error('OVERPAYMENT');
   if (target === 'confirmed') {
-    if (!freight.driverId || !freight.vehicleId || context.documentsVerified !== true ||
-        context.vehicleCompatible !== true || context.driverAvailable !== true) throw new Error('CONFIRMATION_BLOCKED');
+    if (!freight.loadId || freight.loadId !== context.load?.id ||
+        freight.driverId !== context.driver?.id || freight.vehicleId !== context.vehicle?.id ||
+        !confirmationEligible(context)) throw new Error('CONFIRMATION_BLOCKED');
   }
   if (target === 'delivered' && context.deliveryVerified !== true) throw new Error('DELIVERY_BLOCKED');
   if (target === 'closed' && received !== commission) throw new Error('COMMISSION_PENDING');
