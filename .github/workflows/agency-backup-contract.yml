@@ -14,7 +14,10 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/validation/agency-external-backup.py selftest
+      - run: python3 scripts/validation/agency-b2-scope-test.py
       - name: Install age for synthetic encryption test
-        run: sudo apt-get update -qq && sudo apt-get install -y age
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends age=1.1.1-1ubuntu0.24.04.3
+      - name: Verify pinned AWS CLI image without credentials
+        run: docker run --rm --network none amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3 --version
       - name: Exercise actual PG19 and age with simulated B2
         run: python3 scripts/validation/agency-backup-roundtrip.py

@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Dedicated external recovery executor. Never use Production or a PR event."""
+import urllib.request, urllib.error, ssl
 import base64, hashlib, json, os, pathlib, re, subprocess, sys, tarfile, tempfile, datetime, urllib.parse, uuid
 
 SOURCE_HOST = "ep-mute-lab-b6pm6iwg.c-2.sa-east-1.aws.neon.tech"
 TARGET_HOST = "ep-weathered-bread-b63z2akl.c-2.sa-east-1.aws.neon.tech"
 BUCKET = "sistema-agenciador-backups"
+BUCKET_ID = "559262fbf4512aaeaa280611"
+PG_IMAGE = "postgres@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e"
+AWS_IMAGE = "amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3"
 PREFIX = "sistema-agenciador/backups/"
 ENDPOINT = "https://s3.us-east-005.backblazeb2.com"
 TABLES = ("audit_events","commission_receipts","commission_reversals","companies","drivers","freights","loads","owner_identity","vehicles")
@@ -45,7 +49,7 @@ def pg_env(url, host, db, user):
 def pg_command(config, command):
     # Pass only named libpq variables to the disposable client container.
     return ["docker","run","--rm","-i",*sum((["-e",k] for k in config),[]),
-            "postgres:19",*command], {**os.environ,**config}
+            PG_IMAGE,*command], {**os.environ,**config}
 
 def psql(config, sql):
     args, child = pg_command(config,["psql","-XqAt","-v","ON_ERROR_STOP=1"])
@@ -79,13 +83,69 @@ def schema_guard():
       (SELECT freight_id,sum(signed_cents) AS total FROM agency.commission_ledger GROUP BY freight_id) l ON l.freight_id=f.id
       WHERE f.received_cents<>coalesce(l.total,0));"""
 
+def b2_binding():
+    require(env("AGENCY_B2_BUCKET")==BUCKET and env("AGENCY_B2_BUCKET_ID")==BUCKET_ID
+            and env("AGENCY_B2_PREFIX")==PREFIX and env("AGENCY_B2_REGION")=="us-east-005"
+            and env("AGENCY_B2_ENDPOINT")==ENDPOINT,"B2_BINDING_REJECTED")
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+def b2_json(url, authorization, body=None):
+    req=urllib.request.Request(url,headers={"Authorization":authorization,"Content-Type":"application/json"},
+                               data=None if body is None else json.dumps(body).encode())
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect(),
+                                       urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+    try:
+        with opener.open(req,timeout=20) as response:
+            return json.loads(response.read(1024*1024))
+    except urllib.error.HTTPError as e:
+        raise ValueError("B2_HTTP_"+str(e.code)) from None
+
+def attest_b2(mode):
+    b2_binding()
+    auth=base64.b64encode((env("AWS_ACCESS_KEY_ID")+":"+env("AWS_SECRET_ACCESS_KEY")).encode()).decode()
+    result=b2_json("https://api.backblazeb2.com/b2api/v4/b2_authorize_account","Basic "+auth)
+    api=result["apiInfo"]["storageApi"]
+    allowed=api["allowed"]
+    require(api["s3ApiUrl"]==ENDPOINT and allowed["buckets"]==[{"id":BUCKET_ID,"name":BUCKET}]
+            and allowed["namePrefix"]==PREFIX,"B2_KEY_SCOPE_REJECTED")
+    common={"listBuckets","readBucketRetentions"}
+    required=common|({"writeFiles","writeFileRetentions"} if mode=="backup" else {"readFiles","readFileRetentions"})
+    caps=set(allowed["capabilities"])
+    require(required<=caps<=required|{"readBuckets","listFiles","readBucketEncryption"},"B2_KEY_CAPABILITIES_REJECTED")
+    url=api["apiUrl"]
+    require(re.fullmatch(r"https://api[0-9]+\.backblazeb2\.com",url),"B2_API_HOST_REJECTED")
+    buckets=b2_json(url+"/b2api/v4/b2_list_buckets",result["authorizationToken"],
+                    {"accountId":result["accountId"],"bucketId":BUCKET_ID})["buckets"]
+    require(len(buckets)==1 and buckets[0]["bucketId"]==BUCKET_ID and buckets[0]["bucketName"]==BUCKET
+            and buckets[0]["bucketType"]=="allPrivate","B2_BUCKET_PRIVACY_REJECTED")
+    lock=buckets[0]["fileLockConfiguration"]
+    require(lock["isClientAuthorizedToRead"] is True and lock["value"]["isFileLockEnabled"] is True,"B2_OBJECT_LOCK_REJECTED")
+    print("PASS_B2_KEY_SCOPE_PRIVATE_BUCKET_OBJECT_LOCK",mode)
+
 def aws(op, args):
-    require(env("AGENCY_B2_BUCKET")==BUCKET and env("AGENCY_B2_PREFIX")==PREFIX
-            and env("AGENCY_B2_REGION")=="us-east-005" and env("AGENCY_B2_ENDPOINT")==ENDPOINT,
-            "B2_BINDING_REJECTED")
-    child = {**os.environ,"AWS_REQUEST_CHECKSUM_CALCULATION":"WHEN_REQUIRED",
-             "AWS_RESPONSE_CHECKSUM_VALIDATION":"WHEN_REQUIRED","AWS_EC2_METADATA_DISABLED":"true"}
-    return json.loads(call(["aws","--no-cli-pager","--endpoint-url",ENDPOINT,"--region","us-east-005","--output","json","s3api",op,*args],child_env=child) or b"{}")
+    b2_binding()
+    require(op in ("put-object","get-object","get-object-retention"),"B2_OPERATION_REJECTED")
+    # No plaintext directories are mounted; only the exact ciphertext file.
+    args=list(args)
+    mounts=[]
+    if op in ("put-object","get-object"):
+        i=args.index("--body")+1 if op=="put-object" else len(args)-1
+        path=pathlib.Path(args[i]).resolve()
+        if op=="get-object": path.touch(mode=0o600,exist_ok=False)
+        require(path.is_file() and path.name=="agency.tar.age","CIPHERTEXT_PATH_REJECTED")
+        mounts=["--mount","type=bind,source="+str(path)+",target=/custody.age"+(",readonly" if op=="put-object" else "")]
+        args[i]="/custody.age"
+    child={k:env(k) for k in ("AWS_ACCESS_KEY_ID","AWS_SECRET_ACCESS_KEY")}
+    child.update(AWS_REQUEST_CHECKSUM_CALCULATION="WHEN_REQUIRED",AWS_RESPONSE_CHECKSUM_VALIDATION="WHEN_REQUIRED",
+                 AWS_EC2_METADATA_DISABLED="true",AWS_PAGER="",HOME="/tmp")
+    command=["docker","run","--rm","--platform","linux/amd64","--read-only","--tmpfs","/tmp:rw,noexec,nosuid,size=64m",
+             "--cap-drop","ALL","--security-opt","no-new-privileges","--user",str(os.getuid())+":"+str(os.getgid()),
+             *sum((["-e",k] for k in child),[]),*mounts,AWS_IMAGE,"--no-cli-pager","--endpoint-url",ENDPOINT,
+             "--region","us-east-005","--output","json","s3api",op,*args]
+    return json.loads(call(command,child_env={**os.environ,**child}) or b"{}")
 
 def output(**values):
     with open(env("GITHUB_OUTPUT"),"a") as f:
@@ -105,6 +165,7 @@ def object_key():
     return PREFIX+env("GITHUB_SHA")+"/"+run+"-"+attempt+"/agency.tar.age"
 
 def backup(tmp):
+    attest_b2("backup")
     cfg=pg_env(env("AGENCY_BACKUP_DATABASE_URL"),SOURCE_HOST,"agenciador_db","agenciador_backup_login")
     recipient=env("AGENCY_BACKUP_RECIPIENT_PUBLIC_KEY").strip()
     require(re.fullmatch(r"age1[0-9a-z]{58}",recipient),"AGE_RECIPIENT_REQUIRED")
@@ -153,6 +214,7 @@ def backup(tmp):
     print("PASS_ENCRYPTED_B2_UPLOAD_VERSIONED",digest)
 
 def readback(tmp):
+    attest_b2("readback")
     key,version,digest=env("BACKUP_KEY"),env("BACKUP_VERSION"),env("BACKUP_FINGERPRINT")
     require(key==object_key() and re.fullmatch("[0-9a-f]{64}",digest),"INVALID_BACKUP_REFERENCE")
     require(hashlib.sha256(env("AWS_ACCESS_KEY_ID").encode()).hexdigest()!=env("WRITER_ID_HASH"),"B2_CREDENTIAL_REUSE")
@@ -195,7 +257,7 @@ def restore(tmp):
     # Independent fresh cluster, with no network and no source role passwords.
     name="agency-recovery-"+uuid.uuid4().hex
     try:
-        call(["docker","run","-d","--name",name,"--network","none","-e","POSTGRES_HOST_AUTH_METHOD=trust","-e","POSTGRES_DB=agenciador_restore_db","postgres:19"])
+        call(["docker","run","-d","--name",name,"--network","none","-e","POSTGRES_HOST_AUTH_METHOD=trust","-e","POSTGRES_DB=agenciador_restore_db",PG_IMAGE])
         import time
         for _ in range(60):
             if subprocess.run(["docker","exec",name,"pg_isready","-h","127.0.0.1","-U","postgres","-d","agenciador_restore_db"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0: break

@@ -18,7 +18,7 @@ def main():
         def local(sql):
             return c.call(["docker","exec","-i",source,"psql","-XqAt","-v","ON_ERROR_STOP=1","-U","postgres","-d","agenciador_db"],data=sql.encode()).decode().strip()
         try:
-            c.call(["docker","run","-d","--network","none","--name",source,"-e","POSTGRES_HOST_AUTH_METHOD=trust","-e","POSTGRES_DB=agenciador_db","postgres:19"])
+            c.call(["docker","run","-d","--network","none","--name",source,"-e","POSTGRES_HOST_AUTH_METHOD=trust","-e","POSTGRES_DB=agenciador_db",c.PG_IMAGE])
             for _ in range(60):
                 if subprocess.run(["docker","exec",source,"pg_isready","-h","127.0.0.1","-U","postgres","-d","agenciador_db"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0: break
                 time.sleep(1)
@@ -86,7 +86,7 @@ COMMIT;""")
                 "AGENCY_RESTORE_DATABASE_URL":url("agenciador_restore_login",c.TARGET_HOST,"agenciador_restore_db"),
                 "AGENCY_BACKUP_RECIPIENT_PUBLIC_KEY":recipient,"AGENCY_BACKUP_DECRYPTION_KEY":identity,
                 "AGENCY_B2_RETENTION_DAYS":"1","AWS_ACCESS_KEY_ID":"synthetic-writer"}
-            with unittest.mock.patch.dict(os.environ,env,clear=True), unittest.mock.patch.object(c,"pg_command",fake_pg), unittest.mock.patch.object(c,"psql",fake_target), unittest.mock.patch.object(c,"aws",fake_aws), contextlib.redirect_stdout(io.StringIO()):
+            with unittest.mock.patch.dict(os.environ,env,clear=True), unittest.mock.patch.object(c,"pg_command",fake_pg), unittest.mock.patch.object(c,"psql",fake_target), unittest.mock.patch.object(c,"aws",fake_aws), unittest.mock.patch.object(c,"attest_b2",lambda mode: None), contextlib.redirect_stdout(io.StringIO()):
                 # Preserve only PATH for external commands, no GitHub or provider secrets.
                 os.environ["PATH"]="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
                 for name in ("backup","reader","restore","agency-restore-input"):

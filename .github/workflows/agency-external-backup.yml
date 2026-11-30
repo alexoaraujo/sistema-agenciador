@@ -35,8 +35,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: sudo apt-get update -qq && sudo apt-get install -y age
-      - run: docker pull postgres:19
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends age=1.1.1-1ubuntu0.24.04.3
+      - run: docker pull postgres@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+      - run: docker pull amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3
       - id: custody
         env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
@@ -45,6 +46,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AGENCY_B2_WRITE_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_WRITE_KEY }}
           AGENCY_B2_BUCKET: ${{ vars.AGENCY_B2_BUCKET }}
+          AGENCY_B2_BUCKET_ID: ${{ vars.AGENCY_B2_BUCKET_ID }}
           AGENCY_B2_PREFIX: ${{ vars.AGENCY_B2_PREFIX }}
           AGENCY_B2_REGION: ${{ vars.AGENCY_B2_REGION }}
           AGENCY_B2_ENDPOINT: ${{ vars.AGENCY_B2_ENDPOINT }}
@@ -59,11 +61,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - run: docker pull amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3
       - env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
           AWS_ACCESS_KEY_ID: ${{ secrets.AGENCY_B2_READ_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_READ_KEY }}
           AGENCY_B2_BUCKET: ${{ vars.AGENCY_B2_BUCKET }}
+          AGENCY_B2_BUCKET_ID: ${{ vars.AGENCY_B2_BUCKET_ID }}
           AGENCY_B2_PREFIX: ${{ vars.AGENCY_B2_PREFIX }}
           AGENCY_B2_REGION: ${{ vars.AGENCY_B2_REGION }}
           AGENCY_B2_ENDPOINT: ${{ vars.AGENCY_B2_ENDPOINT }}
@@ -90,8 +94,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: sudo apt-get update -qq && sudo apt-get install -y age
-      - run: docker pull postgres:19
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends age=1.1.1-1ubuntu0.24.04.3
+      - run: docker pull postgres@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: agency-readback-${{ github.run_id }}-${{ github.run_attempt }}
