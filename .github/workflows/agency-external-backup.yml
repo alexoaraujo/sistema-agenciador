@@ -1,0 +1,110 @@
+name: Agency independent external backup
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Exact reviewed main executor SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: agency-external-backup
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/validation/agency-external-backup.py selftest
+  backup:
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: AGENCY-Backup-Custody
+    outputs:
+      key: ${{ steps.custody.outputs.key }}
+      version: ${{ steps.custody.outputs.version }}
+      fingerprint: ${{ steps.custody.outputs.fingerprint }}
+      writer_id_hash: ${{ steps.custody.outputs.writer_id_hash }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends age=1.1.1-1ubuntu0.24.04.3
+      - run: docker pull postgres@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+      - run: docker pull amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3
+      - id: custody
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          AGENCY_BACKUP_DATABASE_URL: ${{ secrets.AGENCY_BACKUP_DATABASE_URL }}
+          AGENCY_BACKUP_RECIPIENT_PUBLIC_KEY: ${{ secrets.AGENCY_BACKUP_RECIPIENT_PUBLIC_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AGENCY_B2_WRITE_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_WRITE_KEY }}
+          AGENCY_B2_BUCKET: ${{ vars.AGENCY_B2_BUCKET }}
+          AGENCY_B2_BUCKET_ID: ${{ vars.AGENCY_B2_BUCKET_ID }}
+          AGENCY_B2_PREFIX: ${{ vars.AGENCY_B2_PREFIX }}
+          AGENCY_B2_REGION: ${{ vars.AGENCY_B2_REGION }}
+          AGENCY_B2_ENDPOINT: ${{ vars.AGENCY_B2_ENDPOINT }}
+          AGENCY_B2_RETENTION_DAYS: ${{ vars.AGENCY_B2_RETENTION_DAYS }}
+        run: python3 scripts/validation/agency-external-backup.py backup
+  readback:
+    needs: backup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: AGENCY-B2-Readback
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: docker pull amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3
+      - env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AGENCY_B2_READ_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_READ_KEY }}
+          AGENCY_B2_BUCKET: ${{ vars.AGENCY_B2_BUCKET }}
+          AGENCY_B2_BUCKET_ID: ${{ vars.AGENCY_B2_BUCKET_ID }}
+          AGENCY_B2_PREFIX: ${{ vars.AGENCY_B2_PREFIX }}
+          AGENCY_B2_REGION: ${{ vars.AGENCY_B2_REGION }}
+          AGENCY_B2_ENDPOINT: ${{ vars.AGENCY_B2_ENDPOINT }}
+          BACKUP_KEY: ${{ needs.backup.outputs.key }}
+          BACKUP_VERSION: ${{ needs.backup.outputs.version }}
+          BACKUP_FINGERPRINT: ${{ needs.backup.outputs.fingerprint }}
+          WRITER_ID_HASH: ${{ needs.backup.outputs.writer_id_hash }}
+        run: python3 scripts/validation/agency-external-backup.py readback
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: agency-readback-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-readback.age
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/agency-readback.age"
+  restore:
+    needs: [backup, readback]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: AGENCY-Restore-Validation
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends age=1.1.1-1ubuntu0.24.04.3
+      - run: docker pull postgres@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: agency-readback-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-restore-input
+      - env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          BACKUP_FINGERPRINT: ${{ needs.backup.outputs.fingerprint }}
+          AGENCY_BACKUP_DECRYPTION_KEY: ${{ secrets.AGENCY_BACKUP_DECRYPTION_KEY }}
+          AGENCY_RESTORE_DATABASE_URL: ${{ secrets.AGENCY_RESTORE_DATABASE_URL }}
+        run: python3 scripts/validation/agency-external-backup.py restore
+      - if: always()
+        run: rm -rf "$RUNNER_TEMP/agency-restore-input"
