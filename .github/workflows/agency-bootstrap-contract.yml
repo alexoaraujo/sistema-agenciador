@@ -20,4 +20,6 @@ jobs:
       - run: python3 scripts/validation/agency-external-backup.py selftest
       - run: python3 scripts/validation/agency-b2-scope-test.py
       - run: docker run --rm --network none amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3 --version
-      - run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint@sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9 .github/workflows/*.yml
+      - run: |
+          bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
+          "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml

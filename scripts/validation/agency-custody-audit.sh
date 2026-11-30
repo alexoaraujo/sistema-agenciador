@@ -14,8 +14,7 @@ export TRIVY_CACHE_DIR="$work/cache"
 status=0
 for image in \
   'postgres@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e' \
-  'amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3' \
-  'rhysd/actionlint@sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9'; do
+  'amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3'; do
   echo "SCAN_IMAGE $image"
   if "$work/trivy" image --image-src remote --platform linux/amd64 --skip-db-update --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --timeout 5m "$image"; then
     echo "PASS_IMAGE $image"
@@ -24,17 +23,42 @@ for image in \
     status=1
   fi
 done
-# Audit installed age executables for embedded language dependencies and exact signed package.
-sudo apt-get update -qq
-sudo apt-get install -y --no-install-recommends age=1.1.1-1ubuntu0.24.04.3
-test "$(dpkg-query -W -f='${Version}' age)" = '1.1.1-1ubuntu0.24.04.3'
-mkdir "$work/age"
-cp /usr/bin/age /usr/bin/age-keygen "$work/age/"
-if "$work/trivy" fs --skip-db-update --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --timeout 3m "$work/age"; then
-  echo PASS_AGE_EMBEDDED_DEPENDENCIES_SCAN
+# Scan actual executable Go build metadata; fail closed if no package inventory.
+mkdir "$work/bin"
+bash scripts/validation/agency-install-tool.sh age "$work/bin"
+bash scripts/validation/agency-install-tool.sh actionlint "$work/bin"
+for tool in age age-keygen actionlint; do
+  report="$work/$tool.json"
+  echo "SCAN_GO_BINARY $tool"
+  if "$work/trivy" rootfs --skip-db-update --scanners vuln --list-all-pkgs --severity HIGH,CRITICAL --format json --output "$report" --exit-code 1 --timeout 3m "$work/bin/$tool"; then
+    scan_status=0
+  else
+    scan_status=1
+  fi
+  if python3 - "$report" <<'PY'
+import json,sys
+r=json.load(open(sys.argv[1]))
+go=[x for x in r.get("Results",[]) if x.get("Type")=="gobinary"]
+assert go and any(x.get("Packages") for x in go), "GO_PACKAGE_INVENTORY_MISSING"
+for x in go:
+    for v in x.get("Vulnerabilities",[]) or []:
+        print(v.get("VulnerabilityID"),v.get("PkgName"),v.get("InstalledVersion"),v.get("FixedVersion"),v.get("Severity"))
+assert not any(x.get("Vulnerabilities") for x in go), "GO_VULNERABILITIES_PRESENT"
+PY
+  then
+    if test "$scan_status" = 0; then echo "PASS_GO_BINARY $tool"; else status=1; fi
+  else
+    echo "BLOCKED_GO_BINARY $tool"
+    status=1
+  fi
+done
+# Candidate only. Never use with real credentials; adoption requires separate reviewed pin.
+candidate='postgres@sha256:b13f1941cef69ebbd67354088a7c110fa85af3e7ada9fff86f216d3959084c2c'
+echo "SCAN_PG19_CANDIDATE $candidate"
+if "$work/trivy" image --image-src remote --platform linux/amd64 --skip-db-update --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --timeout 5m "$candidate"; then
+  echo "PASS_CANDIDATE_SCAN_NOT_ACTIVATED"
 else
-  echo BLOCKED_AGE_SCAN_OR_FINDINGS
-  status=1
+  echo "BLOCKED_CANDIDATE_SCAN_OR_FINDINGS"
 fi
-# This scan does not prove the security of the complete hosted runner OS or provider.
+# Existing PostgreSQL pin still blocks activation.
 exit "$status"
