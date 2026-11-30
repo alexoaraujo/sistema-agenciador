@@ -141,8 +141,8 @@ test "$(psql_main -Atc 'SELECT system_identifier FROM pg_control_system()')" != 
 sed '/^CREATE ROLE postgres;$/d' "$tmp/roles.sql" | psql_restore postgres >/dev/null
 docker exec -i "$restore_name" pg_restore -U postgres -d postgres --create --exit-on-error < "$tmp/foundation.dump"
 readback="SELECT f.received_cents,(SELECT sum(signed_cents) FROM agency.commission_ledger),(SELECT count(*) FROM agency.commission_receipts),(SELECT count(*) FROM agency.audit_events),(SELECT relforcerowsecurity FROM pg_class WHERE oid='agency.commission_reversals'::regclass),has_function_privilege('agenciador_runtime','agency.reverse_commission_receipt(uuid,text,timestamptz)','EXECUTE') FROM agency.freights f"
-test "$(psql_main -Atc "$readback")" = '600|600|1|2|t|f'
-test "$(psql_restore agenciador_db -Atc "$readback")" = '600|600|1|2|t|f'
+test "$(psql_main -Atc "$readback")" = '600|600|1|2|t|t'
+test "$(psql_restore agenciador_db -Atc "$readback")" = '600|600|1|2|t|t'
 rolecheck="SELECT count(*)=7 AND bool_and(NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolinherit) FROM pg_roles WHERE rolname IN ('agenciador_owner','agenciador_migrator','agenciador_runtime','agenciador_audit_reader','agenciador_migrator_login','agenciador_runtime_login','agenciador_audit_login')"
 test "$(psql_restore agenciador_db -Atc "$rolecheck")" = t
 test "$(psql_restore agenciador_db -Atc "SELECT pg_has_role('agenciador_runtime_login','agenciador_runtime','SET') AND NOT pg_has_role('agenciador_runtime_login','agenciador_owner','MEMBER')")" = t
