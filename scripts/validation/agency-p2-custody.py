@@ -88,7 +88,7 @@ def psql(config, sql):
 def baseline_sql():
     rows = [
         "SELECT '%s' AS name,count(*) AS n,encode(sha256(convert_to(coalesce("
-        "string_agg(to_jsonb(t)::text,E'\\\\n' ORDER BY to_jsonb(t)::text COLLATE \\"C\\"),''),"
+        "string_agg(to_jsonb(t)::text,E'\\n' ORDER BY to_jsonb(t)::text COLLATE \\"C\\"),''),"
         "'UTF8')),'hex') AS digest FROM agency.%s t" % (table, table)
         for table in TABLES
     ]
@@ -128,6 +128,19 @@ def source_guard(migration_sha):
 def restore_guard(migration_sha):
     return """SELECT current_setting('server_version_num')::int/10000=19
       AND current_database()='agenciador_restore_db'
+      AND session_user='agenciador_restore_login' AND current_user='agenciador_owner'
+      AND pg_has_role(session_user,'agenciador_owner','SET')
+      AND (SELECT NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb
+        AND NOT rolreplication AND NOT rolinherit AND rolcanlogin
+        FROM pg_roles WHERE rolname='agenciador_restore_login')
+      AND (SELECT count(*)=10 FROM pg_policies WHERE schemaname='agency' AND policyname='backup_snapshot_read'
+        AND roles=ARRAY['agenciador_backup_login']::name[] AND cmd='SELECT' AND qual='true')
+      AND has_table_privilege('agenciador_audit_reader','agency.audit_events','SELECT')
+      AND has_table_privilege('agenciador_audit_reader','agency.schema_migrations','SELECT')
+      AND NOT has_table_privilege('agenciador_runtime','agency.audit_events','SELECT')
+      AND NOT has_table_privilege('agenciador_runtime','agency.commission_receipts','SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+      AND NOT has_table_privilege('agenciador_runtime','agency.commission_reversals','SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+      AND NOT has_table_privilege('agenciador_runtime','agency.commission_ledger','SELECT')
       AND (SELECT count(*)=10 AND coalesce(bool_and(c.relrowsecurity AND c.relforcerowsecurity
         AND pg_get_userbyid(c.relowner)='agenciador_owner'
         AND NOT has_table_privilege('agenciador_runtime',c.oid,'INSERT,UPDATE,DELETE,TRUNCATE')),false)
@@ -459,11 +472,11 @@ def restore(tmp):
                                        "--no-owner", "--role=agenciador_owner",
                                        "--dbname=agenciador_restore_db"])
     call(args, data=(tmp / "agency.dump").read_bytes(), child_env=child, timeout=900)
-    restored = json.loads(psql(config, baseline_sql()))
+    restored = json.loads(psql(config, "SET ROLE agenciador_owner; " + baseline_sql()))
     require(restored == manifest["tables"], "RESTORED_DATA_FINGERPRINT_MISMATCH")
-    require(psql(config, restore_guard(binding["migration_sha"])) == "t",
+    require(psql(config, "SET ROLE agenciador_owner; " + restore_guard(binding["migration_sha"])) == "t",
             "RESTORED_PG19_RLS_ACL_LEDGER_DELIVERY_GUARD")
-    require(psql(config, "SELECT count(*)=1 FROM agency.companies WHERE name='PEOS P2 SYNTHETIC';") == "t",
+    require(psql(config, "SET ROLE agenciador_owner; SELECT count(*)=1 FROM agency.companies WHERE name='PEOS P2 SYNTHETIC';") == "t",
             "RESTORED_SYNTHETIC_FIXTURE_MISSING")
     print("PASS_P2_REMOTE_POSTGRES19_RESTORE_DATA_RLS_ACL_LEDGER_DELIVERY")
     print("PASS_P2_REMOTE_RESTORE_FINGERPRINT", env("BACKUP_FINGERPRINT"))
