@@ -61,7 +61,8 @@ jobs:
       - name: Install pinned actionlint
         run: bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
       - name: Lint all workflow files
-        run: "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
+        run: |
+          "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
       - name: Verify protected-secret boundary and no shell tracing
         run: |
           python3 - <<'PY'
