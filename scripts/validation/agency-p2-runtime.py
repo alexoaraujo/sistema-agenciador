@@ -31,7 +31,7 @@ def require(ok, reason):
         raise ValueError(reason)
 
 def instant(value):
-    require(bool(re.fullmatch(r"\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?Z", value)), "INVALID_LEASE")
+    require(bool(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z", value)), "INVALID_LEASE")
     return dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 def binding(branch, endpoint, host, expires, now):
@@ -50,8 +50,8 @@ def config(url, host):
         and parsed.path == "/agenciador_db"
         and parsed.username == "agenciador_runtime_login"
         and bool(password)
-        and "\\n" not in password
-        and "\\r" not in password
+        and "\n" not in password
+        and "\r" not in password
         and not parsed.fragment
         and urllib.parse.parse_qs(parsed.query, strict_parsing=True, keep_blank_values=True)
             == {"sslmode": ["verify-full"], "channel_binding": ["require"]},
@@ -145,7 +145,7 @@ def run():
     require(observed == image + " linux/amd64", "IMAGE_REJECTED")
 
     expected = json.dumps(manifest_contract(), sort_keys=True, separators=(",", ":"))
-    query = """BEGIN READ ONLY;
+    query = f"""BEGIN READ ONLY;
 SET LOCAL statement_timeout='15s';
 SET LOCAL ROLE agenciador_runtime;
 SELECT
@@ -199,9 +199,9 @@ SELECT
      WHERE n.nspname='agency' AND p.proname='is_owner' AND p.pronargs=0)
  AND NOT has_table_privilege(current_user,'agency.schema_migrations','SELECT')
  AND (SELECT count(*)=7 AND count(DISTINCT source_commit)=1
-      AND coalesce(bool_and(source_commit='""" + EXPECTED_SOURCE_COMMIT + """'),false)
+      AND coalesce(bool_and(source_commit='{EXPECTED_SOURCE_COMMIT}'),false)
       FROM agency.schema_migrations)
- AND agency.migration_history_matches('""" + expected + """'::jsonb)
+ AND agency.migration_history_matches('{expected}'::jsonb)
  AND NOT EXISTS(SELECT 1 FROM agency.owner_identity)
  AND NOT EXISTS(SELECT 1 FROM agency.audit_events)
  AND NOT EXISTS(SELECT 1 FROM agency.companies)
@@ -218,8 +218,8 @@ ROLLBACK;"""
         fd = os.open(env_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             for key, value in config_values.items():
-                require("\\n" not in value and "\\r" not in value, "ENV_VALUE_REJECTED")
-                stream.write(key + "=" + value + "\\n")
+                require("\n" not in value and "\r" not in value, "ENV_VALUE_REJECTED")
+                stream.write(key + "=" + value + "\n")
         container_name = "agency-p2-probe-" + uuid.uuid4().hex
         try:
             child = subprocess.run(
