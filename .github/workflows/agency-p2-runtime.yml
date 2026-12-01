@@ -1,0 +1,164 @@
+name: Agency P2 direct runtime preflight
+on:
+  pull_request:
+  push:
+    branches: [main, feat/p0-domain-foundation]
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Reviewed main executor SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: agency-p2-runtime-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  foundation:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Prove this PR contains executor infrastructure only
+        run: |
+          set -euo pipefail
+          git diff --name-only origin/main...HEAD > "$RUNNER_TEMP/changed-files"
+          python3 - "$RUNNER_TEMP/changed-files" <<'PY'
+          import pathlib,sys
+          allowed={
+            ".github/workflows/agency-p2-runtime.yml",
+            "docs/peos/p2-runtime-executor.md",
+            "scripts/validation/agency-custody-audit.sh",
+            "scripts/validation/agency-install-tool.sh",
+            "scripts/validation/agency-p2-runtime.py",
+            "scripts/validation/agency-pg19-candidate.sh",
+            "scripts/validation/agency-toolchain-handoff.py",
+          }
+          changed=set(pathlib.Path(sys.argv[1]).read_text().splitlines())
+          assert changed and changed <= allowed, "EXECUTOR_SCOPE_CHANGED: "+repr(sorted(changed - allowed))
+          print("PASS_EXECUTOR_ONLY_NO_OPERATIONAL_MODULES")
+          PY
+      - name: Validate P2 binding and migration-history contract
+        run: python3 scripts/validation/agency-p2-runtime.py selftest
+      - name: Compile Python and shell scripts
+        run: |
+          python3 -m py_compile scripts/validation/agency-p2-runtime.py scripts/validation/agency-toolchain-handoff.py
+          bash -n scripts/validation/agency-custody-audit.sh scripts/validation/agency-install-tool.sh scripts/validation/agency-pg19-candidate.sh
+          git diff --check
+  infrastructure-tooling:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned actionlint
+        run: bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
+      - name: Lint all workflow files
+        run: |
+          "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
+      - name: Verify protected-secret boundary and no shell tracing
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          workflow=Path(".github/workflows/agency-p2-runtime.yml").read_text()
+          script=Path("scripts/validation/agency-p2-runtime.py").read_text()
+          assert "environment: AGENCY-P2-Runtime-Preflight" in workflow
+          assert "refs/heads/main" in workflow and "workflow_dispatch" in workflow
+          assert "secrets.AGENCY_P2_RUNTIME_DATABASE_URL" in workflow
+          assert "secrets.AGENCY_P2_NEON_METADATA_TOKEN" in workflow
+          assert "set -x" not in script
+          assert "PGPASSWORD" in script and "--env-file" in script
+          assert "print(child.stderr" not in script and "print(child.stdout" not in script
+          print("PASS_PROTECTED_SECRET_BOUNDARY")
+          PY
+  auth0-neon-e2e:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scope guard — no Auth0 or application code changed
+        run: |
+          set -euo pipefail
+          if git diff --name-only origin/main...HEAD | grep -Eq '^(app/|src/|lib/|tests/e2e/)'; then
+            echo "AUTH0_SCOPE_CHANGED_REQUIRES_REAL_E2E"
+            exit 1
+          fi
+          echo "SKIPPED_AUTH0_NEON_E2E_SCOPE_ONLY_EXECUTOR_CHANGE"
+  dispatch-authorization:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$APPROVED_SHA" = "$GITHUB_SHA"
+          [[ "$APPROVED_SHA" =~ ^[a-f0-9]{40}$ ]]
+  binding-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/validation/agency-p2-runtime.py selftest
+  preflight:
+    needs: [binding-contract, dispatch-authorization]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      manifest_sha: ${{ steps.audit.outputs.manifest_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: audit
+        run: bash scripts/validation/agency-custody-audit.sh "$RUNNER_TEMP/agency-toolchain"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: agency-neon-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-toolchain/
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+  protected-probe:
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: AGENCY-P2-Runtime-Preflight
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: agency-neon-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-toolchain
+      - env:
+          AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.preflight.outputs.manifest_sha }}
+        run: python3 scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/agency-toolchain"
+      - env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          AGENCY_P2_RUNTIME_DATABASE_URL: ${{ secrets.AGENCY_P2_RUNTIME_DATABASE_URL }}
+          AGENCY_P2_NEON_METADATA_TOKEN: ${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}
+          AGENCY_P2_BRANCH_ID: ${{ vars.AGENCY_P2_BRANCH_ID }}
+          AGENCY_P2_ENDPOINT_ID: ${{ vars.AGENCY_P2_ENDPOINT_ID }}
+          AGENCY_P2_DB_HOST: ${{ vars.AGENCY_P2_DB_HOST }}
+          AGENCY_P2_LEASE_EXPIRES_AT: ${{ vars.AGENCY_P2_LEASE_EXPIRES_AT }}
+        run: python3 scripts/validation/agency-p2-runtime.py probe
+      - if: always()
+        run: rm -rf "$RUNNER_TEMP/agency-toolchain"
