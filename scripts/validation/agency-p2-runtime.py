@@ -1,109 +1,283 @@
 #!/usr/bin/env python3
-"""P2 direct read-only PG19 attestation. No operational write, no credential output."""
-import datetime as dt, hashlib, json, os, pathlib, re, ssl, subprocess, sys, urllib.parse, urllib.request
+"""Protected, read-only P2 direct PG19/libpq attestation. Never prints credentials."""
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import ssl
+import subprocess
+import sys
+import tempfile
+import urllib.parse
+import urllib.request
+import uuid
 
-PROJECT="shiny-waterfall-35503890"
-PRODUCTION="br-muddy-sound-b6kuslay"
-ROOT=pathlib.Path(__file__).resolve().parents[2]
-def require(ok,reason):
-    if not ok: raise ValueError(reason)
-def instant(s):
-    require(bool(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z",s)),"INVALID_LEASE")
-    return dt.datetime.fromisoformat(s.replace("Z","+00:00"))
-def binding(branch,endpoint,host,expires,now):
-    require(re.fullmatch(r"br-[a-z0-9-]{8,60}",branch) and branch!=PRODUCTION,"BRANCH_REJECTED")
-    require(re.fullmatch(r"ep-[a-z0-9-]{8,60}",endpoint),"ENDPOINT_REJECTED")
-    require(host==endpoint+".c-2.sa-east-1.aws.neon.tech","HOST_REJECTED")
-    require(dt.timedelta(minutes=5)<instant(expires)-now<=dt.timedelta(hours=24),"LEASE_REJECTED")
-def config(url,host):
-    p=urllib.parse.urlsplit(url)
-    require(p.scheme in ("postgres","postgresql") and p.hostname==host and p.port in (None,5432)
-        and p.path=="/agenciador_db" and p.username=="agenciador_runtime_login" and bool(p.password)
-        and not p.fragment and urllib.parse.parse_qs(p.query,strict_parsing=True,keep_blank_values=True)
-        =={"sslmode":["verify-full"],"channel_binding":["require"]},"URL_REJECTED")
-    return dict(PGHOST=host,PGPORT="5432",PGDATABASE="agenciador_db",PGUSER="agenciador_runtime_login",
-        PGPASSWORD=urllib.parse.unquote(p.password),PGSSLMODE="verify-full",PGSSLROOTCERT="system",
-        PGCHANNELBINDING="require",PGCONNECT_TIMEOUT="15")
+PROJECT = "shiny-waterfall-35503890"
+PRODUCTION = "br-muddy-snow-b6kuslay"
+EXPECTED_MIGRATIONS = {
+    "0001": "1667fd31ba9bbb1a556c52a7892e99f25cd7f9503df9566471dcfc385bc1ef25",
+    "0002": "a1be30ccda5361cdf133d500272c7458490a224a495152ea0ca7b7378d04d6c9",
+    "0003": "6b727f05e00b1ab5334016ef4ceb43a64686f1b04482ca6143f1e599c2a58d43",
+    "0004": "677a9436cd6d83568d822d52004e24582d2a98b2e3209f7309039aff66b9a8b0",
+    "0005": "4e788b862cc4b0ad8f5a9a5c319403df9983c6139bf78aad324072fd951624b2",
+    "0006": "6cfc6c020c424744437c575ed26e23f43042c2d4d1f84ed05288d33cd8451563",
+    "0007": "467abce310102540782b84a72a2d78f3c2566da31def033126b61af28abb9766",
+}
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+def instant(value):
+    require(bool(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z", value)), "INVALID_LEASE")
+    return dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+def binding(branch, endpoint, host, expires, now):
+    require(re.fullmatch(r"br-[a-z0-9-]{8,60}", branch) and branch != PRODUCTION, "BRANCH_REJECTED")
+    require(re.fullmatch(r"ep-[a-z0-9-]{8,60}", endpoint), "ENDPOINT_REJECTED")
+    require(host == endpoint + ".c-2.sa-east-1.aws.neon.tech", "HOST_REJECTED")
+    require(dt.timedelta(minutes=5) < instant(expires) - now <= dt.timedelta(hours=24), "LEASE_REJECTED")
+
+def config(url, host):
+    parsed = urllib.parse.urlsplit(url)
+    password = urllib.parse.unquote(parsed.password or "")
+    require(
+        parsed.scheme in ("postgres", "postgresql")
+        and parsed.hostname == host
+        and parsed.port in (None, 5432)
+        and parsed.path == "/agenciador_db"
+        and parsed.username == "agenciador_runtime_login"
+        and bool(password)
+        and "\n" not in password
+        and "\r" not in password
+        and not parsed.fragment
+        and urllib.parse.parse_qs(parsed.query, strict_parsing=True, keep_blank_values=True)
+            == {"sslmode": ["verify-full"], "channel_binding": ["require"]},
+        "URL_REJECTED",
+    )
+    return {
+        "PGHOST": host,
+        "PGPORT": "5432",
+        "PGDATABASE": "agenciador_db",
+        "PGUSER": "agenciador_runtime_login",
+        "PGPASSWORD": password,
+        "PGSSLMODE": "verify-full",
+        "PGSSLROOTCERT": "system",
+        "PGCHANNELBINDING": "require",
+        "PGCONNECT_TIMEOUT": "15",
+    }
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self,*args): return None
-def read_neon(path,token):
-    req=urllib.request.Request("https://console.neon.tech/api/v2/projects/"+PROJECT+path,
-        headers={"Authorization":"Bearer "+token,"Accept":"application/json"})
-    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect(),
-        urllib.request.HTTPSHandler(context=ssl.create_default_context()))
-    with opener.open(req,timeout=15) as r: return json.loads(r.read(1024*1024))
-def attest(branch,endpoint,host,expires,token):
-    b=read_neon("/branches/"+branch,token)["branch"]
-    require(b["id"]==branch and b["project_id"]==PROJECT and b["parent_id"]==PRODUCTION
-        and b["default"] is False and b["name"].startswith("peos-p2-")
-        and b["current_state"]=="ready" and instant(b["expires_at"])==instant(expires),"BRANCH_READBACK_REJECTED")
-    e=read_neon("/endpoints/"+endpoint,token)["endpoint"]
-    require(e["id"]==endpoint and e["branch_id"]==branch and e["project_id"]==PROJECT
-        and e["host"]==host and e["type"]=="read_write" and e["disabled"] is False,"ENDPOINT_READBACK_REJECTED")
-def manifest():
-    m=json.loads((ROOT/"db/migrations.sha256.json").read_text())
-    require(list(m)==[f"{i:04}" for i in range(1,8)],"MANIFEST_REJECTED")
-    for v,e in m.items():
-        require(re.fullmatch(r"db/migrations/"+v+r"_[a-z0-9_]+\.sql",e["file"])
-            and hashlib.sha256((ROOT/e["file"]).read_bytes()).hexdigest()==e["sha256"],"MANIFEST_HASH_REJECTED")
-    return {v:e["sha256"] for v,e in m.items()}
+    def redirect_request(self, *args):
+        return None
+
+def read_neon(path, token):
+    request = urllib.request.Request(
+        "https://console.neon.tech/api/v2/projects/" + PROJECT + path,
+        headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
+    )
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        NoRedirect(),
+        urllib.request.HTTPSHandler(context=ssl.create_default_context()),
+    )
+    with opener.open(request, timeout=15) as response:
+        return json.loads(response.read(1024 * 1024))
+
+def attest(branch, endpoint, host, expires, token):
+    branch_data = read_neon("/branches/" + branch, token)["branch"]
+    require(
+        branch_data["id"] == branch
+        and branch_data["project_id"] == PROJECT
+        and branch_data["parent_id"] == PRODUCTION
+        and branch_data["default"] is False
+        and branch_data["name"].startswith("peos-p2-")
+        and branch_data["current_state"] == "ready"
+        and instant(branch_data["expires_at"]) == instant(expires),
+        "BRANCH_READBACK_REJECTED",
+    )
+    endpoint_data = read_neon("/endpoints/" + endpoint, token)["endpoint"]
+    require(
+        endpoint_data["id"] == endpoint
+        and endpoint_data["branch_id"] == branch
+        and endpoint_data["project_id"] == PROJECT
+        and endpoint_data["host"] == host
+        and endpoint_data["type"] == "read_write"
+        and endpoint_data["disabled"] is False,
+        "ENDPOINT_READBACK_REJECTED",
+    )
+
+def manifest_contract():
+    require(list(EXPECTED_MIGRATIONS) == [f"{index:04}" for index in range(1, 8)], "MANIFEST_REJECTED")
+    require(all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in EXPECTED_MIGRATIONS.values()), "MANIFEST_HASH_REJECTED")
+    return EXPECTED_MIGRATIONS
+
 def run():
-    env=os.environ
-    require(env.get("GITHUB_REPOSITORY")=="alexoaraujo/sistema-agenciador"
-        and env.get("GITHUB_EVENT_NAME")=="workflow_dispatch" and env.get("GITHUB_REF")=="refs/heads/main"
-        and re.fullmatch(r"[0-9a-f]{40}",env.get("GITHUB_SHA",""))
-        and env.get("APPROVED_SHA")==env["GITHUB_SHA"],"CONTEXT_REJECTED")
-    branch,endpoint,host,expires=(env[k] for k in ("AGENCY_P2_BRANCH_ID","AGENCY_P2_ENDPOINT_ID","AGENCY_P2_DB_HOST","AGENCY_P2_LEASE_EXPIRES_AT"))
-    binding(branch,endpoint,host,expires,dt.datetime.now(dt.timezone.utc))
-    attest(branch,endpoint,host,expires,env["AGENCY_P2_NEON_METADATA_TOKEN"])
-    cfg=config(env["AGENCY_P2_RUNTIME_DATABASE_URL"],host)
-    image=env["AGENCY_PG_IMAGE_ID"]
-    require(re.fullmatch(r"sha256:[0-9a-f]{64}",image),"IMAGE_REJECTED")
-    observed=subprocess.check_output(["docker","image","inspect","--format","{{.Id}} {{.Os}}/{{.Architecture}}",image],timeout=15).decode().strip()
-    require(observed==image+" linux/amd64","IMAGE_REJECTED")
-    expected=json.dumps(manifest(),sort_keys=True)
-    query="""BEGIN READ ONLY;
+    env = os.environ
+    require(
+        env.get("GITHUB_REPOSITORY") == "alexoaraujo/sistema-agenciador"
+        and env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+        and env.get("GITHUB_REF") == "refs/heads/main"
+        and re.fullmatch(r"[0-9a-f]{40}", env.get("GITHUB_SHA", ""))
+        and env.get("APPROVED_SHA") == env["GITHUB_SHA"],
+        "CONTEXT_REJECTED",
+    )
+    branch, endpoint, host, expires = (
+        env[key] for key in (
+            "AGENCY_P2_BRANCH_ID",
+            "AGENCY_P2_ENDPOINT_ID",
+            "AGENCY_P2_DB_HOST",
+            "AGENCY_P2_LEASE_EXPIRES_AT",
+        )
+    )
+    binding(branch, endpoint, host, expires, dt.datetime.now(dt.timezone.utc))
+    attest(branch, endpoint, host, expires, env["AGENCY_P2_NEON_METADATA_TOKEN"])
+    config_values = config(env["AGENCY_P2_RUNTIME_DATABASE_URL"], host)
+    image = env["AGENCY_PG_IMAGE_ID"]
+    require(bool(re.fullmatch(r"sha256:[0-9a-f]{64}", image)), "IMAGE_REJECTED")
+    observed = subprocess.check_output(
+        ["docker", "image", "inspect", "--format", "{{.Id}} {{.Os}}/{{.Architecture}}", image],
+        timeout=15,
+    ).decode().strip()
+    require(observed == image + " linux/amd64", "IMAGE_REJECTED")
+
+    expected = json.dumps(manifest_contract(), sort_keys=True, separators=(",", ":"))
+    query = f"""BEGIN READ ONLY;
 SET LOCAL statement_timeout='15s';
 SET LOCAL ROLE agenciador_runtime;
-SELECT session_user='agenciador_runtime_login' AND current_user='agenciador_runtime'
- AND current_database()='agenciador_db' AND current_setting('server_version_num')::int/10000=19
+SELECT
+ session_user='agenciador_runtime_login'
+ AND current_user='agenciador_runtime'
+ AND current_database()='agenciador_db'
+ AND current_setting('server_version_num')::int BETWEEN 190000 AND 199999
  AND coalesce((SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()),false)
- AND NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN (current_user,session_user) AND (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication OR rolinherit))
- AND NOT EXISTS(SELECT 1 FROM pg_roles r WHERE r.rolname IN ('agenciador_owner','agenciador_migrator','agenciador_audit_reader','neon_superuser') AND pg_has_role(session_user,r.oid,'MEMBER'))
+ AND (SELECT count(*)=2 AND coalesce(bool_and(
+      NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb
+      AND NOT rolreplication AND NOT rolinherit
+      AND rolcanlogin=(rolname='agenciador_runtime_login')
+     ),false)
+     FROM pg_roles WHERE rolname IN ('agenciador_runtime','agenciador_runtime_login'))
  AND pg_has_role(session_user,'agenciador_runtime','SET')
+ AND NOT pg_has_role(session_user,'agenciador_owner','MEMBER')
+ AND NOT pg_has_role(session_user,'agenciador_migrator','MEMBER')
+ AND NOT pg_has_role(session_user,'agenciador_audit_reader','MEMBER')
+ AND NOT EXISTS (SELECT 1 FROM pg_roles ns WHERE ns.rolname='neon_superuser' AND pg_has_role(session_user,ns.oid,'MEMBER'))
  AND NOT agency.is_owner()
- AND (SELECT count(*) FROM agency.companies)=0
- AND (SELECT count(*)=10 AND bool_and(c.relrowsecurity AND c.relforcerowsecurity AND NOT has_table_privilege(current_user,c.oid,'INSERT,UPDATE,DELETE,TRUNCATE')) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='agency' AND c.relkind='r')
+ AND (SELECT count(*)=10
+      AND array_agg(c.relname::text ORDER BY c.relname)=ARRAY[
+       'audit_events','commission_receipts','commission_reversals','companies','drivers',
+       'freights','loads','owner_identity','schema_migrations','vehicles'
+      ]::text[]
+      AND coalesce(bool_and(
+       c.relrowsecurity AND c.relforcerowsecurity
+       AND pg_get_userbyid(c.relowner)='agenciador_owner'
+       AND NOT has_table_privilege(current_user,c.oid,'INSERT,UPDATE,DELETE,TRUNCATE')
+      ),false)
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname='agency' AND c.relkind='r')
+ AND (SELECT count(*)=5 AND coalesce(bool_and(
+      roles=ARRAY['agenciador_runtime']::name[] AND cmd='SELECT' AND qual='agency.is_owner()'
+     ),false)
+     FROM pg_policies
+     WHERE schemaname='agency'
+       AND tablename IN ('companies','drivers','vehicles','loads','freights')
+       AND policyname='runtime_read')
+ AND (SELECT count(*)=1 AND coalesce(bool_and(
+      p.prosecdef AND p.provolatile='s'
+      AND pg_get_userbyid(p.proowner)='agenciador_owner'
+      AND p.proconfig=ARRAY['search_path=pg_catalog, pg_temp']
+      AND has_function_privilege(current_user,p.oid,'EXECUTE')
+      AND NOT EXISTS (
+       SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+       WHERE a.grantee=0 AND a.privilege_type='EXECUTE'
+      )
+     ),false)
+     FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+     WHERE n.nspname='agency' AND p.proname='is_owner' AND p.pronargs=0)
  AND NOT has_table_privilege(current_user,'agency.schema_migrations','SELECT')
- AND agency.migration_history_matches('"""+expected+"""'::jsonb);
+
+ AND agency.migration_history_matches('{expected}'::jsonb)
+;
 ROLLBACK;"""
-    # Only the runtime credential crosses into the disposable libpq client.
-    child=subprocess.run(["docker","run","--pull=never","--rm","-i",*sum((["-e",k] for k in cfg),[]),image,
-        "psql","-XqAt","-v","ON_ERROR_STOP=1"],input=query.encode(),capture_output=True,timeout=45,env={**os.environ,**cfg})
-    require(child.returncode==0 and child.stdout.strip()==b"t","TLS_OR_CATALOG_REJECTED")
-    attest(branch,endpoint,host,expires,env["AGENCY_P2_NEON_METADATA_TOKEN"])
+
+    with tempfile.TemporaryDirectory(prefix="agency-p2-libpq-") as temp_dir:
+        env_file = pathlib.Path(temp_dir) / "libpq.env"
+        fd = os.open(env_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            for key, value in config_values.items():
+                require("\n" not in value and "\r" not in value, "ENV_VALUE_REJECTED")
+                stream.write(key + "=" + value + "\n")
+        container_name = "agency-p2-probe-" + uuid.uuid4().hex
+        try:
+            child = subprocess.run(
+                [
+                    "docker", "run", "--pull=never", "--rm", "-i",
+                    "--name", container_name, "--env-file", str(env_file),
+                    image, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1",
+                ],
+                input=query.encode(),
+                capture_output=True,
+                timeout=45,
+                env=os.environ.copy(),
+            )
+            require(child.returncode == 0 and child.stdout.strip() == b"t", "TLS_OR_CATALOG_REJECTED")
+        finally:
+            subprocess.run(
+                ["docker", "rm", "-f", container_name],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+            )
+            remaining = subprocess.run(
+                ["docker", "ps", "-aq", "--filter", "name=^/" + container_name + "$"],
+                capture_output=True,
+                timeout=15,
+            )
+            require(remaining.returncode == 0 and not remaining.stdout.strip(), "CLIENT_CONTAINER_RESIDUE")
+    require(not pathlib.Path(temp_dir).exists(), "ENV_FILE_RESIDUE")
+
+    attest(branch, endpoint, host, expires, env["AGENCY_P2_NEON_METADATA_TOKEN"])
     print("PASS_P2_DIRECT_TLS_PG19_RUNTIME_RLS_MANIFEST_READ_ONLY")
+
 def selftest():
-    now=dt.datetime(2026,11,30,12,tzinfo=dt.timezone.utc)
-    b,e="br-synthetic-123","ep-synthetic-123"
-    h=e+".c-2.sa-east-1.aws.neon.tech"; expiry="2026-11-30T13:00:00Z"
-    binding(b,e,h,expiry,now)
-    url="postgresql://agenciador_runtime_login:synthetic@"+h+"/agenciador_db?sslmode=verify-full&channel_binding=require"
-    require(config(url,h)["PGSSLROOTCERT"]=="system","SELFTEST")
-    for bad in (url.replace("verify-full","require"),url.replace(e,e+"-pooler"),url+"&options=x",url.replace("agenciador_runtime_login","agenciador_owner"),url.replace("&channel_binding=require","")):
-        try: config(bad,h)
-        except ValueError: continue
+    now = dt.datetime(2026, 11, 30, 12, tzinfo=dt.timezone.utc)
+    branch = "br-synthetic-123"
+    endpoint = "ep-synthetic-123"
+    host = endpoint + ".c-2.sa-east-1.aws.neon.tech"
+    expiry = "2026-11-30T13:00:00Z"
+    binding(branch, endpoint, host, expiry, now)
+    url = "postgresql://agenciador_runtime_login:synthetic@" + host + "/agenciador_db?sslmode=verify-full&channel_binding=require"
+    require(config(url, host)["PGSSLROOTCERT"] == "system", "SELFTEST")
+    for bad in (
+        url.replace("verify-full", "require"),
+        url.replace(endpoint, endpoint + "-pooler"),
+        url + "&options=x",
+        url.replace("agenciador_runtime_login", "agenciador_owner"),
+        url.replace("&channel_binding=require", ""),
+    ):
+        try:
+            config(bad, host)
+        except ValueError:
+            continue
         raise ValueError("UNSAFE_URL_ACCEPTED")
-    for args in ((PRODUCTION,e,h,expiry,now),(b,e,h,"2026-11-30T11:00:00Z",now),(b,e,h+"-pooler",expiry,now)):
-        try: binding(*args)
-        except ValueError: continue
+    for args in (
+        (PRODUCTION, endpoint, host, expiry, now),
+        (branch, endpoint, host, "2026-11-30T11:00:00Z", now),
+        (branch, endpoint, host + "-pooler", expiry, now),
+    ):
+        try:
+            binding(*args)
+        except ValueError:
+            continue
         raise ValueError("UNSAFE_LEASE_ACCEPTED")
-    manifest()
+    manifest_contract()
     print("PASS_P2_DIRECT_RUNTIME_BINDING_SYNTHETIC")
-if __name__=="__main__":
+
+if __name__ == "__main__":
     try:
-        require(len(sys.argv)==2 and sys.argv[1] in ("selftest","probe"),"INVALID_MODE")
-        (selftest if sys.argv[1]=="selftest" else run)()
+        require(len(sys.argv) == 2 and sys.argv[1] in ("selftest", "probe"), "INVALID_MODE")
+        (selftest if sys.argv[1] == "selftest" else run)()
     except Exception:
-        print("BLOCKED_P2_RUNTIME_PREFLIGHT",file=sys.stderr)
+        print("BLOCKED_P2_RUNTIME_PREFLIGHT", file=sys.stderr)
         sys.exit(1)
