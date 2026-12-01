@@ -225,7 +225,7 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import { appendFileSync } from "node:fs";
-          import { setTimeout as delay } from "node:timers/promises";
+          import { awaitExactPreviewAlias } from "./scripts/e2e/await-exact-preview-alias.mjs";
           const projectId = process.env.VERCEL_PROJECT_ID;
           const teamId = process.env.VERCEL_TEAM_ID;
           const branch = process.env.E2E_BRANCH;
@@ -241,50 +241,7 @@ jobs:
               base.search || base.hash || base.username || base.password) {
             throw new Error("VERCEL_BRANCH_ALIAS_REJECTED");
           }
-          let selected;
-          for (let attempt = 0; attempt < 20; attempt++) {
-            const query = new URLSearchParams({projectId, teamId, limit: "20", sha, branch});
-            const response = await fetch("https://api.vercel.com/v6/deployments?" + query, {
-              headers, redirect: "error"
-            });
-            if (!response.ok) throw new Error("VERCEL_DEPLOYMENT_LIST_FAILED_" + response.status);
-            const body = await response.json();
-            const deployments = body.deployments || [];
-            const matches = deployments.filter((item) =>
-              item.projectId === projectId &&
-              item.meta?.githubCommitSha === sha &&
-              item.meta?.githubCommitRef === branch &&
-              item.target !== "production" &&
-              typeof item.url === "string"
-            );
-            selected = matches[0];
-            if (selected?.readyState === "READY" || selected?.state === "READY") break;
-            if (selected && ["ERROR", "CANCELED"].includes(selected.readyState || selected.state)) {
-              throw new Error("VERCEL_PREVIEW_DEPLOYMENT_FAILED");
-            }
-            selected = undefined;
-            await delay(15_000);
-          }
-          if (!selected || (selected.readyState !== "READY" && selected.state !== "READY")) {
-            throw new Error("VERCEL_EXACT_SHA_PREVIEW_NOT_READY");
-          }
-          const deploymentId = selected.uid || selected.id;
-          if (typeof deploymentId !== "string" || !deploymentId.startsWith("dpl_")) {
-            throw new Error("VERCEL_DEPLOYMENT_ID_INVALID");
-          }
-          const aliasQuery = new URLSearchParams({teamId});
-          const aliasResponse = await fetch(
-            "https://api.vercel.com/v2/deployments/" + encodeURIComponent(deploymentId) + "/aliases?" + aliasQuery,
-            {headers, redirect: "error"}
-          );
-          if (!aliasResponse.ok) throw new Error("VERCEL_DEPLOYMENT_ALIAS_READ_FAILED_" + aliasResponse.status);
-          const aliasBody = await aliasResponse.json();
-          const aliases = (aliasBody.aliases || []).map((item) =>
-            typeof item === "string" ? item : item.alias
-          );
-          if (!aliases.includes(base.hostname)) {
-            throw new Error("VERCEL_BRANCH_ALIAS_NOT_BOUND_TO_EXACT_SHA");
-          }
+          await awaitExactPreviewAlias({projectId, teamId, branch, sha, hostname: base.hostname, headers});
           appendFileSync(process.env.GITHUB_OUTPUT, "base_url=" + base.origin + "\n");
           console.log("PASS stable Preview alias is attached to the exact READY PR SHA");
           NODE
