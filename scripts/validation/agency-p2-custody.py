@@ -123,6 +123,9 @@ def source_guard(migration_sha):
             OR has_sequence_privilege(current_user,c.oid,'UPDATE')))
       AND NOT (SELECT rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication OR rolinherit
         FROM pg_roles WHERE rolname=current_user)
+      AND (SELECT NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb
+        AND NOT rolreplication AND NOT rolinherit AND NOT rolcanlogin
+        FROM pg_roles WHERE rolname='agenciador_owner')
       AND NOT pg_has_role(current_user,'agenciador_owner','MEMBER')
       AND NOT pg_has_role(current_user,'agenciador_migrator','MEMBER')
       AND NOT pg_has_role(current_user,'agenciador_runtime','MEMBER')
@@ -138,6 +141,14 @@ def restore_guard(migration_sha):
       AND (SELECT NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb
         AND NOT rolreplication AND NOT rolinherit AND rolcanlogin
         FROM pg_roles WHERE rolname='agenciador_restore_login')
+      AND (SELECT count(*)=4 AND coalesce(bool_and(NOT rolsuper AND NOT rolbypassrls
+        AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolreplication AND NOT rolinherit
+        AND NOT rolcanlogin),false)
+        FROM pg_roles WHERE rolname IN ('agenciador_owner','agenciador_migrator','agenciador_runtime','agenciador_audit_reader'))
+      AND NOT pg_has_role(session_user,'agenciador_migrator','MEMBER')
+      AND NOT pg_has_role(session_user,'agenciador_runtime','MEMBER')
+      AND NOT pg_has_role(session_user,'agenciador_audit_reader','MEMBER')
+      AND NOT pg_has_role(session_user,'neon_superuser','MEMBER')
       AND (SELECT count(*)=10 FROM pg_policies WHERE schemaname='agency' AND policyname='backup_snapshot_read'
         AND roles=ARRAY['agenciador_backup_login']::name[] AND cmd='SELECT' AND qual='true')
       AND has_table_privilege('agenciador_audit_reader','agency.audit_events','SELECT')
