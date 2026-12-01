@@ -20,5 +20,6 @@ jobs:
       - run: python3 scripts/validation/agency-external-backup.py selftest
       - run: python3 scripts/validation/agency-b2-scope-test.py
       - run: python3 scripts/validation/agency_p2_custody_binding_test.py
+      - run: python3 scripts/validation/agency-p2-custody.py selftest
       - name: Audit and exercise corrected PG19 and age with simulated B2
         run: bash scripts/validation/agency-custody-audit.sh
