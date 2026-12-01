@@ -2,7 +2,7 @@
 """Operator-local administration for AGENCY-P2-Runtime-Preflight.
 No workflow dispatch, no database writes, no secret disclosure.
 """
-import argparse, datetime as dt, getpass, importlib.util, json, pathlib, re, subprocess, sys, warnings
+import argparse, datetime as dt, getpass, importlib.util, json, pathlib, re, subprocess, sys, urllib.parse, warnings
 REPO="alexoaraujo/sistema-agenciador"
 ENV="AGENCY-P2-Runtime-Preflight"
 API="repos/"+REPO
@@ -11,9 +11,29 @@ VARS=("AGENCY_P2_BRANCH_ID","AGENCY_P2_ENDPOINT_ID","AGENCY_P2_DB_HOST","AGENCY_
 SECRETS=("AGENCY_P2_RUNTIME_DATABASE_URL","AGENCY_P2_NEON_METADATA_TOKEN")
 spec=importlib.util.spec_from_file_location("probe",pathlib.Path(__file__).resolve().parents[1]/"validation/agency-p2-runtime.py")
 probe=importlib.util.module_from_spec(spec)
+sys.modules[spec.name]=probe
 spec.loader.exec_module(probe)
 def require(ok,code):
     if not ok: raise ValueError(code)
+def normalize_runtime_url(url,host):
+    p=urllib.parse.urlsplit(url)
+    pooler_host=host.replace(".c-","-pooler.c-",1)
+    require(p.scheme in ("postgres","postgresql"),"URL_SCHEME_REJECTED")
+    require(p.hostname in (host,pooler_host),"URL_HOST_REJECTED")
+    require(p.port in (None,5432) and p.path=="/agenciador_db"
+        and p.username=="agenciador_runtime_login" and bool(p.password)
+        and not p.fragment,"URL_IDENTITY_REJECTED")
+    q=urllib.parse.parse_qs(p.query,strict_parsing=True,keep_blank_values=True)
+    require(set(q)=={"sslmode","channel_binding"} and q["sslmode"] in (["require"],["verify-full"])
+        and q["channel_binding"]==["require"],"URL_TLS_PARAMETERS_REJECTED")
+    authority=p.netloc.rsplit("@",1)
+    require(len(authority)==2,"URL_AUTHORITY_REJECTED")
+    direct=urllib.parse.urlunsplit((p.scheme,authority[0]+"@"+host,p.path,
+        urllib.parse.urlencode({"sslmode":"verify-full","channel_binding":"require"}),""))
+    probe.config(direct,host)
+    return direct
+
+
 def gh(*args,stdin=None):
     p=subprocess.run(["gh",*args],input=stdin,text=True,capture_output=True,timeout=45)
     require(p.returncode==0,"GITHUB_CLI_FAILED")
@@ -83,6 +103,15 @@ def selftest():
     require(not policy_ok({**data,"can_admins_bypass":True},branches,uid),"SELFTEST_BYPASS_ACCEPTED")
     require(not policy_ok(data,branches,124),"SELFTEST_WRONG_REVIEWER")
     probe.selftest()
+    host="ep-synthetic-123.c-2.sa-east-1.aws.neon.tech"
+    direct="postgresql://agenciador_runtime_login:synthetic@"+host+"/agenciador_db?sslmode=verify-full&channel_binding=require"
+    pooled=direct.replace(".c-","-pooler.c-",1).replace("sslmode=verify-full","sslmode=require")
+    require(normalize_runtime_url(direct,host)==direct,"SELFTEST_DIRECT_URL")
+    require(normalize_runtime_url(pooled,host)==direct,"SELFTEST_POOLED_URL")
+    for bad in (pooled.replace("-pooler.c-","-wrong.c-"),pooled.replace("channel_binding=require","channel_binding=disable"),pooled.replace("agenciador_runtime_login","agenciador_owner"),pooled+"#fragment",pooled.replace("synthetic@","synthetic%0A@")):
+        try: normalize_runtime_url(bad,host)
+        except ValueError: continue
+        raise ValueError("SELFTEST_UNSAFE_URL_ACCEPTED")
     print("PASS_P2_ENVIRONMENT_ADMIN_SELFTEST")
 CURRENT_STAGE="START"
 def main():
@@ -110,7 +139,7 @@ def main():
     probe.attest(*data.values(),token)
     CURRENT_STAGE="RUNTIME_CONNECTION_INPUT"
     supplied=getpass.getpass("Neon runtime connection string (direct or pooled, hidden): ")
-    url=probe.normalize_runtime_url(supplied,data[VARS[2]])
+    url=normalize_runtime_url(supplied,data[VARS[2]])
     require(input("Type APPLY P2 ENVIRONMENT: ")=="APPLY P2 ENVIRONMENT","NOT_CONFIRMED")
     CURRENT_STAGE="PRE_WRITE_LEASE_RECHECK"
     probe.binding(*data.values(),dt.datetime.now(dt.timezone.utc))

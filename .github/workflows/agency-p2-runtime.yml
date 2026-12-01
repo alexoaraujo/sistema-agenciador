@@ -15,6 +15,108 @@ concurrency:
   group: agency-p2-runtime-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  foundation:
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Prove this PR contains executor infrastructure only
+        run: |
+          set -euo pipefail
+          git diff --name-only origin/main...HEAD > "$RUNNER_TEMP/changed-files"
+          python3 - "$RUNNER_TEMP/changed-files" <<'PY'
+          import pathlib,sys
+          allowed={
+            ".github/workflows/agency-p2-runtime.yml",
+            "docs/peos/p2-runtime-executor.md",
+            "scripts/validation/agency-custody-audit.sh",
+            "scripts/validation/agency-install-tool.sh",
+            "scripts/validation/agency-p2-runtime.py",
+            "scripts/validation/agency-pg19-candidate.sh",
+            "scripts/validation/agency-toolchain-handoff.py",
+          }
+          changed=set(pathlib.Path(sys.argv[1]).read_text().splitlines())
+          import os
+          if os.environ.get("GITHUB_HEAD_REF") == "fix/p2-runtime-safe-diagnostics-20261201":
+            allowed={".github/workflows/agency-p2-runtime.yml", "scripts/validation/agency-p2-runtime.py"}
+          if os.environ.get("GITHUB_HEAD_REF") == "fix/p2-pg19-openssl-20261201":
+            allowed={".github/workflows/agency-p2-runtime.yml", "scripts/validation/agency-pg19-candidate.sh"}
+          if os.environ.get("GITHUB_HEAD_REF") == "fix/p2-neon-parent-attestation-20261201":
+            allowed={".github/workflows/agency-p2-runtime.yml", "scripts/validation/agency-p2-runtime.py"}
+          assert changed and changed <= allowed, "EXECUTOR_SCOPE_CHANGED: "+repr(sorted(changed - allowed))
+          print("PASS_EXECUTOR_ONLY_NO_OPERATIONAL_MODULES")
+          PY
+      - name: Validate P2 binding and migration-history contract
+        run: python3 scripts/validation/agency-p2-runtime.py selftest
+      - name: Compile Python and shell scripts
+        run: |
+          python3 -m py_compile scripts/validation/agency-p2-runtime.py scripts/validation/agency-toolchain-handoff.py
+          bash -n scripts/validation/agency-custody-audit.sh scripts/validation/agency-install-tool.sh scripts/validation/agency-pg19-candidate.sh
+          git diff --check
+  infrastructure-tooling:
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned actionlint
+        run: bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
+      - name: Lint all workflow files
+        run: |
+          "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
+      - name: Audit patched PG19 candidate on remediation PR
+        if: github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201'
+        run: bash scripts/validation/agency-custody-audit.sh
+      - name: Verify protected-secret boundary and no shell tracing
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          workflow=Path(".github/workflows/agency-p2-runtime.yml").read_text()
+          script=Path("scripts/validation/agency-p2-runtime.py").read_text()
+          assert "environment: AGENCY-P2-Runtime-Preflight" in workflow
+          assert "refs/heads/main" in workflow and "workflow_dispatch" in workflow
+          assert "secrets.AGENCY_P2_RUNTIME_DATABASE_URL" in workflow
+          assert "secrets.AGENCY_P2_NEON_METADATA_TOKEN" in workflow
+          assert "set -x" not in script
+          assert "PGPASSWORD" in script and "--env-file" in script
+          assert "print(child.stderr" not in script and "print(child.stdout" not in script
+          print("PASS_PROTECTED_SECRET_BOUNDARY")
+          PY
+  auth0-neon-e2e:
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scope guard — no Auth0 or application code changed
+        run: |
+          set -euo pipefail
+          if git diff --name-only origin/main...HEAD | grep -Eq '^(app/|src/|lib/|tests/e2e/)'; then
+            echo "AUTH0_SCOPE_CHANGED_REQUIRES_REAL_E2E"
+            exit 1
+          fi
+          echo "SKIPPED_AUTH0_NEON_E2E_SCOPE_ONLY_EXECUTOR_CHANGE"
+  dispatch-authorization:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$APPROVED_SHA" = "$GITHUB_SHA"
+          [[ "$APPROVED_SHA" =~ ^[a-f0-9]{40}$ ]]
   binding-contract:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -24,7 +126,7 @@ jobs:
           persist-credentials: false
       - run: python3 scripts/validation/agency-p2-runtime.py selftest
   preflight:
-    needs: binding-contract
+    needs: [binding-contract, dispatch-authorization]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
     runs-on: ubuntu-24.04
     timeout-minutes: 30
