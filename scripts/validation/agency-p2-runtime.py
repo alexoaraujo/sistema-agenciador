@@ -15,7 +15,7 @@ import urllib.request
 import uuid
 
 PROJECT = "shiny-waterfall-35503890"
-PRODUCTION = "br-muddy-snow-b6kuslay"
+PRODUCTION = "br-muddy-sound-b6kuslay"
 EXPECTED_MIGRATIONS = {
     "0001": "1667fd31ba9bbb1a556c52a7892e99f25cd7f9503df9566471dcfc385bc1ef25",
     "0002": "a1be30ccda5361cdf133d500272c7458490a224a495152ea0ca7b7378d04d6c9",
@@ -311,6 +311,35 @@ def selftest():
         except ValueError:
             continue
         raise ValueError("UNSAFE_LEASE_ACCEPTED")
+    # Independent expected parent from Neon project readback, not the constant under test.
+    from unittest.mock import patch
+    expected_parent = "br-muddy-sound-b6kuslay"
+    require(PRODUCTION == expected_parent, "PRODUCTION_ID_MISMATCH")
+    def reject(operation, code, *args):
+        try:
+            operation(*args)
+        except PreflightBlocked as error:
+            require(str(error) == code, "UNEXPECTED_REJECTION")
+        else:
+            raise ValueError("UNSAFE_METADATA_ACCEPTED")
+    reject(binding, "BRANCH_REJECTED", expected_parent, endpoint, host, expiry, now)
+    bd = {"id": branch, "project_id": PROJECT, "parent_id": expected_parent,
+          "default": False, "name": "peos-p2-synthetic", "current_state": "ready",
+          "expires_at": expiry}
+    ed = {"id": endpoint, "project_id": PROJECT, "branch_id": branch,
+          "host": host, "type": "read_write", "disabled": False}
+    def mock_attest(branch_data, endpoint_data):
+        with patch(__name__ + ".read_neon", side_effect=[{"branch": branch_data}, {"endpoint": endpoint_data}]):
+            attest(branch, endpoint, host, expiry, "synthetic")
+    mock_attest(bd, ed)
+    for changes in ({"parent_id": "br-muddy-snow-b6kuslay"}, {"default": True},
+                    {"parent_id": branch}, {"project_id": "wrong-project"},
+                    {"expires_at": "2026-11-30T14:00:00Z"}):
+        reject(mock_attest, "BRANCH_READBACK_REJECTED", {**bd, **changes}, ed)
+    for changes in ({"branch_id": expected_parent}, {"host": host+"-pooler"},
+                    {"disabled": True}, {"type": "read_only"}):
+        reject(mock_attest, "ENDPOINT_READBACK_REJECTED", bd, {**ed, **changes})
+    print("PASS_P2_NEON_PARENT_AND_ENDPOINT_METADATA_SYNTHETIC")
     manifest_contract()
     sensitive = "synthetic-secret-never-emit"
     require(reason_code(ValueError(sensitive), "RUNTIME_URL") == "RUNTIME_URL_ERROR", "SELFTEST")
