@@ -1,0 +1,55 @@
+# PEOS P2 — protected runtime executor
+
+## Scope
+
+This is an infrastructure-only addition to the default branch. It adds the protected, read-only PostgreSQL 19/libpq runtime attestation workflow and its pinned toolchain. It deliberately does **not** add application routes, UI, business modules, database migration SQL, or enable operational APIs.
+
+The seven migration SHA-256 values and the bootstrap source commit are pinned in `scripts/validation/agency-p2-runtime.py`. The P2 database branch already contains those seven rows. This lets the executor verify the immutable migration ledger without merging the operational migration files into `main` ahead of PR #2.
+
+## Protected Environment readback
+
+Environment: `AGENCY-P2-Runtime-Preflight`
+
+- Allowed branch: `main` only
+- Required reviewer: `alexoaraujo`
+- Administrative bypass: disabled
+- Self-review: currently permitted
+- Variables (non-secret):
+  - `AGENCY_P2_BRANCH_ID=br-autumn-sun-b60f5nqv`
+  - `AGENCY_P2_ENDPOINT_ID=ep-proud-sound-b6zheovc`
+  - `AGENCY_P2_DB_HOST=ep-proud-sound-b6zheovc.c-2.sa-east-1.aws.neon.tech`
+  - `AGENCY_P2_LEASE_EXPIRES_AT=2026-12-01T21:00:00Z`
+- Secret names present (values are not readable by GitHub):
+  - `AGENCY_P2_RUNTIME_DATABASE_URL`
+  - `AGENCY_P2_NEON_METADATA_TOKEN`
+
+The runtime URL must be for `agenciador_runtime_login`, the exact direct host above, database `agenciador_db`, and exactly `sslmode=verify-full&channel_binding=require`. The metadata token must allow read-only access to the specified Neon project's branch and endpoint metadata. The protected job never prints either secret.
+
+## Exact P2 database binding
+
+- Neon project: `shiny-waterfall-35503890`
+- Branch: `peos-p2-runtime-20261201-0156` / `br-autumn-sun-b60f5nqv`
+- Parent: Production branch `br-muddy-snow-b6kuslay` (the probe only reads the child)
+- Endpoint: `ep-proud-sound-b6zheovc`
+- Lease expiry: `2026-12-01T21:00:00Z`
+- PostgreSQL: `19.0`
+- Migration bootstrap source commit: `ba25f5940bfe54f1732122fc3d9a3b3813545991`
+
+The protected probe checks the exact project, parent, branch ID/name/state/expiry, endpoint ID/host/type/state, direct libpq connection, TLS verification, required channel binding, runtime role membership/flags, ten-table RLS/FORCE RLS and ownership, the five exact runtime read policies, owner-function security properties, seven migration hashes and source commit, and zero rows in every non-ledger table. It runs a read-only transaction and removes its ephemeral libpq container and environment file.
+
+## Run procedure after this workflow is on main
+
+1. Open GitHub Actions → **Agency P2 direct runtime preflight**.
+2. Select **Run workflow** on branch `main`.
+3. Enter the exact current `main` SHA in `approved_sha`.
+4. The workflow checks the SHA, creates and audits a pinned PG19 toolchain, then requests the protected Environment approval.
+5. Approve the deployment only after confirming the exact SHA and Environment readback.
+6. The protected job runs the direct libpq probe and prints only the PASS marker or a generic blocked marker.
+
+The `auth0-neon-e2e` context is intentionally skipped for this executor-only PR because it does not change Auth0 or application code. This is not an Auth0 E2E pass. The real Auth0 E2E and the five operational HTTP CRUD tests remain separate gates.
+
+## Release boundary
+
+This probe is not the deployed CRUD HTTP E2E. A dedicated P2 Preview still requires its own branch-scoped runtime configuration and isolated Auth0 Preview credentials, followed by anonymous 401, non-owner 403, owner CRUD 2xx, logout/expiry 401, audit, concurrency, rollback, and zero-residue checks.
+
+No Production connection is used. No Production schema or data is changed. Production remains HOLD.

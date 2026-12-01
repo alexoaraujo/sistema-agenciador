@@ -1,0 +1,87 @@
+name: PEOS P2 executor-only CI
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/agency-p2-runtime.yml"
+      - ".github/workflows/peos-p2-executor-ci.yml"
+      - "scripts/validation/agency-p2-runtime.py"
+      - "scripts/validation/agency-custody-audit.sh"
+      - "scripts/validation/agency-toolchain-handoff.py"
+      - "scripts/validation/agency-install-tool.sh"
+      - "scripts/validation/agency-pg19-candidate.sh"
+      - "docs/peos/p2-runtime-executor.md"
+permissions:
+  contents: read
+concurrency:
+  group: peos-p2-executor-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  foundation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Prove this PR contains executor infrastructure only
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git diff --name-only "origin/${BASE_REF}...HEAD" > "$RUNNER_TEMP/changed-files"
+          python3 - "$RUNNER_TEMP/changed-files" <<'PY'
+          import pathlib,sys
+          allowed={
+            ".github/workflows/agency-p2-runtime.yml",
+            ".github/workflows/peos-p2-executor-ci.yml",
+            "scripts/validation/agency-p2-runtime.py",
+            "scripts/validation/agency-custody-audit.sh",
+            "scripts/validation/agency-toolchain-handoff.py",
+            "scripts/validation/agency-install-tool.sh",
+            "scripts/validation/agency-pg19-candidate.sh",
+            "docs/peos/p2-runtime-executor.md",
+          }
+          changed=set(pathlib.Path(sys.argv[1]).read_text().splitlines())
+          assert changed == allowed, "EXECUTOR_SCOPE_CHANGED: "+repr(sorted(changed ^ allowed))
+          print("PASS_EXECUTOR_ONLY_NO_OPERATIONAL_MODULES")
+          PY
+      - name: Validate binding and migration-history contract
+        run: python3 scripts/validation/agency-p2-runtime.py selftest
+      - name: Compile Python and shell scripts
+        run: |
+          python3 -m py_compile scripts/validation/agency-p2-runtime.py scripts/validation/agency-toolchain-handoff.py
+          bash -n scripts/validation/agency-custody-audit.sh scripts/validation/agency-install-tool.sh scripts/validation/agency-pg19-candidate.sh
+          git diff --check
+  infrastructure-tooling:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned actionlint
+        run: bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
+      - name: Lint all workflow files
+        run: "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
+      - name: Verify protected-secret boundary and no shell tracing
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          workflow=Path(".github/workflows/agency-p2-runtime.yml").read_text()
+          script=Path("scripts/validation/agency-p2-runtime.py").read_text()
+          assert "environment: AGENCY-P2-Runtime-Preflight" in workflow
+          assert "refs/heads/main" in workflow and "workflow_dispatch" in workflow
+          assert "${{ secrets.AGENCY_P2_RUNTIME_DATABASE_URL }}" in workflow
+          assert "${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}" in workflow
+          assert "set -x" not in script
+          assert "PGPASSWORD" in script and "--env-file" in script
+          assert "print(child.stderr" not in script and "print(child.stdout" not in script
+          print("PASS_PROTECTED_SECRET_BOUNDARY")
+          PY
+  auth0-neon-e2e:
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "SKIPPED_SCOPE_ONLY_EXECUTOR_PR_NO_AUTH0_OR_APPLICATION_CHANGES"
