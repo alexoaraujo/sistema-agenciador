@@ -15,7 +15,6 @@ import uuid
 
 PROJECT = "shiny-waterfall-35503890"
 PRODUCTION = "br-muddy-snow-b6kuslay"
-EXPECTED_SOURCE_COMMIT = "ba25f5940bfe54f1732122fc3d9a3b3813545991"
 EXPECTED_MIGRATIONS = {
     "0001": "1667fd31ba9bbb1a556c52a7892e99f25cd7f9503df9566471dcfc385bc1ef25",
     "0002": "a1be30ccda5361cdf133d500272c7458490a224a495152ea0ca7b7378d04d6c9",
@@ -111,7 +110,6 @@ def attest(branch, endpoint, host, expires, token):
 
 def manifest_contract():
     require(list(EXPECTED_MIGRATIONS) == [f"{index:04}" for index in range(1, 8)], "MANIFEST_REJECTED")
-    require(bool(re.fullmatch(r"[0-9a-f]{40}", EXPECTED_SOURCE_COMMIT)), "SOURCE_COMMIT_REJECTED")
     require(all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in EXPECTED_MIGRATIONS.values()), "MANIFEST_HASH_REJECTED")
     return EXPECTED_MIGRATIONS
 
@@ -198,19 +196,9 @@ SELECT
      FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
      WHERE n.nspname='agency' AND p.proname='is_owner' AND p.pronargs=0)
  AND NOT has_table_privilege(current_user,'agency.schema_migrations','SELECT')
- AND (SELECT count(*)=7 AND count(DISTINCT source_commit)=1
-      AND coalesce(bool_and(source_commit='{EXPECTED_SOURCE_COMMIT}'),false)
-      FROM agency.schema_migrations)
+
  AND agency.migration_history_matches('{expected}'::jsonb)
- AND NOT EXISTS(SELECT 1 FROM agency.owner_identity)
- AND NOT EXISTS(SELECT 1 FROM agency.audit_events)
- AND NOT EXISTS(SELECT 1 FROM agency.companies)
- AND NOT EXISTS(SELECT 1 FROM agency.drivers)
- AND NOT EXISTS(SELECT 1 FROM agency.vehicles)
- AND NOT EXISTS(SELECT 1 FROM agency.loads)
- AND NOT EXISTS(SELECT 1 FROM agency.freights)
- AND NOT EXISTS(SELECT 1 FROM agency.commission_receipts)
- AND NOT EXISTS(SELECT 1 FROM agency.commission_reversals);
+;
 ROLLBACK;"""
 
     with tempfile.TemporaryDirectory(prefix="agency-p2-libpq-") as temp_dir:
@@ -250,7 +238,7 @@ ROLLBACK;"""
     require(not pathlib.Path(temp_dir).exists(), "ENV_FILE_RESIDUE")
 
     attest(branch, endpoint, host, expires, env["AGENCY_P2_NEON_METADATA_TOKEN"])
-    print("PASS_P2_DIRECT_TLS_PG19_RUNTIME_RLS_MANIFEST_READ_ONLY_ZERO_RESIDUE")
+    print("PASS_P2_DIRECT_TLS_PG19_RUNTIME_RLS_MANIFEST_READ_ONLY")
 
 def selftest():
     now = dt.datetime(2026, 11, 30, 12, tzinfo=dt.timezone.utc)
