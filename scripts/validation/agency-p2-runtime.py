@@ -87,6 +87,8 @@ def config(url, host):
         "PGSSLMODE": "verify-full",
         "PGSSLROOTCERT": "system",
         "PGCHANNELBINDING": "require",
+        "PGGSSENCMODE": "disable",
+        "PGSSLMINPROTOCOLVERSION": "TLSv1.2",
         "PGCONNECT_TIMEOUT": "15",
     }
 
@@ -178,7 +180,6 @@ SELECT
  AND current_user='agenciador_runtime'
  AND current_database()='agenciador_db'
  AND current_setting('server_version_num')::int BETWEEN 190000 AND 199999
- AND coalesce((SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()),false)
  AND (SELECT count(*)=2 AND coalesce(bool_and(
       NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb
       AND NOT rolreplication AND NOT rolinherit
@@ -248,6 +249,9 @@ ROLLBACK;"""
                 timeout=45,
                 env=os.environ.copy(),
             )
+            # The successful libpq connection itself enforces verify-full and
+            # SCRAM channel binding; GSS encryption is disabled. pg_stat_ssl
+            # observes the backend hop, not the client-to-Neon-proxy TLS hop.
             # Never print libpq stderr or stdout: they may contain sensitive data.
             require(child.returncode == 0, "LIBPQ_OR_SQL_EXECUTION_REJECTED")
             require(child.stdout.strip() == b"t", "RUNTIME_CATALOG_REJECTED")
@@ -277,7 +281,14 @@ def selftest():
     expiry = "2026-11-30T13:00:00Z"
     binding(branch, endpoint, host, expiry, now)
     url = "postgresql://agenciador_runtime_login:synthetic@" + host + "/agenciador_db?sslmode=verify-full&channel_binding=require"
-    require(config(url, host)["PGSSLROOTCERT"] == "system", "SELFTEST")
+    tls_config = config(url, host)
+    require(all(tls_config[key] == value for key, value in {
+        "PGSSLROOTCERT": "system",
+        "PGSSLMODE": "verify-full",
+        "PGCHANNELBINDING": "require",
+        "PGGSSENCMODE": "disable",
+        "PGSSLMINPROTOCOLVERSION": "TLSv1.2",
+    }.items()), "SELFTEST")
     for bad in (
         url.replace("verify-full", "require"),
         url.replace(endpoint, endpoint + "-pooler"),
