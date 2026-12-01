@@ -36,16 +36,18 @@ def sha(path):
 
 def pg_env(url, host, db, user):
     p = urllib.parse.urlsplit(url)
-    q = urllib.parse.parse_qs(p.query, strict_parsing=True)
+    q = urllib.parse.parse_qs(p.query, strict_parsing=True, keep_blank_values=True)
+    password = urllib.parse.unquote(p.password or "")
     require(p.scheme in ("postgres","postgresql") and p.hostname == host
             and p.port in (None,5432) and p.path == "/" + db
-            and urllib.parse.unquote(p.username or "") == user and p.password
-            and not p.fragment and q.get("sslmode") == ["verify-full"]
-            and set(q) <= {"sslmode","channel_binding"}
-            and q.get("channel_binding",["require"]) == ["require"], "DATABASE_BINDING_REJECTED")
+            and urllib.parse.unquote(p.username or "") == user and password
+            and not any(ch in password for ch in ("\r","\n","\x00"))
+            and not p.fragment
+            and q == {"sslmode":["verify-full"],"channel_binding":["require"]}, "DATABASE_BINDING_REJECTED")
     return dict(PGHOST=host, PGPORT="5432", PGDATABASE=db, PGUSER=user,
-                PGPASSWORD=urllib.parse.unquote(p.password), PGSSLMODE="verify-full",
-                PGCHANNELBINDING="require", PGCONNECT_TIMEOUT="15")
+                PGPASSWORD=password, PGSSLMODE="verify-full", PGSSLROOTCERT="system",
+                PGCHANNELBINDING="require", PGGSSENCMODE="disable",
+                PGSSLMINPROTOCOLVERSION="TLSv1.2", PGCONNECT_TIMEOUT="15")
 
 def pg_command(config, command):
     # Pass only named libpq variables to the disposable client container.
@@ -336,7 +338,18 @@ def restore(tmp):
 
 def selftest():
     good="postgresql://agenciador_backup_login:synthetic@"+SOURCE_HOST+"/agenciador_db?sslmode=verify-full&channel_binding=require"
-    assert pg_env(good,SOURCE_HOST,"agenciador_db","agenciador_backup_login")["PGSSLMODE"]=="verify-full"
+    for host,db,user in ((SOURCE_HOST,"agenciador_db","agenciador_backup_login"),
+                         (TARGET_HOST,"agenciador_restore_db","agenciador_restore_login")):
+        url="postgresql://"+user+":synthetic@"+host+"/"+db+"?sslmode=verify-full&channel_binding=require"
+        cfg=pg_env(url,host,db,user)
+        require(all(cfg[k]==v for k,v in {"PGSSLMODE":"verify-full","PGSSLROOTCERT":"system",
+                "PGCHANNELBINDING":"require","PGGSSENCMODE":"disable","PGSSLMINPROTOCOLVERSION":"TLSv1.2"}.items()),"SELFTEST_TLS")
+        for bad in (url.replace("&channel_binding=require",""),url+"&channel_binding=require",
+                    url+"&sslmode=",url.replace("synthetic@","synthetic%0A@"),
+                    url.replace("synthetic@","synthetic%00@"),url.replace(host,host.replace(".","-pooler.",1))):
+            try: pg_env(bad,host,db,user)
+            except ValueError: pass
+            else: raise AssertionError("unsafe TLS URL accepted")
     for bad in (good.replace(SOURCE_HOST,TARGET_HOST),good.replace("verify-full","require"),good.replace("agenciador_backup_login","agenciador_db_owner"),good+"&options=x",good.replace("channel_binding=require","channel_binding=disable")):
         try: pg_env(bad,SOURCE_HOST,"agenciador_db","agenciador_backup_login")
         except ValueError: pass
