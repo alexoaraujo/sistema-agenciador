@@ -46,7 +46,7 @@ The protected probe checks the exact project, parent, branch ID/name/state/expir
 5. Approve the deployment only after confirming the exact SHA and Environment readback.
 6. The protected job runs the direct libpq probe and prints only the PASS marker or a generic blocked marker.
 
-The `auth0-neon-e2e` context is intentionally skipped for this executor-only PR because it does not change Auth0 or application code. This is not an Auth0 E2E pass. The real Auth0 E2E and the five operational HTTP CRUD tests remain separate gates.
+The required `auth0-neon-e2e` context runs a scope guard for this executor-only PR and emits `SKIPPED_AUTH0_NEON_E2E_SCOPE_ONLY_EXECUTOR_CHANGE`. It verifies that no Auth0/application paths changed; it is not an Auth0 E2E pass. The real Auth0 E2E and the five operational HTTP CRUD tests remain separate gates.
 
 ## Release boundary
 
