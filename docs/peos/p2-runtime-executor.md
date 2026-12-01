@@ -4,7 +4,7 @@
 
 This is an infrastructure-only addition to the default branch. It adds the protected, read-only PostgreSQL 19/libpq runtime attestation workflow and its pinned toolchain. It deliberately does **not** add application routes, UI, business modules, database migration SQL, or enable operational APIs.
 
-The seven migration SHA-256 values and the bootstrap source commit are pinned in `scripts/validation/agency-p2-runtime.py`. The P2 database branch already contains those seven rows. This lets the executor verify the immutable migration ledger without merging the operational migration files into `main` ahead of PR #2.
+The seven migration SHA-256 values are pinned in `scripts/validation/agency-p2-runtime.py`. The protected runtime role calls the SECURITY DEFINER function `agency.migration_history_matches(jsonb)`, which verifies seven rows, a single source commit, and the exact hash map without granting direct SELECT on the ledger. The exact source commit and physical row counts are checked separately through Neon owner-level readback before and after the protected probe. This avoids granting runtime visibility or bypassing RLS.
 
 ## Protected Environment readback
 
@@ -35,7 +35,7 @@ The runtime URL must be for `agenciador_runtime_login`, the exact direct host ab
 - PostgreSQL: `19.0`
 - Migration bootstrap source commit: `ba25f5940bfe54f1732122fc3d9a3b3813545991`
 
-The protected probe checks the exact project, parent, branch ID/name/state/expiry, endpoint ID/host/type/state, direct libpq connection, TLS verification, required channel binding, runtime role membership/flags, ten-table RLS/FORCE RLS and ownership, the five exact runtime read policies, owner-function security properties, seven migration hashes and source commit, and zero rows in every non-ledger table. It runs a read-only transaction and removes its ephemeral libpq container and environment file.
+The protected probe checks the exact project, parent, branch ID/name/state/expiry, endpoint ID/host/type/state, direct libpq connection, TLS verification, required channel binding, runtime role membership/flags, ten-table RLS/FORCE RLS and ownership, the five exact runtime read policies, owner-function security properties, and the seven migration hashes through the privileged ledger-attestation function. It does not directly query the protected migration ledger or business rows as runtime. Physical zero-row counts and the exact source commit are independently verified through Neon owner-level readback before and after the protected job. The probe runs a read-only transaction and removes its ephemeral libpq container and environment file.
 
 ## Run procedure after this workflow is on main
 
