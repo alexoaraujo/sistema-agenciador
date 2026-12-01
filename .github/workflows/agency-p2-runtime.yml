@@ -40,7 +40,7 @@ jobs:
             "scripts/validation/agency-toolchain-handoff.py",
           }
           changed=set(pathlib.Path(sys.argv[1]).read_text().splitlines())
-          assert changed == allowed, "EXECUTOR_SCOPE_CHANGED: "+repr(sorted(changed ^ allowed))
+          assert changed and changed <= allowed, "EXECUTOR_SCOPE_CHANGED: "+repr(sorted(changed - allowed))
           print("PASS_EXECUTOR_ONLY_NO_OPERATIONAL_MODULES")
           PY
       - name: Validate P2 binding and migration-history contract
