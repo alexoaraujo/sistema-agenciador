@@ -84,7 +84,9 @@ def selftest():
     require(not policy_ok(data,branches,124),"SELFTEST_WRONG_REVIEWER")
     probe.selftest()
     print("PASS_P2_ENVIRONMENT_ADMIN_SELFTEST")
+CURRENT_STAGE="START"
 def main():
+    global CURRENT_STAGE
     p=argparse.ArgumentParser()
     p.add_argument("mode",choices=["selftest","plan","verify","apply"])
     for name in ("branch","endpoint","host","expires"): p.add_argument("--"+name)
@@ -93,30 +95,44 @@ def main():
     if args.mode=="plan":
         print(ENV, "main-only, reviewer alexoaraujo, self-review permitted, no bypass")
         print("\n".join(VARS+SECRETS)); return
+    CURRENT_STAGE="LEASE_AND_ARGUMENT_VALIDATION"
     data=values(args)
+    CURRENT_STAGE="GITHUB_OPERATOR_AUTHORIZATION"
     uid=operator()
-    if args.mode=="verify": readback(uid,data); return
+    if args.mode=="verify":
+        CURRENT_STAGE="ENVIRONMENT_READBACK"
+        readback(uid,data); return
     require(sys.stdin.isatty(),"INTERACTIVE_TERMINAL_REQUIRED")
-    # Hidden input must fail instead of falling back to echoed input.
     warnings.simplefilter("error",getpass.GetPassWarning)
+    CURRENT_STAGE="NEON_METADATA_CREDENTIAL_INPUT"
     token=getpass.getpass("Dedicated Neon metadata token (hidden): ")
     require(bool(token.strip()) and token==token.strip(),"TOKEN_REQUIRED")
     probe.attest(*data.values(),token)
-    url=getpass.getpass("Direct runtime database URL (hidden): ")
-    probe.config(url,data[VARS[2]])
+    CURRENT_STAGE="RUNTIME_CONNECTION_INPUT"
+    supplied=getpass.getpass("Neon runtime connection string (direct or pooled, hidden): ")
+    url=probe.normalize_runtime_url(supplied,data[VARS[2]])
     require(input("Type APPLY P2 ENVIRONMENT: ")=="APPLY P2 ENVIRONMENT","NOT_CONFIRMED")
+    CURRENT_STAGE="PRE_WRITE_LEASE_RECHECK"
     probe.binding(*data.values(),dt.datetime.now(dt.timezone.utc))
+    CURRENT_STAGE="ENVIRONMENT_POLICY_CONFIGURATION"
     configure(uid)
-    for k,v in data.items(): gh("variable","set",k,"--repo","github.com/"+REPO,"--env",ENV,"--body",v)
-    # Recheck policy and lease before either secret crosses the GitHub boundary.
+    CURRENT_STAGE="ENVIRONMENT_VARIABLE_WRITES"
+    for k,v in data.items(): gh("variable","set",k,"--repo",REPO,"--env",ENV,"--body",v)
+    CURRENT_STAGE="PRE_SECRET_POLICY_AND_LEASE_RECHECK"
     verify_policy(uid)
     probe.binding(*data.values(),dt.datetime.now(dt.timezone.utc))
     probe.attest(*data.values(),token)
-    gh("secret","set",SECRETS[0],"--repo","github.com/"+REPO,"--env",ENV,stdin=url)
-    gh("secret","set",SECRETS[1],"--repo","github.com/"+REPO,"--env",ENV,stdin=token)
+    CURRENT_STAGE="RUNTIME_SECRET_WRITE"
+    gh("secret","set",SECRETS[0],"--repo",REPO,"--env",ENV,stdin=url)
+    CURRENT_STAGE="METADATA_SECRET_WRITE"
+    gh("secret","set",SECRETS[1],"--repo",REPO,"--env",ENV,stdin=token)
+    CURRENT_STAGE="FINAL_ENVIRONMENT_READBACK"
     readback(uid,data)
 if __name__=="__main__":
     try: main()
-    except Exception:
-        print("BLOCKED_P2_ENVIRONMENT_ADMIN; no successful full attestation; inspect partial changes before retry",file=sys.stderr)
+    except Exception as exc:
+        code=str(exc)
+        if not re.fullmatch(r"[A-Z0-9_]{1,80}",code): code=type(exc).__name__.upper()
+        partial="possible" if CURRENT_STAGE in ("ENVIRONMENT_POLICY_CONFIGURATION","ENVIRONMENT_VARIABLE_WRITES","PRE_SECRET_POLICY_AND_LEASE_RECHECK","RUNTIME_SECRET_WRITE","METADATA_SECRET_WRITE","FINAL_ENVIRONMENT_READBACK") else "not_started"
+        print("BLOCKED_P2_ENVIRONMENT_ADMIN stage="+CURRENT_STAGE+" code="+code+" partial_changes="+partial,file=sys.stderr)
         sys.exit(1)

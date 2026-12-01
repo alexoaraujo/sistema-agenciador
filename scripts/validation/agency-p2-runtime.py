@@ -24,6 +24,24 @@ def config(url,host):
     return dict(PGHOST=host,PGPORT="5432",PGDATABASE="agenciador_db",PGUSER="agenciador_runtime_login",
         PGPASSWORD=urllib.parse.unquote(p.password),PGSSLMODE="verify-full",PGSSLROOTCERT="system",
         PGCHANNELBINDING="require",PGCONNECT_TIMEOUT="15")
+def normalize_runtime_url(url,host):
+    p=urllib.parse.urlsplit(url)
+    pooler_host=host.replace(".c-","-pooler.c-",1)
+    require(p.scheme in ("postgres","postgresql"),"URL_SCHEME_REJECTED")
+    require(p.hostname in (host,pooler_host),"URL_HOST_REJECTED")
+    require(p.port in (None,5432) and p.path=="/agenciador_db"
+        and p.username=="agenciador_runtime_login" and bool(p.password)
+        and not p.fragment,"URL_IDENTITY_REJECTED")
+    q=urllib.parse.parse_qs(p.query,strict_parsing=True,keep_blank_values=True)
+    require(set(q)=={"sslmode","channel_binding"} and q["sslmode"] in (["require"],["verify-full"])
+        and q["channel_binding"]==["require"],"URL_TLS_PARAMETERS_REJECTED")
+    authority=p.netloc.rsplit("@",1)
+    require(len(authority)==2,"URL_AUTHORITY_REJECTED")
+    direct=urllib.parse.urlunsplit((p.scheme,authority[0]+"@"+host,p.path,
+        urllib.parse.urlencode({"sslmode":"verify-full","channel_binding":"require"}),""))
+    config(direct,host)
+    return direct
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args): return None
 def read_neon(path,token):
@@ -90,6 +108,10 @@ def selftest():
     binding(b,e,h,expiry,now)
     url="postgresql://agenciador_runtime_login:synthetic@"+h+"/agenciador_db?sslmode=verify-full&channel_binding=require"
     require(config(url,h)["PGSSLROOTCERT"]=="system","SELFTEST")
+    pooled="postgresql://agenciador_runtime_login:synthetic@"+h.replace(".c-","-pooler.c-",1)+"/agenciador_db?channel_binding=require&sslmode=require"
+    direct=normalize_runtime_url(pooled,h)
+    require(config(direct,h)["PGSSLMODE"]=="verify-full" and "@"+h+"/" in direct,"POOLER_NORMALIZATION_FAILED")
+    require(normalize_runtime_url(url,h)==url,"DIRECT_URL_CHANGED")
     for bad in (url.replace("verify-full","require"),url.replace(e,e+"-pooler"),url+"&options=x",url.replace("agenciador_runtime_login","agenciador_owner"),url.replace("&channel_binding=require","")):
         try: config(bad,h)
         except ValueError: continue
