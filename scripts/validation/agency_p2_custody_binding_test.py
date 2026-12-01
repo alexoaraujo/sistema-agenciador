@@ -46,7 +46,7 @@ class Contract(unittest.TestCase):
                        dict(expires_at="2026-12-01T14:00:00Z"),dict(project_id="wrong"),dict(current_state="creating")):
             self.reject("BRANCH_METADATA_REJECTED",source_metadata=({**self.sm[0],**change},self.sm[1]))
     def test_endpoint_metadata(self):
-        for change in (dict(branch_id=self.restore.branch),dict(type="read_only"),dict(disabled=True),dict(pooler_enabled=True),dict(project_id="wrong")):
+        for change in (dict(id="ep-synthetic-wrong"),dict(branch_id="br-synthetic-wrong"),dict(host="ep-synthetic-wrong"+SUFFIX),dict(type="read_only"),dict(disabled=True),dict(pooler_enabled=True),dict(project_id="wrong")):
             self.reject("ENDPOINT_METADATA_REJECTED",restore_metadata=(self.rm[0],{**self.rm[1],**change}))
 if __name__=="__main__":
     unittest.main()
