@@ -146,6 +146,29 @@ def restore_guard(migration_sha):
         AND NOT has_table_privilege('agenciador_runtime',c.oid,'INSERT,UPDATE,DELETE,TRUNCATE')),false)
         FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
         WHERE n.nspname='agency' AND c.relkind='r')
+      AND (SELECT count(*)=10 AND array_agg(c.relname::text ORDER BY c.relname)=ARRAY[
+        'audit_events','commission_receipts','commission_reversals','companies','drivers',
+        'freights','loads','owner_identity','schema_migrations','vehicles']::text[]
+        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname='agency' AND c.relkind='r')
+      AND (SELECT count(*)=5 AND coalesce(bool_and(roles=ARRAY['agenciador_runtime']::name[]
+        AND cmd='SELECT' AND qual='agency.is_owner()'),false)
+        FROM pg_policies WHERE schemaname='agency' AND tablename IN
+        ('companies','drivers','vehicles','loads','freights') AND policyname='runtime_read')
+      AND (SELECT count(*)=2 AND coalesce(bool_and(cmd='SELECT' AND qual='true'),false)
+        FROM pg_policies WHERE schemaname='agency'
+          AND ((tablename='audit_events' AND policyname='audit_read' AND roles=ARRAY['agenciador_audit_reader']::name[])
+            OR (tablename='schema_migrations' AND policyname='migration_audit_read' AND roles=ARRAY['agenciador_audit_reader']::name[])))
+      AND (SELECT count(*)=2 FROM pg_trigger WHERE NOT tgisinternal AND tgenabled='O'
+        AND ((tgrelid='agency.commission_receipts'::regclass AND tgname='receipts_append_only')
+          OR (tgrelid='agency.commission_reversals'::regclass AND tgname='reversals_append_only')))
+      AND (SELECT count(*)=1 AND coalesce(bool_and(p.prosecdef AND p.provolatile='s'
+        AND pg_get_userbyid(p.proowner)='agenciador_owner'
+        AND p.proconfig=ARRAY['search_path=pg_catalog, pg_temp']
+        AND has_function_privilege('agenciador_runtime',p.oid,'EXECUTE')
+        AND NOT has_function_privilege('agenciador_audit_reader',p.oid,'EXECUTE')),false)
+        FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname='agency' AND p.proname='is_owner' AND p.pronargs=0)
       AND (SELECT count(*)=3 FROM pg_trigger WHERE NOT tgisinternal AND tgenabled IN ('O','A')
         AND ((tgrelid='agency.freights'::regclass AND tgname='delivery_evidence_immutable')
           OR (tgrelid='agency.schema_migrations'::regclass AND tgname='schema_migrations_append_only')
