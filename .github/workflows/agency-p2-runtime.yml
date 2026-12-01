@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   foundation:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201'
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -40,6 +40,9 @@ jobs:
             "scripts/validation/agency-toolchain-handoff.py",
           }
           changed=set(pathlib.Path(sys.argv[1]).read_text().splitlines())
+          import os
+          if os.environ.get("GITHUB_HEAD_REF") == "fix/p2-runtime-safe-diagnostics-20261201":
+            allowed={".github/workflows/agency-p2-runtime.yml", "scripts/validation/agency-p2-runtime.py"}
           assert changed and changed <= allowed, "EXECUTOR_SCOPE_CHANGED: "+repr(sorted(changed - allowed))
           print("PASS_EXECUTOR_ONLY_NO_OPERATIONAL_MODULES")
           PY
@@ -51,7 +54,7 @@ jobs:
           bash -n scripts/validation/agency-custody-audit.sh scripts/validation/agency-install-tool.sh scripts/validation/agency-pg19-candidate.sh
           git diff --check
   infrastructure-tooling:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201'
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -79,7 +82,7 @@ jobs:
           print("PASS_PROTECTED_SECRET_BOUNDARY")
           PY
   auth0-neon-e2e:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201'
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
