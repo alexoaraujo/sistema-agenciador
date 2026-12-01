@@ -88,7 +88,7 @@ def psql(config, sql):
 def baseline_sql():
     rows = [
         "SELECT '%s' AS name,count(*) AS n,encode(sha256(convert_to(coalesce("
-        "string_agg(to_jsonb(t)::text,E'\\n' ORDER BY to_jsonb(t)::text COLLATE \\"C\\"),''),"
+        "string_agg(to_jsonb(t)::text,E'\\n' ORDER BY to_jsonb(t)::text COLLATE \"C\"),''),"
         "'UTF8')),'hex') AS digest FROM agency.%s t" % (table, table)
         for table in TABLES
     ]
