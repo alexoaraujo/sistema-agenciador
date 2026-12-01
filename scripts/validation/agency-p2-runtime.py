@@ -9,6 +9,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -25,9 +26,30 @@ EXPECTED_MIGRATIONS = {
     "0007": "467abce310102540782b84a72a2d78f3c2566da31def033126b61af28abb9766",
 }
 
+class PreflightBlocked(ValueError):
+    """Only internally selected, non-sensitive reason codes may be emitted."""
+
 def require(ok, reason):
     if not ok:
-        raise ValueError(reason)
+        raise PreflightBlocked(reason)
+
+def reason_code(error, stage):
+    if isinstance(error, PreflightBlocked):
+        return error.args[0]
+    if isinstance(error, urllib.error.HTTPError):
+        status = error.code
+        return stage + "_HTTP_" + str(status) if status in (401, 403, 404, 429, 500, 502, 503, 504) else stage + "_HTTP_OTHER"
+    if isinstance(error, urllib.error.URLError):
+        return stage + "_TRANSPORT"
+    if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
+        return stage + "_TIMEOUT"
+    return stage + "_ERROR"
+
+def checked(stage, operation, *args):
+    try:
+        return operation(*args)
+    except Exception as error:
+        raise PreflightBlocked(reason_code(error, stage)) from None
 
 def instant(value):
     require(bool(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z", value)), "INVALID_LEASE")
@@ -65,6 +87,8 @@ def config(url, host):
         "PGSSLMODE": "verify-full",
         "PGSSLROOTCERT": "system",
         "PGCHANNELBINDING": "require",
+        "PGGSSENCMODE": "disable",
+        "PGSSLMINPROTOCOLVERSION": "TLSv1.2",
         "PGCONNECT_TIMEOUT": "15",
     }
 
@@ -86,7 +110,7 @@ def read_neon(path, token):
         return json.loads(response.read(1024 * 1024))
 
 def attest(branch, endpoint, host, expires, token):
-    branch_data = read_neon("/branches/" + branch, token)["branch"]
+    branch_data = checked("NEON_BRANCH", read_neon, "/branches/" + branch, token).get("branch", {})
     require(
         branch_data["id"] == branch
         and branch_data["project_id"] == PROJECT
@@ -97,7 +121,7 @@ def attest(branch, endpoint, host, expires, token):
         and instant(branch_data["expires_at"]) == instant(expires),
         "BRANCH_READBACK_REJECTED",
     )
-    endpoint_data = read_neon("/endpoints/" + endpoint, token)["endpoint"]
+    endpoint_data = checked("NEON_ENDPOINT", read_neon, "/endpoints/" + endpoint, token).get("endpoint", {})
     require(
         endpoint_data["id"] == endpoint
         and endpoint_data["branch_id"] == branch
@@ -131,9 +155,14 @@ def run():
             "AGENCY_P2_LEASE_EXPIRES_AT",
         )
     )
-    binding(branch, endpoint, host, expires, dt.datetime.now(dt.timezone.utc))
-    attest(branch, endpoint, host, expires, env["AGENCY_P2_NEON_METADATA_TOKEN"])
-    config_values = config(env["AGENCY_P2_RUNTIME_DATABASE_URL"], host)
+    checked("BINDING", binding, branch, endpoint, host, expires, dt.datetime.now(dt.timezone.utc))
+    token = env.get("AGENCY_P2_NEON_METADATA_TOKEN", "")
+    require(bool(token) and not any(ch.isspace() for ch in token), "METADATA_TOKEN_MISSING_OR_INVALID")
+    url = env.get("AGENCY_P2_RUNTIME_DATABASE_URL", "")
+    require(bool(url), "RUNTIME_URL_MISSING")
+    config_values = checked("RUNTIME_URL", config, url, host)
+    checked("NEON_METADATA", attest, branch, endpoint, host, expires, token)
+    print("PASS_P2_METADATA_AND_URL_CONTRACT", flush=True)
     image = env["AGENCY_PG_IMAGE_ID"]
     require(bool(re.fullmatch(r"sha256:[0-9a-f]{64}", image)), "IMAGE_REJECTED")
     observed = subprocess.check_output(
@@ -151,7 +180,6 @@ SELECT
  AND current_user='agenciador_runtime'
  AND current_database()='agenciador_db'
  AND current_setting('server_version_num')::int BETWEEN 190000 AND 199999
- AND coalesce((SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()),false)
  AND (SELECT count(*)=2 AND coalesce(bool_and(
       NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb
       AND NOT rolreplication AND NOT rolinherit
@@ -221,7 +249,12 @@ ROLLBACK;"""
                 timeout=45,
                 env=os.environ.copy(),
             )
-            require(child.returncode == 0 and child.stdout.strip() == b"t", "TLS_OR_CATALOG_REJECTED")
+            # The successful libpq connection itself enforces verify-full and
+            # SCRAM channel binding; GSS encryption is disabled. pg_stat_ssl
+            # observes the backend hop, not the client-to-Neon-proxy TLS hop.
+            # Never print libpq stderr or stdout: they may contain sensitive data.
+            require(child.returncode == 0, "LIBPQ_OR_SQL_EXECUTION_REJECTED")
+            require(child.stdout.strip() == b"t", "RUNTIME_CATALOG_REJECTED")
         finally:
             subprocess.run(
                 ["docker", "rm", "-f", container_name],
@@ -237,7 +270,7 @@ ROLLBACK;"""
             require(remaining.returncode == 0 and not remaining.stdout.strip(), "CLIENT_CONTAINER_RESIDUE")
     require(not pathlib.Path(temp_dir).exists(), "ENV_FILE_RESIDUE")
 
-    attest(branch, endpoint, host, expires, env["AGENCY_P2_NEON_METADATA_TOKEN"])
+    checked("NEON_POSTCHECK", attest, branch, endpoint, host, expires, token)
     print("PASS_P2_DIRECT_TLS_PG19_RUNTIME_RLS_MANIFEST_READ_ONLY")
 
 def selftest():
@@ -248,7 +281,14 @@ def selftest():
     expiry = "2026-11-30T13:00:00Z"
     binding(branch, endpoint, host, expiry, now)
     url = "postgresql://agenciador_runtime_login:synthetic@" + host + "/agenciador_db?sslmode=verify-full&channel_binding=require"
-    require(config(url, host)["PGSSLROOTCERT"] == "system", "SELFTEST")
+    tls_config = config(url, host)
+    require(all(tls_config[key] == value for key, value in {
+        "PGSSLROOTCERT": "system",
+        "PGSSLMODE": "verify-full",
+        "PGCHANNELBINDING": "require",
+        "PGGSSENCMODE": "disable",
+        "PGSSLMINPROTOCOLVERSION": "TLSv1.2",
+    }.items()), "SELFTEST")
     for bad in (
         url.replace("verify-full", "require"),
         url.replace(endpoint, endpoint + "-pooler"),
@@ -272,12 +312,17 @@ def selftest():
             continue
         raise ValueError("UNSAFE_LEASE_ACCEPTED")
     manifest_contract()
+    sensitive = "synthetic-secret-never-emit"
+    require(reason_code(ValueError(sensitive), "RUNTIME_URL") == "RUNTIME_URL_ERROR", "SELFTEST")
+    require(reason_code(urllib.error.HTTPError("https://example.invalid/" + sensitive, 401, sensitive, None, None), "NEON_BRANCH") == "NEON_BRANCH_HTTP_401", "SELFTEST")
+    require(reason_code(urllib.error.URLError(sensitive), "NEON_ENDPOINT") == "NEON_ENDPOINT_TRANSPORT", "SELFTEST")
+    require(reason_code(PreflightBlocked("URL_REJECTED"), "RUNTIME_URL") == "URL_REJECTED", "SELFTEST")
     print("PASS_P2_DIRECT_RUNTIME_BINDING_SYNTHETIC")
 
 if __name__ == "__main__":
     try:
         require(len(sys.argv) == 2 and sys.argv[1] in ("selftest", "probe"), "INVALID_MODE")
         (selftest if sys.argv[1] == "selftest" else run)()
-    except Exception:
-        print("BLOCKED_P2_RUNTIME_PREFLIGHT", file=sys.stderr)
+    except Exception as error:
+        print("BLOCKED_P2_RUNTIME_PREFLIGHT " + reason_code(error, "PREFLIGHT"), file=sys.stderr)
         sys.exit(1)
