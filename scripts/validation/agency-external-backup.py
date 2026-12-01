@@ -75,7 +75,13 @@ def history_guard():
     return "(SELECT count(*)=7 AND count(DISTINCT source_commit)=1 AND coalesce(jsonb_object_agg(version,sha256),'{}'::jsonb)='"+expected+"'::jsonb FROM agency.schema_migrations)"
 
 def p2_source_guard():
-    return " AND "+history_guard()+" AND NOT pg_has_role(current_user,'agenciador_owner','MEMBER') AND NOT pg_has_role(current_user,'agenciador_migrator','MEMBER') AND NOT pg_has_role(current_user,'agenciador_runtime','MEMBER')"
+    names=",".join("'"+name+"'" for name in TABLES)
+    return (" AND "+history_guard()
+      +" AND (SELECT array_agg(c.relname::text ORDER BY c.relname)=ARRAY["+names+"]::text[] FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='agency' AND c.relkind='r')"
+      +" AND (SELECT rolcanlogin AND NOT rolinherit AND NOT rolreplication FROM pg_roles WHERE rolname=current_user)"
+      +" AND NOT pg_has_role(current_user,'agenciador_owner','MEMBER') AND NOT pg_has_role(current_user,'agenciador_migrator','MEMBER') AND NOT pg_has_role(current_user,'agenciador_runtime','MEMBER')"
+      +" AND NOT pg_has_role(current_user,'agenciador_audit_reader','MEMBER')"
+      +" AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='neon_superuser' AND pg_has_role(current_user,oid,'MEMBER'))")
 
 def p2_restore_guard():
     return """ AND """+history_guard()+"""
