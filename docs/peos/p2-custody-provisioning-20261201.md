@@ -33,7 +33,8 @@ A synthetic fixture was inserted only into this disposable source branch: one co
 The restore branch is PostgreSQL 19 and has a separate empty database:
 
 - Database: `agenciador_restore_db`
-- Owner/login: `agenciador_restore_login`
+- Database owner: `agenciador_db_owner`
+- Connection login: `agenciador_restore_login`
 - Role: NOINHERIT, no BYPASSRLS, no CREATEROLE, no CREATEDB, no replication
 - Membership: SET-only membership in `agenciador_owner`
 - `agenciador_owner` has CREATE on this disposable database for the restore operation
