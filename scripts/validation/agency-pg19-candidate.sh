@@ -16,10 +16,10 @@ FROM postgres@sha256:8e81a484097154610d0b72f2fd1b70e1f8c31fd6b743b6d0da8b2a8c1ab
 RUN set -eux; \
     printf '%s\n' 'https://dl-cdn.alpinelinux.org/alpine/v3.24/main' 'https://dl-cdn.alpinelinux.org/alpine/v3.24/community' > /tmp/agency-apk-repositories; \
     apk --repositories-file /tmp/agency-apk-repositories update; \
-    apk --repositories-file /tmp/agency-apk-repositories policy libxml2; \
-    apk --repositories-file /tmp/agency-apk-repositories add --no-cache --upgrade 'libxml2=2.13.9-r5'; \
-    apk info --exists 'libxml2=2.13.9-r5'; \
-    apk list --installed libxml2; \
+    apk --repositories-file /tmp/agency-apk-repositories policy libxml2 libcrypto3 libssl3; \
+    apk --repositories-file /tmp/agency-apk-repositories add --no-cache --upgrade 'libxml2=2.13.9-r5' 'libcrypto3=3.5.10-r0' 'libssl3=3.5.10-r0'; \
+    apk info --exists 'libxml2=2.13.9-r5' 'libcrypto3=3.5.10-r0' 'libssl3=3.5.10-r0'; \
+    apk list --installed libxml2 libcrypto3 libssl3; \
     rm -f /tmp/agency-apk-repositories; \
     rm -rf /var/cache/apk/*
 COPY --chmod=0755 gosu /usr/local/bin/gosu
@@ -63,8 +63,10 @@ docker load --input "$archive"
 test "$(docker image inspect --format '{{.Id}}' "$tag")" = "$image_id"
 test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tag")" = linux/amd64
 echo PASS_PG19_CANDIDATE_ARCHIVE_RELOAD_IDENTITY
-docker run --rm --network none --entrypoint apk "$tag" info --exists 'libxml2=2.13.9-r5'
-docker run --rm --network none --entrypoint apk "$tag" list --installed libxml2
+for package in libxml2=2.13.9-r5 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0; do
+  docker run --rm --network none --entrypoint apk "$tag" info --exists "$package"
+done
+docker run --rm --network none --entrypoint apk "$tag" list --installed libxml2 libcrypto3 libssl3
 # A passing scan must precede any candidate recovery test. Never use a real URL.
 if test -f scripts/validation/agency-backup-roundtrip.py; then
   PATH="$work/bin:$PATH" python3 scripts/validation/agency-backup-roundtrip.py --candidate-image "$tag"
