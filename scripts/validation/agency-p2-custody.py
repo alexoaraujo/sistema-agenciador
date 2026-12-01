@@ -116,6 +116,11 @@ def source_guard(migration_sha):
         roles=ARRAY[current_user::name] AND cmd='SELECT' AND qual='true' AND permissive='PERMISSIVE'),false)
         FROM pg_policies WHERE schemaname='agency' AND policyname='backup_snapshot_read')
       AND NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='agency' AND permissive='RESTRICTIVE')
+      AND NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname='agency' AND c.relkind='S'
+          AND (NOT has_sequence_privilege(current_user,c.oid,'SELECT')
+            OR has_sequence_privilege(current_user,c.oid,'USAGE')
+            OR has_sequence_privilege(current_user,c.oid,'UPDATE')))
       AND NOT (SELECT rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication OR rolinherit
         FROM pg_roles WHERE rolname=current_user)
       AND NOT pg_has_role(current_user,'agenciador_owner','MEMBER')
