@@ -43,16 +43,20 @@ The protected probe checks the exact project, parent, branch ID/name/state/expir
 
 Current owner-level readback on the runtime branch shows seven migration rows (`0001`–`0007`), one source commit (`8a7947fc7b40fe62a3191d4c67e1306a8061f7ae`), PostgreSQL 19, and the direct unpooled endpoint above. The branch and endpoint are disposable; do not delete them before the protected probe and subsequent zero-residue verification.
 
-## Run procedure after this workflow is on main
+## Protected probe execution — pending
 
-1. Open GitHub Actions → **Agency P2 direct runtime preflight**.
-2. Select **Run workflow** on branch `main`.
-3. Enter the exact current `main` SHA in `approved_sha`.
-4. The workflow checks the SHA, creates and audits a pinned PG19 toolchain, then requests the protected Environment approval.
-5. Approve the deployment only after confirming the exact SHA and Environment readback.
-6. The protected job runs the direct libpq probe and prints only the PASS marker or a generic blocked marker.
+The workflow is already present on protected `main`. However, the PR #12 run `46786106407` completed only the offline `binding-contract` job; its `protected-probe` job was skipped. The PR #12 Foundation CI also skipped its Auth0 E2E jobs. Neither skipped job is a runtime or Auth0 E2E pass.
 
-The required `auth0-neon-e2e` context runs a scope guard for this executor-only PR and emits `SKIPPED_AUTH0_NEON_E2E_SCOPE_ONLY_EXECUTOR_CHANGE`. It verifies that no Auth0/application paths changed; it is not an Auth0 E2E pass. The real Auth0 E2E and the five operational HTTP CRUD tests remain separate gates.
+Before dispatch:
+1. Re-read the `AGENCY-P2-Runtime-Preflight` Environment protection rules and exact variable names.
+2. Confirm the Neon branch, endpoint, host, and lease expiry against live metadata; update `AGENCY_P2_LEASE_EXPIRES_AT` to the exact current lease value if necessary.
+3. Confirm the masked runtime URL is bound to `agenciador_runtime_login`, database `agenciador_db`, the direct host above, and exactly `sslmode=verify-full&channel_binding=require`.
+4. Open GitHub Actions → **Agency P2 direct runtime preflight** and select **Run workflow** on branch `main`.
+5. Enter the exact current `main` SHA in `approved_sha`.
+6. Approve the protected Environment only after confirming the exact SHA and fresh Environment readback.
+7. Verify the direct libpq probe passes, then perform owner-level zero-row and zero-residue readback before deleting the runtime branch/endpoint.
+
+The PR #12 branch did not execute a real Auth0 E2E. The real Auth0 login, anonymous 401, non-owner 403, owner CRUD 2xx, logout/expiry 401, audit, concurrency, rollback, and zero-residue tests remain separate gates.
 
 ## Release boundary
 
