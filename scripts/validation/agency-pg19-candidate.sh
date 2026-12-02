@@ -63,10 +63,10 @@ docker load --input "$archive"
 test "$(docker image inspect --format '{{.Id}}' "$tag")" = "$image_id"
 test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tag")" = linux/amd64
 echo PASS_PG19_CANDIDATE_ARCHIVE_RELOAD_IDENTITY
-for package in libxml2=2.13.9-r5 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0; do
+for package in busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl_client=1.37.0-r32 libxml2=2.13.9-r5 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0; do
   docker run --rm --network none --entrypoint apk "$tag" info --exists "$package"
 done
-docker run --rm --network none --entrypoint apk "$tag" list --installed libxml2 libcrypto3 libssl3
+docker run --rm --network none --entrypoint apk "$tag" list --installed busybox busybox-binsh ssl_client libxml2 libcrypto3 libssl3
 # A passing scan must precede any candidate recovery test. Never use a real URL.
 if test -f scripts/validation/agency-backup-roundtrip.py; then
   PATH="$work/bin:$PATH" python3 scripts/validation/agency-backup-roundtrip.py --candidate-image "$tag"

@@ -66,9 +66,9 @@ The previous restore branch `br-solitary-thunder-b6so48xo` and endpoint `ep-weat
 
 ## PR #12 and release boundary
 
-PR #12 remains open and draft, targeting `feat/p0-domain-foundation`. Its protected workflow file and binding contract match the corresponding main copies. The custody executor was aligned to the corrected main version after review found that the PR copy used the wrong RLS principal for restored fingerprint comparison and omitted backup-login ACL checks.
+PR #12 is open and unmerged, targeting `feat/p0-domain-foundation`. At audit baseline SHA `6fa56f92e174b2365b0aaca01f3b535176794eb9`, the PR had eight changed files, six successful GitHub Actions workflows, and a successful Vercel Preview check. Its protected runtime probe and Auth0 scope-only E2E were skipped for the pull-request event and are not attestations. The custody executor was aligned to the corrected main version after review found that the PR copy used the wrong RLS principal for restored fingerprint comparison and omitted backup-login ACL checks.
 
-The live custody run is evidence for protected `main`, not a live run of the PR head. The latest reconciled PR head now has six successful GitHub Actions workflows and a successful Vercel Preview check. The PR protected runtime probe and Auth0 E2E were skipped and are not attestations. Human review and the exact-revision runtime/cleanup gates remain before integration.
+The live custody run is evidence for protected `main`, not a live run of the PR head. The repository has one maintainer and no independent reviewer; the `SINGLE_MAINTAINER` exception and responsibility declaration are documented separately. The exception does not permit self-approval, automatic merge, or bypass of branch/environment protections. The three Neon leases expire at `2026-12-03T00:00:00Z`; the scheduled read-only cleanup verification is at `2026-12-03T00:07:00Z`. Keep PR #12 in HOLD until the updated audit commit's six workflows, security scan, and Vercel status pass, and until post-expiry absence of branches/endpoints and residual Preview configuration is confirmed.
 
 Production remains HOLD. No Production schema or data was changed by the custody run. The B2 backup object remains under its Compliance retention.
 
@@ -90,3 +90,8 @@ Real Auth0 E2E [run 46845685043](https://github.com/alexoaraujo/sistema-agenciad
 - Temporary Auth0 non-owner deleted and absence verified
 
 Post-run Neon readback: one owner identity, seven migrations, zero active test companies/drivers/vehicles/loads/freights, two archived companies, two archived drivers, two archived vehicles, two archived loads, two cancelled freights, and 34 audit events. Archived/cancelled records and audit history remain on the disposable P2 branch until its lease expires; no Production data was touched.
+
+
+## Single-maintainer release exception
+
+The sole repository maintainer is `alexoaraujo`; no second collaborator is available. The exception is recorded in `docs/peos/single-maintainer-release-policy.md`. It substitutes a documented maintainer responsibility decision for an unavailable independent reviewer, but it does not claim an independent approval or authorize a bypass. PR #12 remains unmerged until all technical gates and the scheduled post-expiry Neon/Vercel readback pass.

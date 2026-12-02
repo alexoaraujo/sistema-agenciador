@@ -53,6 +53,4 @@ The exclusive branch-scoped P2 Preview and real Auth0 E2E are now complete. Run 
 
 ## Release boundary
 
-No Production connection was used. No Production schema or data was changed. The P2 Preview uses only the disposable runtime branch and branch-scoped Preview variables. Keep the branch until its lease expires at `2026-12-03T00:00:00Z`, then verify the branch and endpoint are absent. Production remains HOLD.
-
-No Production connection is used. No Production schema or data is changed. Production remains HOLD.
+No Production connection was used. No Production schema or data was changed. The P2 Preview uses only the disposable runtime branch and branch-scoped Preview variables. Keep the branch until its lease expires at `2026-12-03T00:00:00Z`, then verify the branch and endpoint are absent. The single-maintainer exception does not bypass the protected Environment approval or any technical gate. Production remains HOLD.
