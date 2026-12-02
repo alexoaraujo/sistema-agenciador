@@ -10,6 +10,8 @@ The seven migration SHA-256 values are pinned in `scripts/validation/agency-p2-r
 
 Environment: `AGENCY-P2-Runtime-Preflight`
 
+The following protection settings are the last recorded readback, not a fresh check from this update. Re-read the Environment page before dispatch.
+
 - Allowed branch: `main` only
 - Required reviewer: `alexoaraujo`
 - Administrative bypass: disabled
