@@ -283,7 +283,8 @@ async function runP2OperationalCrud(context) {
     for (const [key, resource] of actions) {
       const id = ids[key];
       if (!id || archived[key]) continue;
-      try {
+      let primaryError;
+  try {
         const response = await rawOperationalRequest(
           context, "DELETE", "/api/private/operations/" + resource + "/" + id,
         );
@@ -419,8 +420,16 @@ async function runP2OperationalCrud(context) {
     );
     assert.equal(freightReadback.data?.status, "cancelled");
     console.log("PASS_P2_SCHEMA_0007_AUTH0_HTTP_CRUD_COMPANIES_DRIVERS_VEHICLES_LOADS_FREIGHTS");
+  } catch (error) {
+    primaryError = error;
+    throw error;
   } finally {
-    await cleanup();
+    try {
+      await cleanup();
+    } catch (cleanupError) {
+      if (primaryError) console.error("P2_FIXTURE_CLEANUP_FAILED", cleanupError.message);
+      else throw cleanupError;
+    }
   }
 }
 

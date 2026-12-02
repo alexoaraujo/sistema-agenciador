@@ -27,7 +27,8 @@ const server=createServer(async(incoming,outgoing)=>{
  try{
   const url=new URL(incoming.url,origin);
   const method=incoming.method;const chunks=[];for await(const c of incoming)chunks.push(c);
-  const req=new Request(url,{method,headers:incoming.headers,...(["GET","HEAD"].includes(method)||!chunks.length?{}:{body:Buffer.concat(chunks)})});
+  const includeBody=!["GET","HEAD"].includes(method)&&(chunks.length>0||method==="DELETE");
+  const req=new Request(url,{method,headers:incoming.headers,...(includeBody?{body:Buffer.concat(chunks)}:chunks.length?{body:Buffer.concat(chunks)}:{})});
   const mode=incoming.headers["x-synthetic-identity"];
   const res=await handleOperational(req,url.pathname.split("/").slice(4),{
    authorize:async()=>({status:mode==="anonymous"?401:mode==="other"?403:200,issuer,subject:mode==="db-denied"?"not-owner":subject,origin}),
@@ -87,6 +88,7 @@ try{
  const afterCreate=auditCount();
  await req("POST","freights",409,{load_id:load,...freightFields});
  await req("PUT","freights/"+freight,400,{...freightFields,received_cents:1});
+ await req("DELETE","companies/"+company,400,{unexpected:true});
  await req("DELETE","companies/"+company,409);
  await req("GET","companies/00000000-0000-4000-8000-000000000000",404);
  assert.equal(auditCount(),afterCreate);
