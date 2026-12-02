@@ -97,7 +97,26 @@ Secrets:
 - AGENCY_BACKUP_DECRYPTION_KEY (AGE private identity)
 - AGENCY_B2_RESTORE_KEY (third, distinct read-only key value)
 
-The source and restore Neon login roles were read back as password-authenticated but without configured passwords. Provision passwords in Neon and store the matching URLs in their corresponding GitHub Environment secrets before dispatch. Never rotate a password unless the matching secret can be updated in the same controlled operation.
+Direct PostgreSQL 19 SQL readback on 2026-12-02 confirmed that both `agenciador_backup_login` on the source branch and `agenciador_restore_login` on the restore branch are LOGIN roles with password hashes configured (`pg_authid.rolpassword IS NOT NULL`). The Neon role metadata endpoint masks this state and must not be treated as authoritative for password presence. Do not rotate either password unless the matching database URL secret can be updated in the corresponding GitHub Environment in the same controlled operation.
+
+### Neon least-privilege and disposable-data readback — 2026-12-02
+
+Direct SQL connected successfully as both protected login roles on PostgreSQL 19.
+
+- Source `agenciador_backup_login`: SELECT on all ten `agency` tables; INSERT, UPDATE, DELETE and TRUNCATE denied on all ten. `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `CREATEDB`, `REPLICATION` and `INHERIT` are all false.
+- Restore `agenciador_restore_login`: CONNECT allowed; `SET ROLE agenciador_owner` allowed; the NOLOGIN owner role has CREATE on the restore database. The login itself has no direct CREATE privilege. This is intentional: `pg_restore --role=agenciador_owner` performs the restore under the isolated owner role. Public CONNECT is revoked. The restore login and owner role have no superuser, BYPASSRLS, role/database creation, replication or INHERIT privileges.
+- Source fixture: one row in each of the eight synthetic business/audit tables and seven migration rows. The single migration source commit is `8a7947fc7b40fe62a3191d4c67e1306a8061f7ae`.
+- Runtime-isolation branch: PostgreSQL 19, migrations `0001`–`0007` from that same source commit, and zero rows in all eight business/audit tables.
+- Restore target: PostgreSQL 19, no user tables and no `agency` schema before restore.
+
+These are read-only SQL/catalog checks; no data, role or privilege was changed. The actual B2 upload/readback/restore workflow has not yet run.
+
+### Runtime protected-probe evidence and freshness
+
+- Run `46756584496` was a successful `workflow_dispatch` on main SHA `a5847e81a5efb013e95cdc955e156056e2e1d81e`. Its protected-probe log confirms the current runtime branch `br-delicate-hat-b6ge4zrf`, endpoint `ep-gentle-sunset-b62sb1h5`, direct host, and passed `PASS_P2_METADATA_AND_URL_CONTRACT` plus `PASS_P2_DIRECT_TLS_PG19_RUNTIME_RLS_MANIFEST_READ_ONLY`.
+- That run used `AGENCY_P2_LEASE_EXPIRES_AT=2026-12-01T23:32:30Z`, the then-current lease expiry.
+- Current main is `842ed79c4add28a7b03a238f3549d340f64b08a0`; its latest push run `46785953628` passed the binding-contract but skipped `protected-probe`.
+- The three Neon leases have since been extended to `2026-12-03T00:00:00Z`. The previous probe is historical evidence, not a current-SHA/current-lease attestation. Before dispatching again, update and read back `AGENCY_P2_LEASE_EXPIRES_AT` in `AGENCY-P2-Runtime-Preflight` and both source/restore lease variables in `AGENCY-Backup-Custody` and `AGENCY-Restore-Validation` to the exact current expiry. Then dispatch only from protected `main` with the current approved SHA.
 
 ## B2 application-key scope
 
