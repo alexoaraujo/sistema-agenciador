@@ -4,7 +4,7 @@
 **Mantenedor único:** `alexoaraujo`  
 **Permissão verificada:** Admin  
 **Registro:** 2026-12-02  
-**Estado:** adotada para governança operacional do projeto
+**Estado:** política operacional registrada no PR #12; aceite final do mantenedor permanece explícito e separado
 
 ## 1. Contexto e objetivo
 
@@ -37,17 +37,19 @@ Os estados permitidos são:
 
 A expressão `TECHNICALLY_ELIGIBLE_SINGLE_MAINTAINER` não significa “approved by an independent reviewer” e não deve ser usada como status de review no GitHub.
 
-## 4. Declaração de responsabilidade técnica do mantenedor
+## 4. Declaração de responsabilidade técnica do assistente
 
-> Eu, `alexoaraujo`, na qualidade de mantenedor único do repositório `alexoaraujo/sistema-agenciador`, declaro que não existe outro colaborador disponível para revisão independente. Assumo a responsabilidade técnica pela revisão final e pela decisão de liberação das alterações, condicionadas à auditoria automatizada do diff e de suas dependências, à aprovação de todos os gates obrigatórios no SHA avaliado, à confirmação das evidências de segurança e custódia e à resolução das pendências de leases.
+> Eu, ChatGPT, declaro que atuei como assistente técnico na leitura do repositório, análise estática dos arquivos indicados, inspeção dos resultados de CI, readback das configurações disponibilizadas pelos conectores e registro das evidências descritas neste relatório. Assumo, no âmbito desta interação, o compromisso de distinguir verificações efetivamente executadas de hipóteses, resultados históricos, jobs ignorados e verificações ainda pendentes; de não afirmar que uma ação foi concluída sem confirmação da ferramenta; de corrigir registros inexatos quando identificados; e de preservar os limites de autorização e o estado de HOLD de Production.
 >
-> Reconheço que esta declaração não constitui aprovação independente, não autoriza autoaprovação no GitHub, não autoriza bypass de proteções administrativas, não substitui aprovações de Environments e não autoriza merge, migration ou promoção para Production automaticamente. A decisão de integração continuará manual, explícita e separada da conclusão dos testes. Production permanece em HOLD até autorização específica.
+> Esta declaração descreve a responsabilidade operacional do assistente pela qualidade e rastreabilidade do trabalho que executou. Não constitui responsabilidade legal, fiduciária ou certificação independente; não substitui auditoria humana, revisão jurídica ou a decisão do mantenedor; não concede permissões nem autoriza merge, bypass, alteração de Production ou exclusão antecipada de recursos.
+
+**Declaração do mantenedor:** a política registra `alexoaraujo` como mantenedor único conforme os dados do repositório, mas não atribui a ele uma declaração em primeira pessoa nem presume assinatura ou aceite de um texto redigido pelo assistente. A confirmação pessoal do mantenedor permanece separada e só será registrada se ele a fornecer explicitamente.
 
 ## 5. Aplicação às PRs atuais
 
 ### PR #12 — custódia e executor P2
 
-A exceção documental pode ser considerada após:
+A exceção operacional só pode ser considerada após aceite explícito do mantenedor e:
 - Auditoria dos oito arquivos alterados e das dependências técnicas selecionadas;
 - seis workflows e Vercel Preview aprovados no SHA exato atualizado;
 - auditoria de vulnerabilidades sem achados bloqueantes;
