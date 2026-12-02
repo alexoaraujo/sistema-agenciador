@@ -39,7 +39,7 @@ The restore branch is PostgreSQL 19 and has a separate empty database:
 - Membership: SET-only membership in `agenciador_owner`
 - `agenciador_owner` has CREATE on this disposable database for the restore operation
 
-The target database was read back empty: no `agency` schema and no user tables. It has not yet received a remote restore.
+The inherited `agenciador_db` database copy was deleted from this restore-only branch to avoid retaining an unnecessary Production clone. Only `agenciador_restore_db` remains. The target database was read back empty: no `agency` schema and no user tables. It has not yet received a remote restore.
 
 ## Protected workflow
 
