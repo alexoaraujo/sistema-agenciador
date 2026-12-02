@@ -1,0 +1,88 @@
+name: Agency Neon concurrency preflight
+on:
+  pull_request:
+  push:
+    branches: [main, feat/p0-domain-foundation]
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Reviewed main executor SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: agency-neon-concurrency-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  dispatch-authorization:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$APPROVED_SHA" = "$GITHUB_SHA"
+          [[ "$APPROVED_SHA" =~ ^[a-f0-9]{40}$ ]]
+  binding-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/validation/agency-neon-concurrency.py selftest
+  preflight:
+    needs: [binding-contract, dispatch-authorization]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      manifest_sha: ${{ steps.audit.outputs.manifest_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: audit
+        run: bash scripts/validation/agency-custody-audit.sh "$RUNNER_TEMP/agency-toolchain"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: agency-neon-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-toolchain/
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+  premerge-review:
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    environment: AGENCY-P2-PreMerge-Probe
+    permissions: {}
+    steps:
+      - name: Record reviewed executor
+        run: echo "Approved executor $GITHUB_SHA for run $GITHUB_RUN_ID (attempt $GITHUB_RUN_ATTEMPT)"
+  protected-probe:
+    needs: [preflight, premerge-review]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: AGENCY-Neon-Concurrency
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: agency-neon-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-toolchain
+      - env:
+          AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.preflight.outputs.manifest_sha }}
+        run: python3 scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/agency-toolchain"
+      - env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          AGENCY_NEON_CONCURRENCY_DATABASE_URL: ${{ secrets.AGENCY_NEON_CONCURRENCY_DATABASE_URL }}
+        run: python3 scripts/validation/agency-neon-concurrency.py probe
+      - if: always()
+        run: rm -rf "$RUNNER_TEMP/agency-toolchain"
