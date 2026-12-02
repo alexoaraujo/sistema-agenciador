@@ -244,6 +244,7 @@ async function runP2OperationalCrud(context) {
   const label = "PEOS P2 E2E " + suffix;
   const ids = { company: null, driver: null, vehicle: null, load: null, freight: null };
   const archived = { freight: false, load: false, vehicle: false, driver: false, company: false };
+  let primaryError;
   const makePlate = () => {
     const bytes = randomBytes(2);
     const letter = "ABCDEFGHJKLMNPQRSTUVWXYZ"[bytes[1] % 24];
@@ -283,8 +284,7 @@ async function runP2OperationalCrud(context) {
     for (const [key, resource] of actions) {
       const id = ids[key];
       if (!id || archived[key]) continue;
-      let primaryError;
-  try {
+      try {
         const response = await rawOperationalRequest(
           context, "DELETE", "/api/private/operations/" + resource + "/" + id,
         );
