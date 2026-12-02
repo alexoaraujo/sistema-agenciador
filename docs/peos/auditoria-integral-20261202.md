@@ -97,6 +97,76 @@ Projeto `sistema-agenciador`:
 - `DATABASE_URL`, `AGENCY_DB_HOST` e `APP_BASE_URL` têm cópias Preview globais sem branch, além de cópias específicas de `feat/p0-domain-foundation`.
 - Valores secretos não foram descriptografados nem incluídos neste relatório.
 
+## Readback complementar — 02/12/2026
+
+### PR #27 e Vercel
+
+- PR #27: aberta, não integrada, `mergeable=true`, base `fix/p2-custody-binding-contract-20261201`, head `c9b665d677d81ca6a63c65fdf8ef4a3c10faacce`.
+- Os seis workflows associados ao SHA terminaram `success`: Foundation CI, backup contract, custody vulnerability audit, financial concurrency/recovery, Neon concurrency preflight e P2 direct runtime preflight.
+- Nos workflows P2 runtime e Neon concurrency, os jobs `preflight` e `protected-probe` foram `skipped`; portanto, não constituem PASS protegido.
+- Preview PR #27: deployment `dpl_Bu3WGryPgpsXzyj14v4oT2jtZe2e`, READY, SHA `c9b665d`.
+- Preview PR #12: deployment `dpl_8kyTeosvUnems5xwL7io5FfJpgdb`, READY, SHA `e61dabab` (branch `fix/p2-custody-binding-contract-20261201`).
+- Preview PR #2: deployment `dpl_8xwJ2ZWmjibTgvtBx6gREjvLNdjd`, READY, SHA `4e71bbb`.
+- Main permanece em `e35921a3e2ac7428782d26ecdae96d78b0e335f3`; PRs #2, #12 e #27 permanecem abertas e não integradas.
+
+### P2 runtime — sessão real do role via Neon
+
+O conector Neon abriu sessão como `agenciador_runtime_login` na branch `br-delicate-hat-b6ge4zrf` (PostgreSQL 19.0). Em transação read-only, após `SET LOCAL ROLE agenciador_runtime` e identidade issuer/subject deliberadamente inválida:
+- RLS retornou zero registros para companies, drivers, vehicles, loads e freights.
+- O role não tinha SELECT em audit_events, commission_receipts, commission_reversals ou commission_ledger.
+
+Isso é evidência adicional de role/RLS, mas **não substitui** libpq em runner protegido com `sslmode=verify-full` e `channel_binding=require`, nem valida lease/endpoint/manifesto no executor real.
+
+### Concorrência remota — tentativa não aprovada
+
+A role `agenciador_concurrency_login` conecta à branch P0 de concorrência, mas não possui USAGE no schema `agency` nem grants de leitura nas tabelas operacionais. Duas chamadas simultâneas ao Neon SQL connector, usando advisory lock e `pg_sleep(2)`, retornaram o mesmo backend PID `4105` e tempos iguais de aproximadamente 2002 ms. Isso indica reutilização/serialização do backend pelo conector; **não comprova duas sessões independentes** e não é teste de concorrência de negócio/ledger. Resultado: BLOCKED, não PASS.
+
+### Inventário P0 legado
+
+A cadeia de branches e endpoints é:
+
+| Branch | Parent | Endpoint | Estado | Expiração |
+|---|---|---|---|---|
+| `br-damp-bar-b60ylf1z` — validation/p0-pg19-20261128 | production `br-muddy-sound-b6kuslay` | `ep-spring-sun-b6kyphkb` | ready / idle RW unpooled | sem TTL |
+| `br-morning-paper-b6xw7sgs` — validation/p0-reconcile-0c681c8 | `br-damp-bar-b60ylf1z` | `ep-falling-hall-b624xkdu` | ready / idle RW unpooled | sem TTL |
+| `br-sparkling-mud-b6v9obbj` — validation/p0-concurrency-ca7a68d | `br-morning-paper-b6xw7sgs` | `ep-mute-lab-b6pm6iwg` | ready / idle RW unpooled | sem TTL |
+
+Nenhuma dessas branches/endpoints foi alterada. Na branch P0 de concorrência:
+- `agenciador_concurrency_login` e `agenciador_backup_login` têm senha configurada e `VALID UNTIL` nulo.
+- `agenciador_backup_login` possui SELECT nas nove tabelas de `agency`.
+- `agenciador_concurrency_login` não tem membership em roles de aplicação nem USAGE no schema `agency`.
+- `agency.schema_migrations` não existe nas três branches P0 examinadas.
+- A cadeia parent-child exige limpeza na ordem folha → pai, somente após confirmar que nenhum workflow/Environment ainda depende dela.
+
+Os endpoints estão idle, mas habilitados. Não foram desabilitados, rotacionados ou excluídos.
+
+### Vercel — inventário Preview completo
+
+Readback sem descriptografar valores; `hiddenProductionEnvCount=0`.
+
+| Chave | Target | gitBranch | Tipo |
+|---|---|---|---|
+| `AGENCY_OPERATIONAL_API_ENABLED` | Preview | feat/p0-domain-foundation | plain |
+| `AGENCY_OPERATIONAL_BRANCH_ID` | Preview | feat/p0-domain-foundation | plain |
+| `AGENCY_OPERATIONAL_ENDPOINT_ID` | Preview | feat/p0-domain-foundation | plain |
+| `AGENCY_OPERATIONAL_DB_HOST` | Preview | feat/p0-domain-foundation | plain |
+| `AGENCY_OPERATIONAL_APPROVED_SHA` | Preview | feat/p0-domain-foundation | plain |
+| `AGENCY_OPERATIONAL_LEASE_EXPIRES_AT` | Preview | feat/p0-domain-foundation | plain |
+| `AGENCY_OWNER_SUB` | Preview | feat/p0-domain-foundation | encrypted |
+| `DATABASE_URL` | Preview | **global (null)** | sensitive |
+| `DATABASE_URL` | Preview | feat/p0-domain-foundation | sensitive |
+| `AGENCY_DB_HOST` | Preview | **global (null)** | encrypted |
+| `AGENCY_DB_HOST` | Preview | feat/p0-domain-foundation | plain |
+| `APP_BASE_URL` | Preview | **global (null)** | encrypted |
+| `APP_BASE_URL` | Preview | feat/p0-domain-foundation | plain |
+| `AUTH0_CLIENT_SECRET` | Preview | feat/p0-domain-foundation | sensitive |
+| `AUTH0_SECRET` | Preview | feat/p0-domain-foundation | sensitive |
+| `AUTH0_DOMAIN` | Preview | feat/p0-domain-foundation | encrypted |
+| `AUTH0_ISSUER` | Preview | feat/p0-domain-foundation | encrypted |
+| `AUTH0_CLIENT_ID` | Preview | feat/p0-domain-foundation | encrypted |
+
+O código confirma que `lib/owner-db.ts` consome `DATABASE_URL` e `AGENCY_DB_HOST`; `lib/operational-binding.mjs` também valida essas variáveis em conjunto com os seis valores operacionais branch-scoped. A existência das cópias globais significa que outros Previews podem receber a credencial, mesmo que as flags operacionais e Auth0 estejam restritas à branch da fundação. Não remover/rotacionar sem análise de dependências e janela de mudança; recomendar remover o fallback global após provar que a branch da fundação funciona somente com suas cópias branch-scoped. Nenhuma variável foi alterada.
+
 ## Limitações administrativas
 
 O conector GitHub não permitiu leitura direta de Actions Environments, Environment secrets/variables ou endpoint de branch protection. O ruleset da main foi lido diretamente: enforcement ativo, sem bypass, checks `foundation`, `infrastructure-tooling` e `auth0-neon-e2e`, zero aprovações obrigatórias. O estado atual de Auth0 MFA e do painel B2 não foi lido diretamente; para B2 existem evidências de workflow.
