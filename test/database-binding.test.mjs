@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { runtimeDatabaseBinding } from "../lib/database-binding.mjs";
 
 const host = "ep-synthetic-123.c-2.sa-east-1.aws.neon.tech";
@@ -43,4 +44,12 @@ test("requires exactly one verify-full and channel-binding parameter", () => {
     url + "&channel_binding=require",
     url.replace("sslmode=verify-full", "sslmode=verify-full&sslmode=verify-full"),
   ]) assert.equal(runtimeDatabaseBinding({ ...valid, DATABASE_URL: bad }), null);
+});
+
+test("owner authorization reuses the exact operational schema and RLS guard", () => {
+  const source = readFileSync(new URL("../lib/owner-db.ts", import.meta.url), "utf8");
+  assert.match(source, /runtimeDatabaseBinding/);
+  assert.match(source, /import \{ guardSql \} from "\.\/operational-guard\.mjs"/);
+  assert.match(source, /sql\.query\(guardSql, \[\]\)/);
+  assert.doesNotMatch(source, /agency\.create_company|agency\.migration_history_matches/);
 });
