@@ -16,7 +16,7 @@ Region: `sa-east-1`
 
 All three branches are non-default, unprotected direct children of Production. Their endpoints are read-write and unpooled (`pooler_enabled=false`). The compute state was idle at metadata readback; this is not the same as a disabled endpoint. The source and restore endpoints were recently active during the custody run. No child branches were listed beneath these three branches.
 
-The runtime branch remains separate from source and restore. It is still bound to `AGENCY-P2-Runtime-Preflight` and must not be deleted until its protected runtime probe and zero-residue verification complete.
+The runtime branch remains separate from source and restore and is also the exclusive database target for the branch-scoped P2 Preview E2E. Its protected runtime probe and real Auth0/CRUD E2E have passed; preserve it until the lease expires at `2026-12-03T00:00:00Z` and the scheduled post-expiry readback confirms branch/endpoint absence.
 
 ## Source and restore database state
 
@@ -58,7 +58,7 @@ The workflow used distinct B2 write, readback, and restore credentials. The data
 
 The current protected custody workflow still references the source and restore branch IDs, endpoint IDs, lease timestamps, and their corresponding database URL secrets. Those dependencies were exercised successfully by run 46830445452. Deleting either branch before lease expiry or before replacing the corresponding variables and secrets would break the current workflow. Preserve both until automatic lease expiry at `2026-12-03T00:00:00Z`; then perform read-only verification that the branches and endpoints have disappeared.
 
-Protected runtime probe [46792287677](https://github.com/alexoaraujo/sistema-agenciador/actions/runs/46792287677/job/143168344903) on main SHA `141f8c7f2985d7a9993c5d9919c4f7f4943441c5` explicitly logged lease `2026-12-03T00:00:00Z` and passed `PASS_P2_METADATA_AND_URL_CONTRACT` and `PASS_P2_DIRECT_TLS_PG19_RUNTIME_RLS_MANIFEST_READ_ONLY`. The runtime workflow and Python probe blobs match current protected main. This is current-lease evidence, not a fresh run on the PR SHA. On 2026-12-02 a separate Neon readback confirmed the same isolated endpoint, PostgreSQL 19, ten FORCE RLS tables, seven migration rows, zero business/identity/audit rows visible to the database owner, and a restricted runtime login with SET membership and zero direct DML table privileges. Current GitHub Environment protection and variable readback remains unavailable; do not delete the branch before dependent configuration is retired or replaced.
+Protected runtime probe [46792287677](https://github.com/alexoaraujo/sistema-agenciador/actions/runs/46792287677/job/143168344903) on main SHA `141f8c7f2985d7a9993c5d9919c4f7f4943441c5` passed dispatch authorization and the protected-probe job for the exact current lease `2026-12-03T00:00:00Z`. The runtime workflow, probe script, and handoff blobs match current protected main SHA `e35921a3e2ac7428782d26ecdae96d78b0e335f3`. The Environment gate was satisfied for the run. The branch now has one owner identity, seven migration rows, zero active business rows, two archived companies/drivers/vehicles/loads, two cancelled freights, and 34 audit events after the real P2 Preview E2E.
 
 ## Legacy restore branch cleanup — complete
 
@@ -71,3 +71,22 @@ PR #12 remains open and draft, targeting `feat/p0-domain-foundation`. Its protec
 The live custody run is evidence for protected `main`, not a live run of the PR head. The latest reconciled PR head now has six successful GitHub Actions workflows and a successful Vercel Preview check. The PR protected runtime probe and Auth0 E2E were skipped and are not attestations. Human review and the exact-revision runtime/cleanup gates remain before integration.
 
 Production remains HOLD. No Production schema or data was changed by the custody run. The B2 backup object remains under its Compliance retention.
+
+
+## Exclusive P2 Preview — real Auth0 and CRUD evidence
+
+Preview branch: `feat/p0-domain-foundation`  
+Approved commit: `4e71bbb44b3cea7fc03c472f9ef5101fe063e416`  
+Deployment: `dpl_8xwJ2ZWmjibTgvtBx6gREjvLNdjd` (`READY`)  
+Stable alias: `sistema-agenciador-git-feat-p0-domain-foundation-aoa4.vercel.app`
+
+The Vercel project has no custom-environment quota. Instead, the exact branch has Preview-only variables scoped to its Git branch. `DATABASE_URL` and `AGENCY_DB_HOST` bind to the direct Neon P2 endpoint; `AGENCY_OPERATIONAL_*` pins the feature flag, branch, endpoint, host, exact commit SHA, and lease expiry. The database URL is intentionally omitted from documentation and uses `agenciador_runtime_login`, `sslmode=verify-full`, and `channel_binding=require`.
+
+Real Auth0 E2E [run 46845685043](https://github.com/alexoaraujo/sistema-agenciador/actions/runs/46845685043) passed:
+- Auth0 credentials validated after Environment approval; exact Preview alias/SHA and Vercel Trusted Sources attested
+- Anonymous 401, temporary non-owner 403, configured owner 200
+- Real HTTP create/read/update and archive/cancel for companies, drivers, vehicles, loads, and freights against Neon PostgreSQL 19 schema 0007
+- Logout 401 and natural session expiry 401
+- Temporary Auth0 non-owner deleted and absence verified
+
+Post-run Neon readback: one owner identity, seven migrations, zero active test companies/drivers/vehicles/loads/freights, two archived companies, two archived drivers, two archived vehicles, two archived loads, two cancelled freights, and 34 audit events. Archived/cancelled records and audit history remain on the disposable P2 branch until its lease expires; no Production data was touched.
