@@ -1,0 +1,30 @@
+name: Agency P2 custody offline selftest
+on:
+  pull_request:
+    paths:
+      - "scripts/validation/agency-p2-custody.py"
+      - "scripts/validation/agency_p2_custody_binding.py"
+      - ".github/workflows/agency-p2-custody-selftest.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/validation/agency-p2-custody.py"
+      - "scripts/validation/agency_p2_custody_binding.py"
+      - ".github/workflows/agency-p2-custody-selftest.yml"
+permissions:
+  contents: read
+concurrency:
+  group: agency-p2-custody-selftest-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  offline-selftest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compile custody validators
+        run: python3 -m py_compile scripts/validation/agency-p2-custody.py scripts/validation/agency_p2_custody_binding.py
+      - name: Run offline P2 custody regression
+        run: python3 scripts/validation/agency-p2-custody.py selftest
