@@ -1,30 +1,34 @@
-# P2 independent custody binding — proposed / HOLD
+# P2 independent custody binding — verified execution / HOLD
 
-This increment does not enable remote backup or remote restore. The legacy
-nine-table executor remains unchanged in its external entry point. Profile 2
-remains synthetic-only. The new offline validator is a prerequisite for a
-reviewed protected main-only executor, not proof of administrative readback.
+This PR carries the offline source/restore/runtime binding contract, its regression tests, the protected custody workflow/executor copy, and retirement of the legacy backup workflow. The live custody run was executed separately from protected `main`; it is not a live execution of the PR head.
 
-Separate disposable source, restore and runtime branches and computes. Source
-and restore must be non-default, unprotected direct children of the known
-Production branch, with purpose-specific names, exact project/endpoint/host,
-read-write computes, no pooler, explicit expiry and 90–1440 minutes remaining
-at admission. Legacy and Production targets are rejected. Do not extend the
-existing runtime lease or repurpose it for custody.
+The protected main workflow completed successfully on `e35921a3e2ac7428782d26ecdae96d78b0e335f3` in run [46830445452](https://github.com/alexoaraujo/sistema-agenciador/actions/runs/46830445452). The PR executor has now been aligned with the corrected main implementation for the restore fingerprint principal and the backup-login ACL guard. The updated PR SHA still requires its own CI rerun and review.
 
-The future protected executor must retrieve authenticated Neon metadata
-itself, verify actual environment protections and segregated credentials,
-call the binding contract, verify the migration SHA against the seven database
-history rows, and reattest before sensitive operations. Caller-provided
-synthetic metadata alone is never administrative evidence. The admission
-contract does not provision branches, grant roles, fetch secrets or perform
-network requests.
+## Isolation contract
 
-P2 source SQL now requires exact ten-table names, NOINHERIT, no replication,
-no owner/migrator/runtime/audit-reader/neon_superuser membership, in addition to
-existing SELECT-only and FORCE RLS checks. CI executes offline binding
-regressions and the existing PG19/age synthetic roundtrip.
+Source and restore are separate disposable, non-default, unprotected direct children of Production. They must have purpose-specific names, exact project/branch/endpoint/host bindings, read-write direct computes without a pooler, and 90–1440 minutes remaining on their leases at admission. Production and legacy branch/endpoint identifiers are rejected. The runtime branch is separate and is not repurposed for custody.
 
-Remaining gates: separate short-lived source/restore fixtures, protected
-workflow and environments, independent B2 keys and encrypted readback, actual
-remote Neon restoration and cleanup. No Production promotion or PR #2 merge.
+The protected executor retrieves authenticated Neon metadata for source and restore, validates the actual branch and endpoint bindings, pins the approved migration source SHA, and requires PostgreSQL URLs with exactly `sslmode=verify-full` and `channel_binding=require`. The runtime branch is separately checked by the protected runtime workflow.
+
+## Verified live evidence
+
+Run 46830445452 completed dispatch authorization, preflight, encrypted B2 backup, independent readback, and remote PostgreSQL 19 restore successfully.
+
+- B2 upload returned a versioned encrypted object.
+- Independent readback used a different B2 key and verified the ciphertext SHA-256 and COMPLIANCE retention.
+- Restore used a third B2 key and a separate AGE decryption identity.
+- The restored ten-table fingerprint matched the source manifest.
+- The restore guard passed the migration ledger, RLS/FORCE RLS, ACL, append-only, and delivery-evidence checks.
+- Source and restore URLs were validated against their exact Neon hosts, database names, login roles, TLS verification, and channel-binding requirements.
+- Local temporary toolchain and restore files were removed.
+- The source, restore, and runtime branches remained separate; Production was not used as a database target.
+
+The retired legacy restore branch `br-solitary-thunder-b6so48xo` and endpoint `ep-weathered-bread-b63z2akl` were subsequently deleted after the successful P2 restore proved that the protected restore URL used the new restore host. A post-delete readback returned not found for both resources.
+
+## Remaining gates
+
+- Source and restore branches are still referenced by the current protected custody workflow and its Environment variables/secrets. Keep them until their leases expire at `2026-12-03T00:00:00Z`, or until a replacement lease and matching URL/variable configuration has been validated. Do not delete them early.
+- The runtime branch `br-delicate-hat-b6ge4zrf` and endpoint `ep-gentle-sunset-b62sb1h5` remain dedicated to `AGENCY-P2-Runtime-Preflight`. The PR-head runtime workflow run skipped the protected probe; do not treat that as a runtime attestation. Preserve this branch until the protected probe and subsequent zero-residue verification complete.
+- Re-run all required PR checks after the executor alignment, review the updated 11-file diff, and keep PR #12 in draft until the gates and review are complete.
+
+No Production promotion, operational module release, or PR #2 merge is authorized by this work. Production remains HOLD.
