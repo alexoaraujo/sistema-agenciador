@@ -6,7 +6,7 @@ This is an infrastructure-only addition to the default branch. It adds the prote
 
 The seven migration SHA-256 values are pinned in `scripts/validation/agency-p2-runtime.py`. The protected runtime role calls the SECURITY DEFINER function `agency.migration_history_matches(jsonb)`, which verifies seven rows, a single source commit, and the exact hash map without granting direct SELECT on the ledger. The exact source commit and physical row counts are checked separately through Neon owner-level readback before and after the protected probe. This avoids granting runtime visibility or bypassing RLS.
 
-## Protected Environment readback
+## Protected Environment binding — refresh before dispatch
 
 Environment: `AGENCY-P2-Runtime-Preflight`
 
@@ -15,27 +15,31 @@ Environment: `AGENCY-P2-Runtime-Preflight`
 - Administrative bypass: disabled
 - Self-review: currently permitted
 - Variables (non-secret):
-  - `AGENCY_P2_BRANCH_ID=br-autumn-sun-b60f5nqv`
-  - `AGENCY_P2_ENDPOINT_ID=ep-proud-sound-b6zheovc`
-  - `AGENCY_P2_DB_HOST=ep-proud-sound-b6zheovc.c-2.sa-east-1.aws.neon.tech`
-  - `AGENCY_P2_LEASE_EXPIRES_AT=2026-12-01T21:00:00Z`
+  - `AGENCY_P2_BRANCH_ID=br-delicate-hat-b6ge4zrf`
+  - `AGENCY_P2_ENDPOINT_ID=ep-gentle-sunset-b62sb1h5`
+  - `AGENCY_P2_DB_HOST=ep-gentle-sunset-b62sb1h5.c-2.sa-east-1.aws.neon.tech`
+  - `AGENCY_P2_LEASE_EXPIRES_AT=2026-12-03T00:00:00Z`
 - Secret names present (values are not readable by GitHub):
   - `AGENCY_P2_RUNTIME_DATABASE_URL`
   - `AGENCY_P2_NEON_METADATA_TOKEN`
 
 The runtime URL must be for `agenciador_runtime_login`, the exact direct host above, database `agenciador_db`, and exactly `sslmode=verify-full&channel_binding=require`. The metadata token must allow read-only access to the specified Neon project's branch and endpoint metadata. The protected job never prints either secret.
 
-## Exact P2 database binding
+**Important:** the Neon lease was extended after the previous protected Environment readback. Before dispatch, update `AGENCY_P2_LEASE_EXPIRES_AT` in `AGENCY-P2-Runtime-Preflight` to exactly `2026-12-03T00:00:00Z` and re-read the branch/endpoint IDs and host. Do not assume the GitHub Environment variable changed when the Neon lease was extended. Secret values remain masked; do not paste them into PRs or chat.
+
+## Exact P2 database binding — current Neon readback
 
 - Neon project: `shiny-waterfall-35503890`
-- Branch: `peos-p2-runtime-20261201-0156` / `br-autumn-sun-b60f5nqv`
-- Parent: Production branch `br-muddy-snow-b6kuslay` (the probe only reads the child)
-- Endpoint: `ep-proud-sound-b6zheovc`
-- Lease expiry: `2026-12-01T21:00:00Z`
+- Branch: `peos-p2-runtime-20261201-2132` / `br-delicate-hat-b6ge4zrf`
+- Parent: Production branch `br-muddy-sound-b6kuslay` (the probe only reads the child)
+- Endpoint: `ep-gentle-sunset-b62sb1h5`
+- Lease expiry: `2026-12-03T00:00:00Z`
 - PostgreSQL: `19.0`
-- Migration bootstrap source commit: `ba25f5940bfe54f1732122fc3d9a3b3813545991`
+- Migration bootstrap source commit: `8a7947fc7b40fe62a3191d4c67e1306a8061f7ae`
 
 The protected probe checks the exact project, parent, branch ID/name/state/expiry, endpoint ID/host/type/state, direct libpq connection, TLS verification, required channel binding, runtime role membership/flags, ten-table RLS/FORCE RLS and ownership, the five exact runtime read policies, owner-function security properties, and the seven migration hashes through the privileged ledger-attestation function. It does not directly query the protected migration ledger or business rows as runtime. Physical zero-row counts and the exact source commit are independently verified through Neon owner-level readback before and after the protected job. The probe runs a read-only transaction and removes its ephemeral libpq container and environment file.
+
+Current owner-level readback on the runtime branch shows seven migration rows (`0001`–`0007`), one source commit (`8a7947fc7b40fe62a3191d4c67e1306a8061f7ae`), PostgreSQL 19, and the direct unpooled endpoint above. The branch and endpoint are disposable; do not delete them before the protected probe and subsequent zero-residue verification.
 
 ## Run procedure after this workflow is on main
 
