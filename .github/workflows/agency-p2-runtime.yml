@@ -105,7 +105,8 @@ jobs:
           workflow=Path(".github/workflows/agency-p2-runtime.yml").read_text()
           script=Path("scripts/validation/agency-p2-runtime.py").read_text()
           assert "environment: AGENCY-P2-PreMerge-Probe" in workflow
-          assert workflow.count("    environment: AGENCY-P2-PreMerge-Probe") == 1
+          expected_environment = "environment: AGENCY-P2-PreMerge-Probe"
+          assert sum(line.strip() == expected_environment for line in workflow.splitlines()) == 1
           legacy_runtime_env = "environment: " + "AGENCY-P2-" + "Runtime-Preflight"
           assert legacy_runtime_env not in workflow
           assert "refs/heads/main" in workflow and "workflow_dispatch" in workflow
@@ -115,7 +116,7 @@ jobs:
               assert f"vars.{name}" in workflow
           concurrency=Path(".github/workflows/agency-neon-concurrency.yml").read_text()
           assert "environment: AGENCY-P2-PreMerge-Probe" in concurrency
-          assert concurrency.count("    environment: AGENCY-P2-PreMerge-Probe") == 1
+          assert sum(line.strip() == expected_environment for line in concurrency.splitlines()) == 1
           legacy_concurrency_env = "environment: " + "AGENCY-Neon-" + "Concurrency"
           assert legacy_concurrency_env not in concurrency
           assert "secrets.AGENCY_NEON_CONCURRENCY_DATABASE_URL" in concurrency
