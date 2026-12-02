@@ -102,7 +102,7 @@ O conector GitHub não permitiu leitura direta de Actions Environments, Environm
 - Guard e catálogo P2 agora rejeitam políticas extras atribuídas a runtime/login/PUBLIC.
 - Candidate audit PG19 passa a executar em todo PR no workflow P2.
 - Check de escopo P2 renomeado para evitar colisão com o contexto obrigatório Auth0 E2E.
-- Actionlint adicionado ao job `infrastructure-tooling` do Foundation CI.
+- Actionlint passou a executar no job obrigatório `foundation` do Foundation CI e no job `infrastructure-tooling` do workflow P2 para todos os PRs.
 
 **Estado destas correções:** commits criados em branch isolada; aguardando execução dos workflows e revisão do diff. Nenhuma alteração em Production, Neon remoto, Vercel environment, Auth0 tenant ou B2 foi realizada por esta branch.
 
