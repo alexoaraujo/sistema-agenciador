@@ -55,20 +55,12 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           compression-level: 0
-  premerge-review:
+  protected-probe:
+    name: Advisory-lock preflight (not financial concurrency gate)
     needs: preflight
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    environment: AGENCY-P2-PreMerge-Probe
-    permissions: {}
-    steps:
-      - name: Record reviewed executor
-        run: echo "Approved executor $GITHUB_SHA for run $GITHUB_RUN_ID (attempt $GITHUB_RUN_ATTEMPT)"
-  protected-probe:
-    needs: [preflight, premerge-review]
-    runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment: AGENCY-Neon-Concurrency
+    environment: AGENCY-P2-PreMerge-Probe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
