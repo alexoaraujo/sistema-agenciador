@@ -1,16 +1,14 @@
 name: Agency legacy external backup (retired; not for P2)
 on:
   workflow_dispatch:
-    inputs:
-      acknowledge_retirement:
-        description: This legacy nine-table executor is retired. Use agency-p2-custody.yml after protected main review.
-        required: true
-        type: boolean
 permissions:
   contents: read
 jobs:
   retired:
-    if: false
     runs-on: ubuntu-24.04
+    timeout-minutes: 1
     steps:
-      - run: echo "BLOCKED_LEGACY_EXECUTOR_RETIRED_USE_AGENCY_P2_CUSTODY"
+      - name: Refuse retired executor
+        run: |
+          echo "BLOCKED_LEGACY_EXECUTOR_RETIRED_USE_AGENCY_P2_CUSTODY" >&2
+          exit 1
