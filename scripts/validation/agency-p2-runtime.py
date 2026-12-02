@@ -204,13 +204,18 @@ SELECT
       ),false)
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
       WHERE n.nspname='agency' AND c.relkind='r')
- AND (SELECT count(*)=5 AND coalesce(bool_and(
-      roles=ARRAY['agenciador_runtime']::name[] AND cmd='SELECT' AND qual='agency.is_owner()'
-     ),false)
-     FROM pg_policies
-     WHERE schemaname='agency'
-       AND tablename IN ('companies','drivers','vehicles','loads','freights')
-       AND policyname='runtime_read')
+ AND (SELECT count(*)=5 AND count(DISTINCT tablename)=5
+      AND array_agg(tablename::text ORDER BY tablename::text)=ARRAY['companies','drivers','vehicles','loads','freights']::text[]
+      AND coalesce(bool_and(
+       policyname='runtime_read' AND permissive='PERMISSIVE'
+       AND roles=ARRAY['agenciador_runtime']::name[]
+       AND cmd='SELECT' AND qual='agency.is_owner()' AND with_check IS NULL
+      ),false)
+      FROM pg_policies
+      WHERE schemaname='agency'
+       AND (roles @> ARRAY['agenciador_runtime']::name[]
+         OR roles @> ARRAY['agenciador_runtime_login']::name[]
+         OR roles @> ARRAY['public']::name[]))
  AND (SELECT count(*)=1 AND coalesce(bool_and(
       p.prosecdef AND p.provolatile='s'
       AND pg_get_userbyid(p.proowner)='agenciador_owner'
