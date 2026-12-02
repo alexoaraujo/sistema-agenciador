@@ -75,6 +75,7 @@ O backup B2 validou upload criptografado, readback independente, fingerprint, re
 | AUD-022 | MEDIUM | Backup/restore P2 valida o schema `agency`, dados, ACL e RLS; não comprova restauração integral de globals/roles/extensions e configuração do cluster Neon a partir de zero. | OPEN — ampliar DR antes de Production |
 
 | AUD-023 | HIGH | Os jobs protegidos P2 runtime e Neon concurrency executam somente por `workflow_dispatch` na main; em PR, `preflight`/`protected-probe` são ignorados. Assim, não há prova real das credenciais protegidas no SHA candidato antes da integração. | OPEN — criar Environment de validação isolado ou política de branch protegida para auditoria, sem expor secrets a forks |
+| AUD-024 | HIGH | O alias `sistema-agenciador.vercel.app` está vinculado a um deployment READY `target=production` da branch `feat/p0-domain-foundation`, SHA `551e49a74d0d981e6522accd53f261cd27163161`, e não à `main` atual (`e35921a`). | OPEN — divergência de origem Production; preservar deployment atual e exigir decisão explícita de promoção/rollback |
 
 ## Readback Neon
 
@@ -93,7 +94,9 @@ Projeto `sistema-agenciador`:
 
 - Preview da branch `feat/p0-domain-foundation` READY e vinculado ao SHA E2E.
 - Deployment mais recente da branch de custódia PR #12 também READY em Preview.
-- Nenhuma variável Production oculta foi reportada (`hiddenProductionEnvCount=0`).
+- Nenhuma variável Production oculta foi reportada (`hiddenProductionEnvCount=0`); o inventário de variáveis retornou somente Preview.
+- O alias Production `sistema-agenciador.vercel.app` está associado ao deployment `dpl_GrjvxC9ZY1YW7jrcdPXEQoZkKT4Q`, READY, target `production`, branch `feat/p0-domain-foundation`, SHA `551e49a74d0d981e6522accd53f261cd27163161`, criado em `2026-11-30T00:09:02Z`. O deployment inclui o alias principal e o alias Git dessa branch. A lista de 16 deployments Production retornou 1 READY, 13 CANCELED e 2 ERROR. Nenhum foi alterado nesta auditoria.
+- Essa origem não coincide com a main atual (`e35921a`); tratar como divergência existente, não como autorização para redeploy/rollback.
 - `DATABASE_URL`, `AGENCY_DB_HOST` e `APP_BASE_URL` têm cópias Preview globais sem branch, além de cópias específicas de `feat/p0-domain-foundation`.
 - Valores secretos não foram descriptografados nem incluídos neste relatório.
 
@@ -101,10 +104,10 @@ Projeto `sistema-agenciador`:
 
 ### PR #27 e Vercel
 
-- PR #27: aberta, não integrada, base `fix/p2-custody-binding-contract-20261201`, head `7458a063d0a0b6121493f2a20e9c114c9022f2f7`; o estado de merge foi `clean` antes da atualização documental e deve ser relido após os checks atuais.
-- Os seis workflows associados ao SHA `7458a063` terminaram `success`: Foundation CI (`46875490736`), backup contract (`46875490537`), custody vulnerability audit (`46875490364`), financial concurrency/recovery (`46875490414`), Neon concurrency preflight (`46875490480`) e P2 direct runtime preflight (`46875490572`).
+- PR #27: aberta, não integrada, base `fix/p2-custody-binding-contract-20261201`; no snapshot de 02/12 às 11:54Z, head `7935446d2caf013e1211afc87d9eb5a71cc63828`, `mergeable=true`, `mergeable_state=clean`.
+- Os seis workflows associados ao SHA `7935446d` terminaram `success`: custody vulnerability audit (`46875887873`), P2 direct runtime preflight (`46875887763`), backup contract (`46875887968`), Foundation CI (`46875888103`), P0 financial concurrency/recovery (`46875887908`) e Neon concurrency preflight (`46875887843`).
 - Nos workflows P2 runtime e Neon concurrency, os jobs `preflight` e `protected-probe` foram `skipped`; portanto, não constituem PASS protegido. O workflow P2 também marcou `p2-runtime-auth0-scope` como `skipped`, e o E2E Auth0 do Foundation CI foi `skipped` para esta PR de auditoria.
-- Preview PR #27: deployment `dpl_3Ae7V2DwiB5nyp9eXp578aZc6u1h`, READY, SHA `7458a063`.
+- Preview PR #27: deployment `dpl_H8D4cvuEfLhRvUwAsyq2QhtDM694`, READY, SHA `7935446d`.
 - Preview PR #12: deployment `dpl_8kyTeosvUnems5xwL7io5FfJpgdb`, READY, SHA `e61dabab` (branch `fix/p2-custody-binding-contract-20261201`).
 - Preview PR #2: deployment `dpl_8xwJ2ZWmjibTgvtBx6gREjvLNdjd`, READY, SHA `4e71bbb`.
 - Main permanece em `e35921a3e2ac7428782d26ecdae96d78b0e335f3`; PRs #2, #12 e #27 permanecem abertas e não integradas.
@@ -119,7 +122,7 @@ Isso é evidência adicional de role/RLS, mas **não substitui** libpq em runner
 
 ### Concorrência remota — tentativa não aprovada
 
-A role `agenciador_concurrency_login` conecta à branch P0 de concorrência, mas não possui USAGE no schema `agency` nem grants de leitura nas tabelas operacionais. Duas chamadas simultâneas ao Neon SQL connector, usando advisory lock e `pg_sleep(2)`, retornaram o mesmo backend PID `4105` e tempos iguais de aproximadamente 2002 ms. Isso indica reutilização/serialização do backend pelo conector; **não comprova duas sessões independentes** e não é teste de concorrência de negócio/ledger. Resultado: BLOCKED, não PASS.
+A role `agenciador_concurrency_login` conecta à branch P0 de concorrência, sem membership em roles de aplicação e sem USAGE no schema `agency`; isso é intencional e exigido pelo guard do script `agency-neon-concurrency.py`, que é um probe read-only de conexão/lock. O script protegido cria dois clientes `psql` separados e exige PIDs distintos, TLS `verify-full`, `channel_binding=require`, exclusividade de advisory lock, bloqueio/handoff e ausência de resíduos. Duas chamadas simultâneas ao Neon SQL connector, usando advisory lock e `pg_sleep(2)`, retornaram o mesmo backend PID `4105` e tempos iguais de aproximadamente 2002 ms; o conector não prova sessões independentes. Como o job protegido permaneceu `skipped`, o probe real continua BLOCKED, não PASS. A concorrência financeira de negócio é coberta separadamente pelo workflow `financial-concurrency-recovery`, aprovado em PostgreSQL 19 sintético.
 
 ### Inventário P0 legado
 
