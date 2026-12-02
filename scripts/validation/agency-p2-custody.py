@@ -505,7 +505,19 @@ def restore(tmp):
         WHERE n.nspname NOT IN ('pg_catalog','information_schema','public')
           AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp%'
           AND c.relkind IN ('r','p','v','m','S','f'))
-      AND pg_has_role(session_user,'agenciador_owner','SET');"""
+      AND pg_has_role(session_user,'agenciador_owner','SET')
+      AND has_database_privilege('agenciador_owner',current_database(),'CREATE')
+      AND has_database_privilege(session_user,current_database(),'CONNECT')
+      AND NOT has_database_privilege('public',current_database(),'CONNECT')
+      AND (SELECT pg_get_userbyid(datdba)='agenciador_db_owner'
+        FROM pg_database WHERE datname=current_database())
+      AND (SELECT NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole
+        AND NOT rolcreatedb AND NOT rolreplication AND NOT rolinherit AND rolcanlogin
+        FROM pg_roles WHERE rolname=session_user)
+      AND NOT pg_has_role(session_user,'agenciador_migrator','MEMBER')
+      AND NOT pg_has_role(session_user,'agenciador_runtime','MEMBER')
+      AND NOT pg_has_role(session_user,'agenciador_audit_reader','MEMBER')
+      AND NOT pg_has_role(session_user,'neon_superuser','MEMBER');"""
     require(psql(config, empty) == "t", "NEON_RESTORE_TARGET_NOT_EMPTY_OR_UNBOUND")
     args, child = pg_command(config, ["pg_restore", "--single-transaction", "--exit-on-error",
                                        "--no-owner", "--role=agenciador_owner",
