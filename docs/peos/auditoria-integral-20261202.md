@@ -1,0 +1,122 @@
+# Auditoria integral — Sistema Agenciador
+
+**Data da auditoria:** 2026-12-02  
+**Repositório:** `alexoaraujo/sistema-agenciador`  
+**Branch de auditoria:** `audit/p0-integral-20261202`  
+**Base da branch de auditoria:** PR #12, SHA `e61dabab341df8857d4389fee8165b1356b03475`  
+**SHA da main examinado:** `e35921a3e2ac7428782d26ecdae96d78b0e335f3`  
+**PR #2:** `4e71bbb44b3cea7fc03c472f9ef5101fe063e416`  
+**PR #12:** `e61dabab341df8857d4389fee8165b1356b03475`
+
+## Decisão executiva
+
+**BLOCKED — não elegível para integração final ou Production.**
+
+A fundação apresenta evidências positivas reais de CI, Auth0 E2E e backup/restauração B2. Entretanto, há bloqueios de segurança, custódia, validação do executor PostgreSQL 19 e completude funcional. Production permaneceu sem alterações; nenhuma PR foi integrada durante esta auditoria.
+
+## P0 — inventário
+
+O snapshot da PR #12 contém **100 arquivos** e 27 diretórios:
+
+| Área | Quantidade |
+|---|---:|
+| Workflows GitHub Actions | 10 |
+| Migrations PostgreSQL | 7 |
+| Arquivos SQL de validação | 4 |
+| Documentação | 27 |
+| Scripts | 18 |
+| Código da aplicação, bibliotecas, testes e ferramentas | 23 |
+| Arquivos de raiz | 10 |
+| **Total** | **100** |
+
+Foram inventariados os arquivos de aplicação, bibliotecas, migrations, validações SQL, workflows, scripts, testes, documentação, lockfiles e configurações. Lockfiles foram analisados estruturalmente e por dependências; não foram tratados como código executável.
+
+## Evidências positivas
+
+| Evidência | Execução | Resultado |
+|---|---|---|
+| Auth0 + Vercel + Neon E2E | Run `46845685043`, SHA PR #2 | PASS |
+| Backup criptografado, readback e restore PostgreSQL 19 | Run `46830445452`, SHA main | PASS |
+| Seis workflows da PR #12 | SHA PR #12 | PASS |
+| Testes financeiros locais de concorrência e recuperação | PR #12 | PASS |
+| Leitura SQL do runtime Neon | Branch P2 runtime | 10 tabelas, 31 políticas, exatamente 5 políticas runtime |
+| Restauração | Branch P2 restore | 7 migrations, 10 tabelas, fingerprint correspondente |
+
+A execução Auth0 comprovou 401 anônimo, 403 não proprietário, 200 proprietário, CRUD HTTP dos cinco módulos, logout e expiração natural da sessão. O E2E não comprova MFA nem o ciclo financeiro completo.
+
+O backup B2 validou upload criptografado, readback independente, fingerprint, retenção Compliance e restauração PostgreSQL 19. O backup testado usa branch sintética P2, não dados Production.
+
+## Achados prioritários
+
+| ID | Severidade | Achado | Estado |
+|---|---|---|---|
+| AUD-001 | HIGH | `DATABASE_URL` secreta global em Preview Vercel, sem `gitBranch`, coexistindo com cópia específica da branch. A credencial pode ficar disponível a outros deployments Preview. | OPEN — requer readback de dependências e remoção/rotação controlada |
+| AUD-002 | HIGH | Neon Production é branch padrão, mas `protected=false`; conexões públicas estão habilitadas, sem allowlist IP. | OPEN — alteração administrativa não executada |
+| AUD-003 | HIGH | Runtime preflight na main falhou nos runs `46838987351` e `46839362116` antes do protected-probe. O candidato PG19 continha BusyBox `1.37.0-r31`, com três achados HIGH de `CVE-2026-140044`; versão corrigida indicada: `1.37.0-r32`. | OPEN — atualização presente na PR #12, mas scan do candidato foi ignorado |
+| AUD-004 | HIGH | O workflow P2 emite um check chamado `auth0-neon-e2e` que pode ser ignorado por condição de branch. O mesmo contexto é requerido pelo ruleset main. Jobs ignorados podem contar como sucesso em checks obrigatórios. | FIX EM AUDIT BRANCH — renomeado para `p2-runtime-auth0-scope` |
+| AUD-005 | HIGH | Não existe backup Production recorrente. O workflow B2 atual é manual (`workflow_dispatch`) e valida branch sintética; não constitui DR operacional de Production. Neon history retention observada: 6 horas. | OPEN — requer desenho e credenciais dedicadas |
+| AUD-006 | HIGH | Funções de recebimento e estorno de comissão existem no banco, mas não há endpoints HTTP nem interface para liquidação. Fretes com comissão positiva não têm ciclo financeiro completo na UI. | OPEN — desenvolvimento funcional |
+| AUD-007 | HIGH | A comprovação de entrega guarda referência e SHA-256, mas não faz upload nem valida existência/integridade do objeto em B2. | OPEN — desenvolvimento funcional |
+| AUD-008 | MEDIUM | Três branches de validação P0 e respectivos endpoints permanecem sem expiração. A branch de concorrência contém `agenciador_backup_login` com senha definida e SELECT em nove tabelas sintéticas. | OPEN — decidir retenção/lease; não excluir automaticamente |
+| AUD-009 | MEDIUM | Protected-probe de concorrência Neon não foi comprovado; o workflow PR mais recente executou contrato estático e ignorou o probe protegido. | OPEN |
+| AUD-010 | MEDIUM | Helper `agency-b2-environments.sh` mantém hosts antigos, incluindo endpoint de restore ausente, e configuração de self-review incompatível com a política de mantenedor único. | OPEN — helper/documentação legados |
+| AUD-011 | MEDIUM | Guard runtime verificava nomes e atributos de funções, mas não rejeitava políticas adicionais atribuídas a runtime/PUBLIC. | FIX EM AUDIT BRANCH — conjunto exato de cinco políticas |
+| AUD-012 | MEDIUM | E2E tinha `primaryError` declarado no escopo errado; falhas no fluxo podiam mascarar a causa original durante cleanup. | FIX EM AUDIT BRANCH |
+| AUD-013 | MEDIUM | Helper de domínio permitia cancelamento após confirmação e aceitava booleano como comprovação de entrega, divergindo das regras PostgreSQL. | FIX EM AUDIT BRANCH |
+| AUD-014 | MEDIUM | `owner-db.ts` mantém validação de conexão/schema menos estrita que o binding operacional e aceita perfis históricos 0005/0006. | OPEN — revisar sem quebrar endpoint de autorização |
+| AUD-015 | MEDIUM | O transporte da aplicação usa Neon serverless sobre HTTPS; o probe libpq separado comprova TLS/channel binding no probe, não no transporte HTTP da aplicação. | OPEN — distinção documentada |
+| AUD-016 | MEDIUM | MFA e políticas administrativas do tenant Auth0 não foram lidas diretamente; o E2E não testa MFA. | BLOCKED — readback administrativo indisponível |
+| AUD-017 | MEDIUM | Não há evidência de scan de secrets no histórico Git, SAST de código e auditoria automatizada de licenças. | OPEN |
+| AUD-018 | MEDIUM | Documentação de motoristas/veículos registra conferência, mas não controla datas de validade de CNH/CRLV nem armazena documentos. | OPEN — desenvolvimento funcional |
+
+## Readback Neon
+
+Projeto `shiny-waterfall-35503890`, PostgreSQL 19, região `sa-east-1`.
+
+- Production `br-muddy-sound-b6kuslay`: branch padrão, sem schema operacional `agency` e sem roles operacionais; proteção de branch desativada.
+- P2 source `br-polished-tooth-b6ke4bjm`, restore `br-quiet-dust-b6udb4oq` e runtime `br-delicate-hat-b6ge4zrf`: ativos, endpoints idle/unpooled, expiração `2026-12-03T00:00:00Z`.
+- Branches legadas P0: `validation/p0-pg19-20261128`, `validation/p0-reconcile-0c681c8`, `validation/p0-concurrency-ca7a68d`; sem TTL.
+- A branch legada `br-solitary-thunder-b6so48xo` e endpoint `ep-weathered-bread-b63z2akl` não aparecem no readback atual.
+
+O runtime P2 apresentou 10 tabelas, 31 políticas e exatamente cinco políticas atribuídas a `agenciador_runtime`; não foram observadas políticas runtime/PUBLIC adicionais no readback atual.
+
+## Readback Vercel
+
+Projeto `sistema-agenciador`:
+
+- Preview da branch `feat/p0-domain-foundation` READY e vinculado ao SHA E2E.
+- Deployment mais recente da branch de custódia PR #12 também READY em Preview.
+- Nenhuma variável Production oculta foi reportada (`hiddenProductionEnvCount=0`).
+- `DATABASE_URL`, `AGENCY_DB_HOST` e `APP_BASE_URL` têm cópias Preview globais sem branch, além de cópias específicas de `feat/p0-domain-foundation`.
+- Valores secretos não foram descriptografados nem incluídos neste relatório.
+
+## Limitações administrativas
+
+O conector GitHub não permitiu leitura direta de Actions Environments, Environment secrets/variables ou endpoint de branch protection. O ruleset da main foi lido diretamente: enforcement ativo, sem bypass, checks `foundation`, `infrastructure-tooling` e `auth0-neon-e2e`, zero aprovações obrigatórias. O estado atual de Auth0 MFA e do painel B2 não foi lido diretamente; para B2 existem evidências de workflow.
+
+## Correções aplicadas nesta branch isolada
+
+- Corrigido escopo de `primaryError` no E2E.
+- Alinhadas transições de cancelamento com PostgreSQL.
+- Entrega exige referência e SHA-256 estruturados; comissão não pode superar o frete no helper.
+- Guard e catálogo P2 agora rejeitam políticas extras atribuídas a runtime/login/PUBLIC.
+- Candidate audit PG19 passa a executar em todo PR no workflow P2.
+- Check de escopo P2 renomeado para evitar colisão com o contexto obrigatório Auth0 E2E.
+- Actionlint adicionado ao job `infrastructure-tooling` do Foundation CI.
+
+**Estado destas correções:** commits criados em branch isolada; aguardando execução dos workflows e revisão do diff. Nenhuma alteração em Production, Neon remoto, Vercel environment, Auth0 tenant ou B2 foi realizada por esta branch.
+
+## Critérios para sair de BLOCKED
+
+1. Executar scan real do candidato PG19 atualizado no SHA da correção; não aceitar step skipped.
+2. Reexecutar protected runtime probe em SHA atual elegível.
+3. Revalidar concorrência Neon com sessões independentes.
+4. Completar readback de Environments GitHub e eliminar credencial Preview global após análise de dependências.
+5. Proteger a branch Production Neon e decidir restrição de conexões.
+6. Confirmar expiração e limpeza P2 em 03/12/2026, incluindo endpoint e variáveis vinculadas.
+7. Decidir retenção/remoção dos três recursos P0 legados e credenciais.
+8. Projetar backup Production recorrente antes de qualquer entrada em operação.
+9. Implementar liquidação de comissões e custódia real de comprovantes/documentos.
+10. Reexecutar regressão integral e emitir nova decisão PEOS.
+
+**Decisão:** manter PR #2 e PR #12 abertas, Production em HOLD e não realizar integração até que os bloqueios sejam comprovadamente resolvidos.
