@@ -115,7 +115,7 @@ These are read-only SQL/catalog checks; no data, role or privilege was changed. 
 
 - Run `46756584496` was a successful `workflow_dispatch` on main SHA `a5847e81a5efb013e95cdc955e156056e2e1d81e`. Its protected-probe log confirms the current runtime branch `br-delicate-hat-b6ge4zrf`, endpoint `ep-gentle-sunset-b62sb1h5`, direct host, and passed `PASS_P2_METADATA_AND_URL_CONTRACT` plus `PASS_P2_DIRECT_TLS_PG19_RUNTIME_RLS_MANIFEST_READ_ONLY`.
 - That run used `AGENCY_P2_LEASE_EXPIRES_AT=2026-12-01T23:32:30Z`, the then-current lease expiry.
-- Current main is `842ed79c4add28a7b03a238f3549d340f64b08a0`; its latest push run `46785953628` passed the binding-contract but skipped `protected-probe`.
+- The latest observed main push after PR #20 was run `46788633859` on SHA `24ca61594956aa63090ae51e4728a68a2eb449c2`; it passed the binding-contract selftest and skipped `protected-probe`. This push run is not a protected-probe attestation. Always resolve the exact current main SHA and refresh/read back the Environment lease before dispatch.
 - The three Neon leases have since been extended to `2026-12-03T00:00:00Z`. The previous probe is historical evidence, not a current-SHA/current-lease attestation. Before dispatching again, update and read back `AGENCY_P2_LEASE_EXPIRES_AT` in `AGENCY-P2-Runtime-Preflight` and both source/restore lease variables in `AGENCY-Backup-Custody` and `AGENCY-Restore-Validation` to the exact current expiry. Then dispatch only from protected `main` with the current approved SHA.
 
 ## B2 application-key scope
