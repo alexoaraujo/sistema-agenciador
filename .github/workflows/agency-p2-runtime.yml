@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   foundation:
-    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201')
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -47,18 +47,25 @@ jobs:
             allowed={".github/workflows/agency-p2-runtime.yml", "scripts/validation/agency-pg19-candidate.sh"}
           if os.environ.get("GITHUB_HEAD_REF") == "fix/p2-neon-parent-attestation-20261201":
             allowed={".github/workflows/agency-p2-runtime.yml", "scripts/validation/agency-p2-runtime.py"}
+          if os.environ.get("GITHUB_HEAD_REF") == "infra/p2-custody-main-dispatch-20261202":
+            allowed={".github/workflows/agency-p2-runtime.yml", ".github/workflows/agency-p2-custody.yml", "docs/peos/p2-custody-main-executor.md", "scripts/validation/agency-p2-custody.py", "scripts/validation/agency_p2_custody_binding.py", "scripts/validation/agency_p2_custody_binding_test.py"}
           assert changed and changed <= allowed, "EXECUTOR_SCOPE_CHANGED: "+repr(sorted(changed - allowed))
           print("PASS_EXECUTOR_ONLY_NO_OPERATIONAL_MODULES")
           PY
       - name: Validate P2 binding and migration-history contract
         run: python3 scripts/validation/agency-p2-runtime.py selftest
+      - name: Validate independent P2 custody contract
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202'
+        run: |
+          python3 scripts/validation/agency_p2_custody_binding_test.py
+          python3 scripts/validation/agency-p2-custody.py selftest
       - name: Compile Python and shell scripts
         run: |
-          python3 -m py_compile scripts/validation/agency-p2-runtime.py scripts/validation/agency-toolchain-handoff.py
+          python3 -m py_compile scripts/validation/agency-p2-runtime.py scripts/validation/agency-p2-custody.py scripts/validation/agency_p2_custody_binding.py scripts/validation/agency_p2_custody_binding_test.py scripts/validation/agency-toolchain-handoff.py
           bash -n scripts/validation/agency-custody-audit.sh scripts/validation/agency-install-tool.sh scripts/validation/agency-pg19-candidate.sh
           git diff --check
   infrastructure-tooling:
-    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201')
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -86,10 +93,22 @@ jobs:
           assert "set -x" not in script
           assert "PGPASSWORD" in script and "--env-file" in script
           assert "print(child.stderr" not in script and "print(child.stdout" not in script
+          custody=Path(".github/workflows/agency-p2-custody.yml").read_text()
+          custody_script=Path("scripts/validation/agency-p2-custody.py").read_text()
+          assert "workflow_dispatch:" in custody and "refs/heads/main" in custody
+          assert "environment: AGENCY-Backup-Custody" in custody
+          assert "environment: AGENCY-B2-Readback" in custody
+          assert "environment: AGENCY-Restore-Validation" in custody
+          assert "secrets.AGENCY_BACKUP_DATABASE_URL" in custody
+          assert "secrets.AGENCY_RESTORE_DATABASE_URL" in custody
+          assert "vars.AGENCY_B2_WRITE_KEY_ID" in custody and "vars.AGENCY_B2_READ_KEY_ID" in custody
+          assert "vars.AGENCY_B2_RESTORE_KEY_ID" in custody
+          assert "sslmode=verify-full" in custody_script and "channel_binding=require" in custody_script
+          assert "set -x" not in custody_script
           print("PASS_PROTECTED_SECRET_BOUNDARY")
           PY
   auth0-neon-e2e:
-    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201')
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
