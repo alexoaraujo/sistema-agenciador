@@ -116,6 +116,20 @@ def source_guard(migration_sha):
         roles=ARRAY[current_user::name] AND cmd='SELECT' AND qual='true' AND permissive='PERMISSIVE'),false)
         FROM pg_policies WHERE schemaname='agency' AND policyname='backup_snapshot_read')
       AND NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='agency' AND permissive='RESTRICTIVE')
+      AND (SELECT count(*)=36 AND coalesce(bool_and(permissive='PERMISSIVE'),false)
+        FROM pg_policies WHERE schemaname='agency')
+      AND has_schema_privilege(current_user,'agency','USAGE')
+      AND (SELECT pg_get_userbyid(nspowner)='agenciador_owner'
+        FROM pg_namespace WHERE nspname='agency')
+      AND (SELECT rolcanlogin FROM pg_roles WHERE rolname=current_user)
+      AND (SELECT count(*)=1 AND coalesce(bool_and(pg_get_userbyid(c.relowner)='agenciador_owner'
+        AND has_sequence_privilege(current_user,c.oid,'SELECT')
+        AND NOT has_sequence_privilege(current_user,c.oid,'USAGE')
+        AND NOT has_sequence_privilege(current_user,c.oid,'UPDATE')),false)
+        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname='agency' AND c.relkind='S')
+      AND EXISTS(SELECT 1 FROM agency.companies WHERE name='PEOS P2 SYNTHETIC')
+      AND (SELECT coalesce(sum(signed_cents),0)=0 FROM agency.commission_ledger)
       AND NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
         WHERE n.nspname='agency' AND c.relkind='S'
           AND (NOT has_sequence_privilege(current_user,c.oid,'SELECT')
@@ -136,6 +150,8 @@ def source_guard(migration_sha):
 def restore_guard(migration_sha):
     return """SELECT current_setting('server_version_num')::int/10000=19
       AND current_database()='agenciador_restore_db'
+      AND (SELECT pg_get_userbyid(nspowner)='agenciador_owner'
+        FROM pg_namespace WHERE nspname='agency')
       AND session_user='agenciador_restore_login' AND current_user='agenciador_owner'
       AND pg_has_role(session_user,'agenciador_owner','SET')
       AND (SELECT NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb
@@ -151,6 +167,9 @@ def restore_guard(migration_sha):
       AND NOT pg_has_role(session_user,'neon_superuser','MEMBER')
       AND (SELECT count(*)=10 FROM pg_policies WHERE schemaname='agency' AND policyname='backup_snapshot_read'
         AND roles=ARRAY['agenciador_backup_login']::name[] AND cmd='SELECT' AND qual='true')
+      AND (SELECT count(*)=36 AND coalesce(bool_and(permissive='PERMISSIVE'),false)
+        FROM pg_policies WHERE schemaname='agency')
+      AND NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='agency' AND permissive='RESTRICTIVE')
       AND has_table_privilege('agenciador_audit_reader','agency.audit_events','SELECT')
       AND has_table_privilege('agenciador_audit_reader','agency.schema_migrations','SELECT')
       AND NOT has_table_privilege('agenciador_runtime','agency.audit_events','SELECT')
@@ -167,6 +186,14 @@ def restore_guard(migration_sha):
         'freights','loads','owner_identity','schema_migrations','vehicles']::text[]
         FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
         WHERE n.nspname='agency' AND c.relkind='r')
+      AND (SELECT count(*)=1 AND coalesce(bool_and(pg_get_userbyid(c.relowner)='agenciador_owner'
+        AND has_sequence_privilege('agenciador_backup_login',c.oid,'SELECT')
+        AND NOT has_sequence_privilege('agenciador_backup_login',c.oid,'USAGE')
+        AND NOT has_sequence_privilege('agenciador_backup_login',c.oid,'UPDATE')),false)
+        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname='agency' AND c.relkind='S')
+      AND EXISTS(SELECT 1 FROM agency.companies WHERE name='PEOS P2 SYNTHETIC')
+      AND (SELECT coalesce(sum(signed_cents),0)=0 FROM agency.commission_ledger)
       AND (SELECT count(*)=5 AND coalesce(bool_and(roles=ARRAY['agenciador_runtime']::name[]
         AND cmd='SELECT' AND qual='agency.is_owner()'),false)
         FROM pg_policies WHERE schemaname='agency' AND tablename IN
