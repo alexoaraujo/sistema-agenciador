@@ -58,7 +58,7 @@ The workflow used distinct B2 write, readback, and restore credentials. The data
 
 The current protected custody workflow still references the source and restore branch IDs, endpoint IDs, lease timestamps, and their corresponding database URL secrets. Those dependencies were exercised successfully by run 46830445452. Deleting either branch before lease expiry or before replacing the corresponding variables and secrets would break the current workflow. Preserve both until automatic lease expiry at `2026-12-03T00:00:00Z`; then perform read-only verification that the branches and endpoints have disappeared.
 
-The runtime branch and endpoint are a separate dependency for `AGENCY-P2-Runtime-Preflight`. The PR-head runtime workflow run completed only its offline binding-contract job; the protected probe was skipped. Preserve the runtime branch until a real protected probe and zero-residue verification are complete.
+The runtime branch and endpoint are a separate dependency for `AGENCY-P2-Runtime-Preflight`. Historical protected probe run `46756584496` passed on main SHA `a5847e81a5efb013e95cdc955e156056e2e1d81e`, but used the previous lease expiry `2026-12-01T23:32:30Z`. The PR-head runtime workflow run completed only its offline binding-contract job; the protected probe was skipped. Preserve the runtime branch until a fresh protected probe validates the current `2026-12-03T00:00:00Z` lease and zero-residue verification is complete.
 
 ## Legacy restore branch cleanup — complete
 
