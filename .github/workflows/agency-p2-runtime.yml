@@ -56,6 +56,24 @@ jobs:
           PY
       - name: Validate P2 binding and migration-history contract
         run: python3 scripts/validation/agency-p2-runtime.py selftest
+      - name: Verify committed migrations against the protected executor
+        if: hashFiles('db/migrations.sha256.json') != ''
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, pathlib, runpy
+          root = pathlib.Path.cwd()
+          expected = runpy.run_path("scripts/validation/agency-p2-runtime.py")["manifest_contract"]()
+          manifest = json.loads((root / "db/migrations.sha256.json").read_text())
+          assert set(manifest) == set(expected), "MIGRATION_VERSION_MISMATCH"
+          for version, digest in expected.items():
+              entry = manifest[version]
+              path = pathlib.PurePosixPath(entry["file"])
+              assert len(path.parts) == 3 and path.parts[:2] == ("db", "migrations")
+              assert path.name.startswith(version + "_") and path.suffix == ".sql"
+              assert entry["sha256"] == digest
+              assert hashlib.sha256((root / path).read_bytes()).hexdigest() == digest
+          print("PASS_EXECUTOR_MIGRATION_SOURCE_HASHES")
+          PY
       - name: Validate independent P2 custody contract
         if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202'
         run: |
