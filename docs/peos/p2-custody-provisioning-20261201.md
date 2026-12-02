@@ -48,7 +48,7 @@ New executor: `scripts/validation/agency-p2-custody.py`
 
 At this PR head, the workflow and executor are committed only to the PR #12 branch (base `feat/p0-domain-foundation`), not to protected `main`. Its `workflow_dispatch` cannot run against protected environments until the workflow is separately reviewed and made available on `main`. PR CI validates only the secretless self-test; it does not access B2 or Neon environment secrets.
 
-The executor is separate from the legacy `agency-external-backup.py`. It requires:
+The executor is separate from the legacy `agency-external-backup.py`. The legacy workflow `.github/workflows/agency-external-backup.yml` is retired in this PR branch; its script remains only for secretless compatibility tests. The new P2 workflow is the only candidate for a live P2 custody run. It requires:
 1. exact main SHA and the approved migration source SHA;
 2. Neon metadata readback for source and restore branches/endpoints;
 3. PostgreSQL URLs with `sslmode=verify-full` and `channel_binding=require`;
