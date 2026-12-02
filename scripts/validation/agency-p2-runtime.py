@@ -26,6 +26,18 @@ EXPECTED_MIGRATIONS = {
     "0007": "467abce310102540782b84a72a2d78f3c2566da31def033126b61af28abb9766",
 }
 
+RUNTIME_POLICY_QUERY = """SELECT count(*) = 5 AND count(DISTINCT tablename) = 5
+   AND coalesce(bool_and(
+       tablename IN ('companies','drivers','vehicles','loads','freights')
+       AND policyname = 'runtime_read' AND permissive = 'PERMISSIVE'
+       AND roles = ARRAY['agenciador_runtime']::name[] AND cmd = 'SELECT'
+       AND qual = 'agency.is_owner()' AND with_check IS NULL
+   ), false)
+FROM pg_catalog.pg_policies
+WHERE schemaname = 'agency'
+  AND roles && ARRAY['agenciador_runtime','agenciador_runtime_login','public']::name[]"""
+
+
 class PreflightBlocked(ValueError):
     """Only internally selected, non-sensitive reason codes may be emitted."""
 
@@ -204,13 +216,7 @@ SELECT
       ),false)
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
       WHERE n.nspname='agency' AND c.relkind='r')
- AND (SELECT count(*)=5 AND coalesce(bool_and(
-      roles=ARRAY['agenciador_runtime']::name[] AND cmd='SELECT' AND qual='agency.is_owner()'
-     ),false)
-     FROM pg_policies
-     WHERE schemaname='agency'
-       AND tablename IN ('companies','drivers','vehicles','loads','freights')
-       AND policyname='runtime_read')
+ AND ({RUNTIME_POLICY_QUERY})
  AND (SELECT count(*)=1 AND coalesce(bool_and(
       p.prosecdef AND p.provolatile='s'
       AND pg_get_userbyid(p.proowner)='agenciador_owner'

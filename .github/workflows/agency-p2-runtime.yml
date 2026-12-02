@@ -56,7 +56,8 @@ jobs:
           if os.environ.get("GITHUB_HEAD_REF") == "fix/p2-runtime-migration-check-binding-contract-20261202":
             allowed={".github/workflows/agency-p2-runtime.yml"}
           if os.environ.get("GITHUB_HEAD_REF") == "infra/p2-premerge-concurrency-20261202":
-            allowed={".github/workflows/agency-p2-runtime.yml", ".github/workflows/agency-neon-concurrency.yml", "scripts/validation/agency-neon-concurrency.py", "scripts/validation/agency-pg19-candidate.sh"}
+            allowed={".github/workflows/agency-p2-runtime.yml", ".github/workflows/agency-neon-concurrency.yml", "scripts/validation/agency-neon-concurrency.py", "scripts/validation/agency-pg19-candidate.sh",
+                     "scripts/validation/agency-p2-runtime.py", "scripts/validation/agency-p2-policy-fixture.py"}
           assert changed and changed <= allowed, "EXECUTOR_SCOPE_CHANGED: "+repr(sorted(changed - allowed))
           print("PASS_EXECUTOR_ONLY_NO_OPERATIONAL_MODULES")
           PY
@@ -152,6 +153,12 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/validation/agency-p2-runtime.py selftest
+      - name: Check runtime policy contract on isolated PostgreSQL
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/validation/agency-p2-policy-fixture.py | pg_virtualenv -t psql -Xq -v ON_ERROR_STOP=1
       - name: Verify committed migrations against the protected executor
         if: hashFiles('db/migrations.sha256.json') != ''
         run: |
