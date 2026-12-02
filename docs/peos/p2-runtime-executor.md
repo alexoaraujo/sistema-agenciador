@@ -45,7 +45,7 @@ Current owner-level readback on the runtime branch shows seven migration rows (`
 
 ## Protected probe execution — pending
 
-The workflow is already present on protected `main`. However, the PR #12 run `46786106407` completed only the offline `binding-contract` job; its `protected-probe` job was skipped. The PR #12 Foundation CI also skipped its Auth0 E2E jobs. Neither skipped job is a runtime or Auth0 E2E pass.
+The workflow is already present on protected `main`. A historical protected runtime probe passed in run `46756584496` on main SHA `a5847e81a5efb013e95cdc955e156056e2e1d81e`; it verified branch `br-delicate-hat-b6ge4zrf`, endpoint `ep-gentle-sunset-b62sb1h5`, the direct host, TLS/PG19, RLS, and the migration manifest. That probe used lease expiry `2026-12-01T23:32:30Z`, which has since been extended to `2026-12-03T00:00:00Z`; it is historical evidence, not an attestation for the current lease. The PR #12 run `46786106407` completed only the offline `binding-contract` job; its `protected-probe` job was skipped. The PR #12 Foundation CI also skipped its Auth0 E2E jobs. Neither skipped job is a runtime or Auth0 E2E pass. A fresh protected probe is still required for the current lease.
 
 Before dispatch:
 1. Re-read the `AGENCY-P2-Runtime-Preflight` Environment protection rules and exact variable names.
