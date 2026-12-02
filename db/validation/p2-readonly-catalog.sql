@@ -41,15 +41,25 @@ WITH expected(name, runtime_read, audit_read) AS (
       JOIN actual a ON a.name = e.name
     ) AS table_acl_rls,
     (
-      SELECT count(*) = 5 AND coalesce(bool_and(
-        roles = ARRAY['agenciador_runtime']::name[]
-        AND cmd = 'SELECT'
-        AND qual = 'agency.is_owner()'
-      ), false)
+      SELECT count(*) = 5
+        AND count(DISTINCT tablename) = 5
+        AND array_agg(tablename::text ORDER BY tablename::text) =
+          ARRAY['companies', 'drivers', 'freights', 'loads', 'vehicles']::text[]
+        AND coalesce(bool_and(
+          policyname = 'runtime_read'
+          AND permissive = 'PERMISSIVE'
+          AND roles = ARRAY['agenciador_runtime']::name[]
+          AND cmd = 'SELECT'
+          AND qual = 'agency.is_owner()'
+          AND with_check IS NULL
+        ), false)
       FROM pg_policies
       WHERE schemaname = 'agency'
-        AND tablename IN ('companies', 'drivers', 'vehicles', 'loads', 'freights')
-        AND policyname = 'runtime_read'
+        AND (
+          roles @> ARRAY['agenciador_runtime']::name[]
+          OR roles @> ARRAY['agenciador_runtime_login']::name[]
+          OR roles @> ARRAY['public']::name[]
+        )
     ) AS runtime_policies,
     (
       SELECT count(*) = 1 AND coalesce(bool_and(
