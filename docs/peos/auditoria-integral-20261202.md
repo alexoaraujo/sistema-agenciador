@@ -74,6 +74,8 @@ O backup B2 validou upload criptografado, readback independente, fingerprint, re
 | AUD-021 | MEDIUM | Configuração Next.js contém `X-Robots-Tag`, mas não foi comprovado baseline completo de CSP, `X-Content-Type-Options`, `Referrer-Policy` e `Permissions-Policy`. | OPEN — definir headers compatíveis com Auth0 e testar |
 | AUD-022 | MEDIUM | Backup/restore P2 valida o schema `agency`, dados, ACL e RLS; não comprova restauração integral de globals/roles/extensions e configuração do cluster Neon a partir de zero. | OPEN — ampliar DR antes de Production |
 
+| AUD-023 | HIGH | Os jobs protegidos P2 runtime e Neon concurrency executam somente por `workflow_dispatch` na main; em PR, `preflight`/`protected-probe` são ignorados. Assim, não há prova real das credenciais protegidas no SHA candidato antes da integração. | OPEN — criar Environment de validação isolado ou política de branch protegida para auditoria, sem expor secrets a forks |
+
 ## Readback Neon
 
 Projeto `shiny-waterfall-35503890`, PostgreSQL 19, região `sa-east-1`.
