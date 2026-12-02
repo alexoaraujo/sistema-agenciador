@@ -269,7 +269,7 @@ jobs:
           npm install --prefix "$PLAYWRIGHT_HOME" --save-exact --ignore-scripts playwright@1.65.1
           npm audit --prefix "$PLAYWRIGHT_HOME" --audit-level=high
           "$PLAYWRIGHT_HOME/node_modules/.bin/playwright" install --with-deps chromium
-      - name: Execute real Auth0 to Next.js to Neon HTTP 401, 403 and 200 tests
+      - name: Execute real Auth0 to Next.js to Neon P2 PG19 0007: 401, 403, 200 and five HTTP CRUD APIs
         env:
           BASE_URL: ${{ steps.deployment.outputs.base_url }}
           AUTH0_OWNER_USERNAME: ${{ secrets.AUTH0_OWNER_USERNAME }}
