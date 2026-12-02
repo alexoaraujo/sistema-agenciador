@@ -68,6 +68,6 @@ The previous restore branch `br-solitary-thunder-b6so48xo` and endpoint `ep-weat
 
 PR #12 remains open and draft, targeting `feat/p0-domain-foundation`. Its protected workflow file and binding contract match the corresponding main copies. The custody executor was aligned to the corrected main version after review found that the PR copy used the wrong RLS principal for restored fingerprint comparison and omitted backup-login ACL checks.
 
-The live custody run is evidence for protected `main`, not a live run of the PR head. The reconciled PR head `cac205d580c4db79f248209b67798db273229863` now has six successful GitHub Actions workflows and a successful Vercel Preview check. The PR protected runtime probe and Auth0 E2E were skipped and are not attestations. Human review and the fresh current-lease runtime/cleanup gates remain before integration.
+The live custody run is evidence for protected `main`, not a live run of the PR head. The latest reconciled PR head now has six successful GitHub Actions workflows and a successful Vercel Preview check. The PR protected runtime probe and Auth0 E2E were skipped and are not attestations. Human review and the fresh current-lease runtime/cleanup gates remain before integration.
 
 Production remains HOLD. No Production schema or data was changed by the custody run. The B2 backup object remains under its Compliance retention.
