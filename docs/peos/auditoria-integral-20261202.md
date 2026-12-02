@@ -52,17 +52,17 @@ O backup B2 validou upload criptografado, readback independente, fingerprint, re
 |---|---|---|---|
 | AUD-001 | HIGH | `DATABASE_URL` secreta global em Preview Vercel, sem `gitBranch`, coexistindo com cópia específica da branch. A credencial pode ficar disponível a outros deployments Preview. | OPEN — requer readback de dependências e remoção/rotação controlada |
 | AUD-002 | HIGH | Neon Production é branch padrão, mas `protected=false`; conexões públicas estão habilitadas, sem allowlist IP. | OPEN — alteração administrativa não executada |
-| AUD-003 | HIGH | Runtime preflight na main falhou nos runs `46838987351` e `46839362116` antes do protected-probe. O candidato PG19 continha BusyBox `1.37.0-r31`, com três achados HIGH de `CVE-2026-140044`; versão corrigida indicada: `1.37.0-r32`. | OPEN — atualização presente na PR #12, mas scan do candidato foi ignorado |
-| AUD-004 | HIGH | O workflow P2 emite um check chamado `auth0-neon-e2e` que pode ser ignorado por condição de branch. O mesmo contexto é requerido pelo ruleset main. Jobs ignorados podem contar como sucesso em checks obrigatórios. | FIX EM AUDIT BRANCH — renomeado para `p2-runtime-auth0-scope` |
+| AUD-003 | HIGH | Runtime preflight na main falhou nos runs `46838987351` e `46839362116` antes do protected-probe. O candidato PG19 continha BusyBox `1.37.0-r31`, com três achados HIGH de `CVE-2026-140044`; versão corrigida indicada: `1.37.0-r32`. | FIX VERIFIED NA PR #27 — scan do candidato atualizado encontrou zero vulnerabilidades; main ainda permanece no SHA afetado até integração controlada e protected-probe |
+| AUD-004 | HIGH | O workflow P2 emitia um check chamado `auth0-neon-e2e` que podia ser ignorado por condição de branch. O mesmo contexto é requerido pelo ruleset main. Jobs ignorados podem contar como sucesso em checks obrigatórios. | FIX VERIFIED NA PR #27 — renomeado para `p2-runtime-auth0-scope`; check de escopo separado do E2E obrigatório |
 | AUD-005 | HIGH | Não existe backup Production recorrente. O workflow B2 atual é manual (`workflow_dispatch`) e valida branch sintética; não constitui DR operacional de Production. Neon history retention observada: 6 horas. | OPEN — requer desenho e credenciais dedicadas |
 | AUD-006 | HIGH | Funções de recebimento e estorno de comissão existem no banco, mas não há endpoints HTTP nem interface para liquidação. Fretes com comissão positiva não têm ciclo financeiro completo na UI. | OPEN — desenvolvimento funcional |
 | AUD-007 | HIGH | A comprovação de entrega guarda referência e SHA-256, mas não faz upload nem valida existência/integridade do objeto em B2. | OPEN — desenvolvimento funcional |
 | AUD-008 | MEDIUM | Três branches de validação P0 e respectivos endpoints permanecem sem expiração. A branch de concorrência contém `agenciador_backup_login` com senha definida e SELECT em nove tabelas sintéticas. | OPEN — decidir retenção/lease; não excluir automaticamente |
 | AUD-009 | MEDIUM | Protected-probe de concorrência Neon não foi comprovado; o workflow PR mais recente executou contrato estático e ignorou o probe protegido. | OPEN |
 | AUD-010 | MEDIUM | Helper `agency-b2-environments.sh` mantém hosts antigos, incluindo endpoint de restore ausente, e configuração de self-review incompatível com a política de mantenedor único. | OPEN — helper/documentação legados |
-| AUD-011 | MEDIUM | Guard runtime verificava nomes e atributos de funções, mas não rejeitava políticas adicionais atribuídas a runtime/PUBLIC. | FIX EM AUDIT BRANCH — conjunto exato de cinco políticas |
-| AUD-012 | MEDIUM | E2E tinha `primaryError` declarado no escopo errado; falhas no fluxo podiam mascarar a causa original durante cleanup. | FIX EM AUDIT BRANCH |
-| AUD-013 | MEDIUM | Helper de domínio permitia cancelamento após confirmação e aceitava booleano como comprovação de entrega, divergindo das regras PostgreSQL. | FIX EM AUDIT BRANCH |
+| AUD-011 | MEDIUM | Guard runtime verificava nomes e atributos de funções, mas não rejeitava políticas adicionais atribuídas a runtime/PUBLIC. | FIX VERIFIED NA PR #27 — conjunto exato de cinco políticas; readback SQL no runtime retornou todas as condições verdadeiras |
+| AUD-012 | MEDIUM | E2E tinha `primaryError` declarado no escopo errado; falhas no fluxo podiam mascarar a causa original durante cleanup. | FIX VERIFIED NA PR #27 — Foundation CI e 24 testes aprovados |
+| AUD-013 | MEDIUM | Helper de domínio permitia cancelamento após confirmação e aceitava booleano como comprovação de entrega, divergindo das regras PostgreSQL. | FIX VERIFIED NA PR #27 — Foundation CI e testes de regressão aprovados |
 | AUD-014 | MEDIUM | `owner-db.ts` mantém validação de conexão/schema menos estrita que o binding operacional e aceita perfis históricos 0005/0006. | OPEN — revisar sem quebrar endpoint de autorização |
 | AUD-015 | MEDIUM | O transporte da aplicação usa Neon serverless sobre HTTPS; o probe libpq separado comprova TLS/channel binding no probe, não no transporte HTTP da aplicação. | OPEN — distinção documentada |
 | AUD-016 | MEDIUM | MFA e políticas administrativas do tenant Auth0 não foram lidas diretamente; o E2E não testa MFA. | BLOCKED — readback administrativo indisponível |
@@ -104,7 +104,24 @@ O conector GitHub não permitiu leitura direta de Actions Environments, Environm
 - Check de escopo P2 renomeado para evitar colisão com o contexto obrigatório Auth0 E2E.
 - Actionlint passou a executar no job obrigatório `foundation` do Foundation CI e no job `infrastructure-tooling` do workflow P2 para todos os PRs.
 
-**Estado destas correções:** commits criados em branch isolada; aguardando execução dos workflows e revisão do diff. Nenhuma alteração em Production, Neon remoto, Vercel environment, Auth0 tenant ou B2 foi realizada por esta branch.
+**Estado destas correções:** validação automatizada concluída no SHA `3e3ae2a95d238deb6b2f91fcb70cf413b62c607d`, PR #27 aberta, `mergeable_state=clean`, sem integração. Nenhuma alteração em Production, Neon remoto, Vercel environment, Auth0 tenant ou B2 foi realizada por esta branch.
+
+### Resultados da PR #27
+
+| Workflow | Run | Resultado |
+|---|---:|---|
+| Foundation CI | `46871745046` | PASS — 24 testes, typecheck e build |
+| P0 financial concurrency and recovery | `46871744868` | PASS |
+| Agency backup contract | `46871745035` | PASS — scan PG19 candidato, 0 vulnerabilidades, restore sintético e cleanup |
+| Agency custody vulnerability audit | `46871745001` | PASS |
+| Agency Neon concurrency preflight | `46871744995` | PASS — binding contract; protected-probe SKIPPED |
+| Agency P2 direct runtime preflight | `46871744997` | PASS — actionlint, scan PG19 candidato e binding contract; protected-probe SKIPPED |
+
+O scan confirmou BusyBox `1.37.0-r32`, imagem Alpine 3.24.4 e zero vulnerabilidades reportadas no candidato PG19. O teste foi isolado e não ativou o candidato nem conectou a B2/Neon reais.
+
+O readback SQL no runtime P2 confirmou `exact_count=true`, `distinct_tables=true`, `exact_tables=true`, `exact_definition=true` e `policy_attestation=true`.
+
+**Limite da evidência:** os jobs `protected-probe` e o E2E Auth0 foram ignorados nesta PR empilhada por desenho dos gatilhos/ambientes. O E2E real continua comprovado separadamente no SHA da PR #2; o protected-probe Neon do SHA atual ainda não foi executado.
 
 ## Critérios para sair de BLOCKED
 
