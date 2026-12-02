@@ -208,7 +208,7 @@ async function assertDeniedOperationalRoutes(context, expected, label) {
     const write = await context.request.post(url,{headers,data:{},maxRedirects:0});
     assert.equal(write.status(),expected,label+" POST "+resource);
   }
-  console.log("PASS_DISABLED_OPERATIONAL_ROUTES_"+label+"_"+expected);
+  console.log("PASS_DENIED_OPERATIONAL_ROUTES_"+label+"_"+expected);
 }
 
 
@@ -297,7 +297,7 @@ async function runP2OperationalCrud(context) {
       }
     }
     if (failures.length) throw new Error("P2_FIXTURE_CLEANUP_FAILED_" + failures.join("_"));
-    console.log("PASS_P2_E2E_FIXTURE_CLEANUP");
+    console.log("PASS_P2_E2E_FIXTURES_ARCHIVED_OR_CANCELLED");
   };
 
   try {
