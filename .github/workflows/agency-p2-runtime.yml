@@ -9,6 +9,10 @@ on:
         description: Reviewed main executor SHA
         required: true
         type: string
+      candidate_merge_sha:
+        description: Exact current merge SHA of PR #12
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -196,10 +200,22 @@ jobs:
     timeout-minutes: 30
     outputs:
       manifest_sha: ${{ steps.audit.outputs.manifest_sha }}
+      candidate_merge_sha: ${{ steps.candidate.outputs.candidate_merge_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - id: candidate
+        name: Verify exact PR #12 merge SHA
+        env:
+          REQUESTED_CANDIDATE_SHA: ${{ inputs.candidate_merge_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$REQUESTED_CANDIDATE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git fetch --no-tags origin refs/pull/12/merge
+          actual="$(git rev-parse FETCH_HEAD)"
+          test "$actual" = "$REQUESTED_CANDIDATE_SHA"
+          printf 'candidate_merge_sha=%s\n' "$actual" >> "$GITHUB_OUTPUT"
       - id: audit
         run: bash scripts/validation/agency-custody-audit.sh "$RUNNER_TEMP/agency-toolchain"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -225,6 +241,10 @@ jobs:
       - env:
           AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.preflight.outputs.manifest_sha }}
         run: python3 scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/agency-toolchain"
+      - name: Record validated PR #12 merge SHA
+        env:
+          CANDIDATE_MERGE_SHA: ${{ needs.preflight.outputs.candidate_merge_sha }}
+        run: echo "Validated PR #12 merge SHA $CANDIDATE_MERGE_SHA"
       - env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
           AGENCY_P2_RUNTIME_DATABASE_URL: ${{ secrets.AGENCY_P2_RUNTIME_DATABASE_URL }}
