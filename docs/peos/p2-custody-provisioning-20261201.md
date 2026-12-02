@@ -11,12 +11,12 @@ Compute: direct, unpooled, read-write, 0.25 CU
 
 | Purpose | Branch ID | Endpoint ID | Host | Lease expiry (UTC) |
 |---|---|---|---|---|
-| Source | `br-polished-tooth-b6ke4bjm` | `ep-bold-pond-b6r2oaid` | `ep-bold-pond-b6r2oaid.c-2.sa-east-1.aws.neon.tech` | `2026-12-02T03:39:31Z` |
-| Restore | `br-quiet-dust-b6udb4oq` | `ep-frosty-star-b601os19` | `ep-frosty-star-b601os19.c-2.sa-east-1.aws.neon.tech` | `2026-12-02T03:39:37Z` |
+| Source | `br-polished-tooth-b6ke4bjm` | `ep-bold-pond-b6r2oaid` | `ep-bold-pond-b6r2oaid.c-2.sa-east-1.aws.neon.tech` | `2026-12-03T00:00:00Z` |
+| Restore | `br-quiet-dust-b6udb4oq` | `ep-frosty-star-b601os19` | `ep-frosty-star-b601os19.c-2.sa-east-1.aws.neon.tech` | `2026-12-03T00:00:00Z` |
 
 Both branches were read back as ready, non-default, unprotected direct children of Production. Both endpoints are read-write, active, disabled=false, and pooler_enabled=false.
 
-The runtime isolation reference at provisioning time was branch `br-delicate-hat-b6ge4zrf`, endpoint `ep-gentle-sunset-b62sb1h5`. Its lease is separate and expires at `2026-12-02T01:32:00Z`; it must be renewed/replaced before a later custody dispatch if it has expired.
+The runtime isolation reference at provisioning time was branch `br-delicate-hat-b6ge4zrf`, endpoint `ep-gentle-sunset-b62sb1h5`. Its lease is separate and expires at `2026-12-03T00:00:00Z`; it must be renewed/replaced before a later custody dispatch if it has expired.
 
 ## Source branch state
 
@@ -45,6 +45,8 @@ The inherited `agenciador_db` database copy was deleted from this restore-only b
 
 New workflow: `.github/workflows/agency-p2-custody.yml`  
 New executor: `scripts/validation/agency-p2-custody.py`
+
+The workflow and executor were published to protected `main` by PR #13, squash commit `445ffcd6a318656db688ce0aec30b28b018f1a65`. The main workflow is manual-dispatch only. PR #12 retains its feature-branch copy for contract verification; do not dispatch until all protected Environment credentials and live B2 key scopes are reconciled.
 
 At this PR head, the workflow and executor are committed only to the PR #12 branch (base `feat/p0-domain-foundation`), not to protected `main`. Its `workflow_dispatch` cannot run against protected environments until the workflow is separately reviewed and made available on `main`. PR CI validates only the secretless self-test; it does not access B2 or Neon environment secrets.
 
@@ -76,11 +78,11 @@ Add these variables to both Backup and Restore environments:
 | `AGENCY_P2_CUSTODY_SOURCE_BRANCH_ID` | `br-polished-tooth-b6ke4bjm` |
 | `AGENCY_P2_CUSTODY_SOURCE_ENDPOINT_ID` | `ep-bold-pond-b6r2oaid` |
 | `AGENCY_P2_CUSTODY_SOURCE_DB_HOST` | `ep-bold-pond-b6r2oaid.c-2.sa-east-1.aws.neon.tech` |
-| `AGENCY_P2_CUSTODY_SOURCE_LEASE_EXPIRES_AT` | `2026-12-02T03:39:31Z` |
+| `AGENCY_P2_CUSTODY_SOURCE_LEASE_EXPIRES_AT` | `2026-12-03T00:00:00Z` |
 | `AGENCY_P2_CUSTODY_RESTORE_BRANCH_ID` | `br-quiet-dust-b6udb4oq` |
 | `AGENCY_P2_CUSTODY_RESTORE_ENDPOINT_ID` | `ep-frosty-star-b601os19` |
 | `AGENCY_P2_CUSTODY_RESTORE_DB_HOST` | `ep-frosty-star-b601os19.c-2.sa-east-1.aws.neon.tech` |
-| `AGENCY_P2_CUSTODY_RESTORE_LEASE_EXPIRES_AT` | `2026-12-02T03:39:37Z` |
+| `AGENCY_P2_CUSTODY_RESTORE_LEASE_EXPIRES_AT` | `2026-12-03T00:00:00Z` |
 | `AGENCY_P2_RUNTIME_BRANCH_ID` | `br-delicate-hat-b6ge4zrf` |
 | `AGENCY_P2_RUNTIME_ENDPOINT_ID` | `ep-gentle-sunset-b62sb1h5` |
 
