@@ -101,10 +101,10 @@ Projeto `sistema-agenciador`:
 
 ### PR #27 e Vercel
 
-- PR #27: aberta, não integrada, `mergeable=true`, base `fix/p2-custody-binding-contract-20261201`, head `c9b665d677d81ca6a63c65fdf8ef4a3c10faacce`.
-- Os seis workflows associados ao SHA terminaram `success`: Foundation CI, backup contract, custody vulnerability audit, financial concurrency/recovery, Neon concurrency preflight e P2 direct runtime preflight.
-- Nos workflows P2 runtime e Neon concurrency, os jobs `preflight` e `protected-probe` foram `skipped`; portanto, não constituem PASS protegido.
-- Preview PR #27: deployment `dpl_Bu3WGryPgpsXzyj14v4oT2jtZe2e`, READY, SHA `c9b665d`.
+- PR #27: aberta, não integrada, base `fix/p2-custody-binding-contract-20261201`, head `7458a063d0a0b6121493f2a20e9c114c9022f2f7`; o estado de merge foi `clean` antes da atualização documental e deve ser relido após os checks atuais.
+- Os seis workflows associados ao SHA `7458a063` terminaram `success`: Foundation CI (`46875490736`), backup contract (`46875490537`), custody vulnerability audit (`46875490364`), financial concurrency/recovery (`46875490414`), Neon concurrency preflight (`46875490480`) e P2 direct runtime preflight (`46875490572`).
+- Nos workflows P2 runtime e Neon concurrency, os jobs `preflight` e `protected-probe` foram `skipped`; portanto, não constituem PASS protegido. O workflow P2 também marcou `p2-runtime-auth0-scope` como `skipped`, e o E2E Auth0 do Foundation CI foi `skipped` para esta PR de auditoria.
+- Preview PR #27: deployment `dpl_3Ae7V2DwiB5nyp9eXp578aZc6u1h`, READY, SHA `7458a063`.
 - Preview PR #12: deployment `dpl_8kyTeosvUnems5xwL7io5FfJpgdb`, READY, SHA `e61dabab` (branch `fix/p2-custody-binding-contract-20261201`).
 - Preview PR #2: deployment `dpl_8xwJ2ZWmjibTgvtBx6gREjvLNdjd`, READY, SHA `4e71bbb`.
 - Main permanece em `e35921a3e2ac7428782d26ecdae96d78b0e335f3`; PRs #2, #12 e #27 permanecem abertas e não integradas.
@@ -166,6 +166,12 @@ Readback sem descriptografar valores; `hiddenProductionEnvCount=0`.
 | `AUTH0_CLIENT_ID` | Preview | feat/p0-domain-foundation | encrypted |
 
 O código confirma que `lib/owner-db.ts` consome `DATABASE_URL` e `AGENCY_DB_HOST`; `lib/operational-binding.mjs` também valida essas variáveis em conjunto com os seis valores operacionais branch-scoped. A existência das cópias globais significa que outros Previews podem receber a credencial, mesmo que as flags operacionais e Auth0 estejam restritas à branch da fundação. Não remover/rotacionar sem análise de dependências e janela de mudança; recomendar remover o fallback global após provar que a branch da fundação funciona somente com suas cópias branch-scoped. Nenhuma variável foi alterada.
+
+### GitHub Environment — impedimento de readback/configuração
+
+O conector atual não expõe os endpoints de administração de Actions Environments; a leitura REST de `/actions/environments` e a página Settings/Environments não ficaram acessíveis. A conexão confirma permissão de repositório `admin=true`, mas não oferece operação de criação/edição de Environment. O Browser connector informou que não há contexto de navegador de origem conectado. Portanto, `AGENCY-P2-PreMerge-Probe` não foi criado nem atestado; os nomes `AGENCY-P2-Runtime-Preflight` e `AGENCY-Neon-Concurrency` são confirmados apenas no YAML, não no readback administrativo. É necessária sessão Work/browser autenticada ou ferramenta com administração de Environments.
+
+A branch P2 expira em `2026-12-03T00:00:00Z`, equivalente a **02/12/2026 às 21:00** no fuso `America/Sao_Paulo`. A automação read-only de admissão está habilitada para executar às **21:07 locais de 02/12** (00:07Z de 03/12), sete minutos após a expiração. Seu escopo foi ampliado para incluir PR #27 e inventário P0, sem alterações remotas.
 
 ## Limitações administrativas
 
