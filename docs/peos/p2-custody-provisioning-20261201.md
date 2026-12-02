@@ -95,3 +95,10 @@ Post-run Neon readback: one owner identity, seven migrations, zero active test c
 ## Single-maintainer release exception
 
 The sole repository maintainer is `alexoaraujo`; no second collaborator is available. The exception is recorded in `docs/peos/single-maintainer-release-policy.md`. It substitutes a documented maintainer responsibility decision for an unavailable independent reviewer, but it does not claim an independent approval or authorize a bypass. PR #12 remains unmerged until all technical gates and the scheduled post-expiry Neon/Vercel readback pass.
+
+
+## Post-correction PEOS readback
+
+Hardening SHA `f36065a3213b596e0d198e9c85f7ef3c73b6f1c9` passed all six GitHub Actions workflows and Vercel Preview. The audit report `docs/peos/p2-pr12-audit-20261202.md` records each run. The PR remains open and unmerged.
+
+The source, restore and runtime branches/endpoints were still present at the pre-expiry readback, with all leases set to `2026-12-03T00:00:00Z`. The read-only cleanup automation runs at `2026-12-03T00:07:00Z`. No manual deletion is authorized before expiry; no cleanup PASS is claimed until the automation confirms absence.

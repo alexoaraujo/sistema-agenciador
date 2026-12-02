@@ -56,3 +56,10 @@ The E2E fixtures were archived/cancelled rather than physically deleted, preserv
 ## Single-maintainer admission rule
 
 The project has no second collaborator. The maintainer exception is documented, but it does not convert an automated audit into an independent human review. It permits a technically eligible decision only after exact-SHA CI, security, custody, lease-cleanup, and evidence gates pass. No self-approval, fake reviewer, automatic merge, or Production bypass is permitted.
+
+
+## Post-correction verification
+
+Hardening SHA `f36065a3213b596e0d198e9c85f7ef3c73b6f1c9`: all six workflows passed (runs `46851552901`, `46851552926`, `46851552937`, `46851552881`, `46851553065`, `46851553054`) and Vercel Preview reached READY. The audit report contains the exact run links and results. The PR is open, mergeable, and unmerged.
+
+The three Neon leases remain active until `2026-12-03T00:00:00Z`; the scheduled read-only verification is `2026-12-03T00:07:00Z`. Cleanup is still pending. The single-maintainer exception is documented; it is not an independent review or a bypass.
