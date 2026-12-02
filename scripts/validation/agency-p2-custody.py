@@ -94,6 +94,11 @@ def baseline_sql():
     ]
     return "SELECT jsonb_object_agg(name,jsonb_build_array(n,digest)) FROM (" + " UNION ALL ".join(rows) + ") q;"
 
+def restore_fingerprint_sql():
+    # Match the source manifest's RLS principal. agenciador_owner intentionally
+    # has no SELECT policy on agency.audit_events.
+    return "SET ROLE agenciador_backup_login; " + baseline_sql()
+
 def history_guard(migration_sha):
     expected = json.dumps(EXPECTED_MIGRATIONS, sort_keys=True)
     return ("(SELECT count(*)=7 AND count(DISTINCT source_commit)=1 "
@@ -154,6 +159,21 @@ def restore_guard(migration_sha):
         FROM pg_namespace WHERE nspname='agency')
       AND session_user='agenciador_restore_login' AND current_user='agenciador_owner'
       AND pg_has_role(session_user,'agenciador_owner','SET')
+      AND pg_has_role(session_user,'agenciador_backup_login','SET')
+      AND (SELECT NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb
+        AND NOT rolreplication AND NOT rolinherit AND rolcanlogin
+        FROM pg_roles WHERE rolname='agenciador_backup_login')
+      AND (SELECT count(*)=10 AND coalesce(bool_and(
+        has_table_privilege('agenciador_backup_login',c.oid,'SELECT')
+        AND NOT has_table_privilege('agenciador_backup_login',c.oid,'INSERT,UPDATE,DELETE,TRUNCATE')),false)
+        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname='agency' AND c.relkind='r')
+      AND (SELECT count(*)=1 AND coalesce(bool_and(
+        has_sequence_privilege('agenciador_backup_login',c.oid,'SELECT')
+        AND NOT has_sequence_privilege('agenciador_backup_login',c.oid,'USAGE')
+        AND NOT has_sequence_privilege('agenciador_backup_login',c.oid,'UPDATE')),false)
+        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname='agency' AND c.relkind='S')
       AND (SELECT NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb
         AND NOT rolreplication AND NOT rolinherit AND rolcanlogin
         FROM pg_roles WHERE rolname='agenciador_restore_login')
@@ -533,6 +553,7 @@ def restore(tmp):
           AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp%'
           AND c.relkind IN ('r','p','v','m','S','f'))
       AND pg_has_role(session_user,'agenciador_owner','SET')
+      AND pg_has_role(session_user,'agenciador_backup_login','SET')
       AND has_database_privilege('agenciador_owner',current_database(),'CREATE')
       AND has_database_privilege(session_user,current_database(),'CONNECT')
       AND NOT has_database_privilege('public',current_database(),'CONNECT')
@@ -550,7 +571,7 @@ def restore(tmp):
                                        "--no-owner", "--role=agenciador_owner",
                                        "--dbname=agenciador_restore_db"])
     call(args, data=(tmp / "agency.dump").read_bytes(), child_env=child, timeout=900)
-    restored = json.loads(psql(config, "SET ROLE agenciador_owner; " + baseline_sql()))
+    restored = json.loads(psql(config, restore_fingerprint_sql()))
     require(restored == manifest["tables"], "RESTORED_DATA_FINGERPRINT_MISMATCH")
     require(psql(config, "SET ROLE agenciador_owner; " + restore_guard(binding["migration_sha"])) == "t",
             "RESTORED_PG19_RLS_ACL_LEDGER_DELIVERY_GUARD")
@@ -575,6 +596,11 @@ def selftest():
     restore, restore_meta = sample("restore", "br-bbbbbbbb", "ep-bbbbbbbb")
     validate_pair(source, restore, "br-cccccccc", "ep-cccccccc", "a" * 40, "a" * 40,
                   "8a7947fc7b40fe62a3191d4c67e1306a8061f7ae", source_meta, restore_meta, now)
+    fingerprint_sql = restore_fingerprint_sql()
+    require(fingerprint_sql.startswith("SET ROLE agenciador_backup_login; "),
+            "SELFTEST_RESTORE_FINGERPRINT_ROLE")
+    require(all("agency." + table in fingerprint_sql for table in TABLES),
+            "SELFTEST_RESTORE_FINGERPRINT_TABLES")
     for host, database, user in ((source.host, "agenciador_db", "agenciador_backup_login"),
                                  (restore.host, "agenciador_restore_db", "agenciador_restore_login")):
         url = "postgresql://" + user + ":synthetic@" + host + "/" + database + "?sslmode=verify-full&channel_binding=require"
