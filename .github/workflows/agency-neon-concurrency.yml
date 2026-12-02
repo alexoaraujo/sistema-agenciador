@@ -91,7 +91,7 @@ jobs:
       - name: Record validated PR #12 merge SHA
         env:
           CANDIDATE_MERGE_SHA: ${{ needs.preflight.outputs.candidate_merge_sha }}
-        run: echo "Validated PR #12 merge SHA $CANDIDATE_MERGE_SHA"
+        run: printf 'validated candidate merge SHA: %s\n' "$CANDIDATE_MERGE_SHA"
       - env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
           AGENCY_NEON_CONCURRENCY_DATABASE_URL: ${{ secrets.AGENCY_NEON_CONCURRENCY_DATABASE_URL }}
