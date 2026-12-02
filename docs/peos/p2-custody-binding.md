@@ -28,7 +28,7 @@ The retired legacy restore branch `br-solitary-thunder-b6so48xo` and endpoint `e
 ## Remaining gates
 
 - Source and restore branches are still referenced by the current protected custody workflow and its Environment variables/secrets. Keep them until their leases expire at `2026-12-03T00:00:00Z`, or until a replacement lease and matching URL/variable configuration has been validated. Do not delete them early.
-- The runtime branch `br-delicate-hat-b6ge4zrf` and endpoint `ep-gentle-sunset-b62sb1h5` remain dedicated to `AGENCY-P2-Runtime-Preflight`. The PR-head runtime workflow run skipped the protected probe; do not treat that as a runtime attestation. Preserve this branch until the protected probe and subsequent zero-residue verification complete.
+- The runtime branch `br-delicate-hat-b6ge4zrf` and endpoint `ep-gentle-sunset-b62sb1h5` remain dedicated to `AGENCY-P2-Runtime-Preflight`. Historical protected probe run `46756584496` passed, but it used the previous lease expiry `2026-12-01T23:32:30Z`. The PR-head runtime workflow run skipped the protected probe; neither is a current-lease attestation. Preserve this branch until a fresh protected probe for the `2026-12-03T00:00:00Z` lease and subsequent zero-residue verification complete.
 - Re-run all required PR checks after the executor alignment, review the reconciled 8-file diff, and keep PR #12 in draft until the gates and review are complete.
 
 No Production promotion, operational module release, or PR #2 merge is authorized by this work. Production remains HOLD.
