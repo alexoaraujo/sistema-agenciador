@@ -22,14 +22,16 @@ Region: sa-east-1
 
 | Purpose | Branch | Endpoint | Database | Lease expiry (UTC) |
 |---|---|---|---|---|
-| Source | br-polished-tooth-b6ke4bjm | ep-bold-pond-b6r2oaid | agenciador_db | 2026-12-02T03:39:31Z |
-| Restore | br-quiet-dust-b6udb4oq | ep-frosty-star-b601os19 | agenciador_restore_db | 2026-12-02T03:39:37Z |
+| Source | br-polished-tooth-b6ke4bjm | ep-bold-pond-b6r2oaid | agenciador_db | 2026-12-03T00:00:00Z |
+| Restore | br-quiet-dust-b6udb4oq | ep-frosty-star-b601os19 | agenciador_restore_db | 2026-12-03T00:00:00Z |
 
 Both endpoints are direct, read-write, unpooled and active. The restore database owner is agenciador_db_owner; the connection login is agenciador_restore_login. The source connection login is agenciador_backup_login.
 
-The separate runtime-isolation reference currently reads branch br-delicate-hat-b6ge4zrf and endpoint ep-gentle-sunset-b62sb1h5, lease expiry 2026-12-02T01:32:00Z. It is used only as a distinct-ID reference by this executor, not as a database connection. Refresh this reference in the GitHub Environment before dispatch if its lease has expired. Do not substitute any branch or endpoint in the legacy denylist.
+The separate runtime-isolation reference currently reads branch br-delicate-hat-b6ge4zrf and endpoint ep-gentle-sunset-b62sb1h5, lease expiry 2026-12-03T00:00:00Z. It is used only as a distinct-ID reference by this executor, not as a database connection. Refresh this reference in the GitHub Environment before dispatch if its lease has expired. Do not substitute any branch or endpoint in the legacy denylist.
 
 The source and restore leases must each have at least 90 minutes remaining when the workflow runs. Re-provision distinct branches/endpoints if they expire; do not reuse the legacy restore branch.
+
+On 2026-12-02, the source, restore and runtime-isolation branch leases were aligned to 2026-12-03T00:00:00Z. Update the matching GitHub Environment lease variables to this exact timestamp before dispatch; the executor compares the configured expiry with Neon metadata.
 
 ## Required GitHub Environment configuration
 
@@ -42,11 +44,11 @@ Variables:
 - AGENCY_P2_CUSTODY_SOURCE_BRANCH_ID=br-polished-tooth-b6ke4bjm
 - AGENCY_P2_CUSTODY_SOURCE_ENDPOINT_ID=ep-bold-pond-b6r2oaid
 - AGENCY_P2_CUSTODY_SOURCE_DB_HOST=ep-bold-pond-b6r2oaid.c-2.sa-east-1.aws.neon.tech
-- AGENCY_P2_CUSTODY_SOURCE_LEASE_EXPIRES_AT=2026-12-02T03:39:31Z
+- AGENCY_P2_CUSTODY_SOURCE_LEASE_EXPIRES_AT=2026-12-03T00:00:00Z
 - AGENCY_P2_CUSTODY_RESTORE_BRANCH_ID=br-quiet-dust-b6udb4oq
 - AGENCY_P2_CUSTODY_RESTORE_ENDPOINT_ID=ep-frosty-star-b601os19
 - AGENCY_P2_CUSTODY_RESTORE_DB_HOST=ep-frosty-star-b601os19.c-2.sa-east-1.aws.neon.tech
-- AGENCY_P2_CUSTODY_RESTORE_LEASE_EXPIRES_AT=2026-12-02T03:39:37Z
+- AGENCY_P2_CUSTODY_RESTORE_LEASE_EXPIRES_AT=2026-12-03T00:00:00Z
 - AGENCY_P2_RUNTIME_BRANCH_ID=br-delicate-hat-b6ge4zrf
 - AGENCY_P2_RUNTIME_ENDPOINT_ID=ep-gentle-sunset-b62sb1h5
 - AGENCY_B2_WRITE_KEY_ID (B2 write application-key ID)

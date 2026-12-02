@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   foundation:
-    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202')
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -49,6 +49,8 @@ jobs:
             allowed={".github/workflows/agency-p2-runtime.yml", "scripts/validation/agency-p2-runtime.py"}
           if os.environ.get("GITHUB_HEAD_REF") == "infra/p2-custody-main-dispatch-20261202":
             allowed={".github/workflows/agency-p2-runtime.yml", ".github/workflows/agency-p2-custody.yml", "docs/peos/p2-custody-main-executor.md", "scripts/validation/agency-p2-custody.py", "scripts/validation/agency_p2_custody_binding.py", "scripts/validation/agency_p2_custody_binding_test.py"}
+          if os.environ.get("GITHUB_HEAD_REF") == "docs/p2-custody-lease-refresh-20261202":
+            allowed={".github/workflows/agency-p2-runtime.yml", "docs/peos/p2-custody-main-executor.md"}
           assert changed and changed <= allowed, "EXECUTOR_SCOPE_CHANGED: "+repr(sorted(changed - allowed))
           print("PASS_EXECUTOR_ONLY_NO_OPERATIONAL_MODULES")
           PY
@@ -65,7 +67,7 @@ jobs:
           bash -n scripts/validation/agency-custody-audit.sh scripts/validation/agency-install-tool.sh scripts/validation/agency-pg19-candidate.sh
           git diff --check
   infrastructure-tooling:
-    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202')
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -108,7 +110,7 @@ jobs:
           print("PASS_PROTECTED_SECRET_BOUNDARY")
           PY
   auth0-neon-e2e:
-    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202')
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
