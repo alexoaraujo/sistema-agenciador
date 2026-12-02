@@ -59,7 +59,7 @@ O backup B2 validou upload criptografado, readback independente, fingerprint, re
 | AUD-007 | HIGH | A comprovação de entrega guarda referência e SHA-256, mas não faz upload nem valida existência/integridade do objeto em B2. | OPEN — desenvolvimento funcional |
 | AUD-008 | MEDIUM | Três branches de validação P0 e respectivos endpoints permanecem sem expiração. A branch de concorrência contém `agenciador_backup_login` com senha definida e SELECT em nove tabelas sintéticas. | OPEN — decidir retenção/lease; não excluir automaticamente |
 | AUD-009 | MEDIUM | Protected-probe de concorrência Neon não foi comprovado; o workflow PR mais recente executou contrato estático e ignorou o probe protegido. | OPEN |
-| AUD-010 | MEDIUM | Helper `agency-b2-environments.sh` mantém hosts antigos, incluindo endpoint de restore ausente, e configuração de self-review incompatível com a política de mantenedor único. | OPEN — helper/documentação legados |
+| AUD-010 | MEDIUM | Helper `agency-b2-environments.sh` mantinha hosts antigos, incluindo endpoint de restore ausente, e uma rotina de provisionamento incompatível com o readback atual. | MITIGATED ON PR #27 — o modo mutável `--apply` foi removido; `--plan` e `--self-test` são somente leitura. O readback atual dos Environments continua obrigatório antes de qualquer provisionamento futuro. |
 | AUD-011 | MEDIUM | Guard runtime verificava nomes e atributos de funções, mas não rejeitava políticas adicionais atribuídas a runtime/PUBLIC. | FIX VERIFIED NA PR #27 — conjunto exato de cinco políticas; readback SQL no runtime retornou todas as condições verdadeiras |
 | AUD-012 | MEDIUM | E2E tinha `primaryError` declarado no escopo errado; falhas no fluxo podiam mascarar a causa original durante cleanup. | FIX VERIFIED NA PR #27 — Foundation CI e 24 testes aprovados |
 | AUD-013 | MEDIUM | Helper de domínio permitia cancelamento após confirmação e aceitava booleano como comprovação de entrega, divergindo das regras PostgreSQL. | FIX VERIFIED NA PR #27 — Foundation CI e testes de regressão aprovados |
@@ -71,7 +71,7 @@ O backup B2 validou upload criptografado, readback independente, fingerprint, re
 
 | AUD-019 | HIGH | O guard verifica existência, owner, SECURITY DEFINER, search_path e privilégios das funções, mas não compara hashes dos corpos SQL das funções críticas com manifesto confiável. Uma alteração direta de `prosrc` pode não ser detectada pela attestation atual. | OPEN — criar manifesto de hashes de funções e validar no probe |
 | AUD-020 | MEDIUM | APIs de criação não implementam chave de idempotência; listagens têm limite de 100 registros sem paginação/cursor, e não há rate limiting na camada HTTP. | OPEN — hardening de APIs |
-| AUD-021 | MEDIUM | Configuração Next.js contém `X-Robots-Tag`, mas não foi comprovado baseline completo de CSP, `X-Content-Type-Options`, `Referrer-Policy` e `Permissions-Policy`. | OPEN — definir headers compatíveis com Auth0 e testar |
+| AUD-021 | MEDIUM | O baseline HTTP não incluía todos os headers de proteção e não tinha teste de resposta real. | PARTIAL FIX VERIFIED ON PR #27 SHA `055450020c4250a7e8ce74aa4b4034319f8286cb` — `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `X-Robots-Tag` e `Cache-Control: no-store` foram configurados e verificados no smoke test HTTP. CSP e HSTS permanecem deliberadamente pendentes de nonce/Auth0 compatibility e revisão de domínio Production. |
 | AUD-022 | MEDIUM | Backup/restore P2 valida o schema `agency`, dados, ACL e RLS; não comprova restauração integral de globals/roles/extensions e configuração do cluster Neon a partir de zero. | OPEN — ampliar DR antes de Production |
 
 | AUD-023 | HIGH | Os jobs protegidos P2 runtime e Neon concurrency executam somente por `workflow_dispatch` na main; em PR, `preflight`/`protected-probe` são ignorados. Assim, não há prova real das credenciais protegidas no SHA candidato antes da integração. | OPEN — criar Environment de validação isolado ou política de branch protegida para auditoria, sem expor secrets a forks |
@@ -223,3 +223,31 @@ O readback SQL no runtime P2 confirmou `exact_count=true`, `distinct_tables=true
 10. Reexecutar regressão integral e emitir nova decisão PEOS.
 
 **Decisão:** manter PR #2 e PR #12 abertas, Production em HOLD e não realizar integração até que os bloqueios sejam comprovadamente resolvidos.
+
+## Atualização complementar — hardening da branch de auditoria
+
+**SHA verificado:** `055450020c4250a7e8ce74aa4b4034319f8286cb`  
+**Branch:** `audit/p0-integral-20261202`
+
+### Alterações
+
+- Headers HTTP de segurança adicionados no Next.js e `Cache-Control: no-store` aplicado às rotas privadas e de autenticação.
+- Foundation CI passou com o teste HTTP real `PASS_PRIVATE_HTTP_SECURITY_HEADERS_AND_NO_STORE`.
+- Helper B2 legado convertido para modo somente leitura; o CI confirmou `PASS_LEGACY_B2_HELPER_APPLY_BLOCKED`.
+- README, `.gitignore`, `.env.example` e documentação B2 atualizados.
+- Nenhuma credencial, Environment, branch Neon, objeto B2 ou deployment Production foi alterado.
+
+### Revalidação no SHA exato
+
+| Workflow | Execução | Resultado |
+|---|---:|---|
+| Foundation CI | 46961704944 | PASS |
+| Agency Backup Contract | 46961705047 | PASS |
+| Agency Custody Vulnerability Audit | 46961704955 | PASS |
+| Agency Neon Concurrency preflight | 46961704975 | PASS — binding contract; protected-probe SKIPPED |
+| Agency P2 Direct Runtime preflight | 46961704979 | PASS — binding, actionlint e scan PG19; protected-probe SKIPPED |
+| P0 Financial Concurrency and Recovery | 46961705011 | PASS |
+
+O Preview Vercel do SHA exato chegou a `READY`. Os jobs protegidos ignorados em eventos de PR não foram contabilizados como probes reais.
+
+**Decisão:** as melhorias de higiene e headers estão verificadas nesta branch. Os achados de idempotência, cursor pagination, hash de funções críticas, MFA, liquidação financeira, custódia real de comprovantes, Production DR e probes protegidos no SHA candidato continuam abertos. PR #27 permanece aberta; PR #12 e PR #2 não foram integradas; Production permanece em HOLD.
