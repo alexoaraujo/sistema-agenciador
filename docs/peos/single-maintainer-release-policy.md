@@ -4,7 +4,7 @@
 **Mantenedor único:** `alexoaraujo`  
 **Permissão verificada:** Admin  
 **Registro:** 2026-12-02  
-**Estado:** política operacional registrada no PR #12; aceite final do mantenedor permanece explícito e separado
+**Estado:** política aceita explicitamente pelo mantenedor em 2026-12-02; elegibilidade de integração permanece condicionada aos gates e à limpeza pós-expiração
 
 ## 1. Contexto e objetivo
 
@@ -63,3 +63,18 @@ Só será reavaliada depois da PR #12, com CI e Preview no SHA exato, E2E Auth0 
 ## 6. Registro de decisão
 
 A auditoria de PR #12 e as correções identificadas estão documentadas em `docs/peos/p2-pr12-audit-20261202.md`. A evidência de leases e a verificação pós-expiração são registradas separadamente. Nenhuma PR é integrada por este documento.
+
+
+## 7. Aceite explícito do mantenedor
+
+Em 2026-12-02, o mantenedor respondeu **“sim”** à solicitação de aceitação formal da política, incluindo expressamente:
+
+- assumir a responsabilidade pela decisão técnica de release;
+- não criar aprovações fictícias, autoaprovação ou revisores inexistentes;
+- preservar integralmente as proteções de branch, Environments, OIDC, TLS, RLS, ACL e gates de segurança;
+- manter a decisão de integração manual, explícita e separada da conclusão dos testes;
+- manter Production em HOLD até autorização específica e gates completos.
+
+Este registro documenta a confirmação afirmativa fornecida pelo mantenedor nesta conversa. Não é assinatura criptográfica nem aprovação independente do GitHub. O aceite refere-se à política de governança e não constitui autorização de merge, bypass, exclusão de recursos, migration ou deploy em Production.
+
+**Consequência operacional:** a exceção documental `SINGLE_MAINTAINER` está aceita. A PR #12 continua em `TECHNICAL_HOLD` até o readback pós-expiração Neon/Vercel e a comprovação dos demais gates de admissão.
