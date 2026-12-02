@@ -2,7 +2,7 @@
 
 This PR carries the offline source/restore/runtime binding contract, its regression tests, the protected custody workflow/executor copy, and retirement of the legacy backup workflow. The live custody run was executed separately from protected `main`; it is not a live execution of the PR head.
 
-The protected main workflow completed successfully on `e35921a3e2ac7428782d26ecdae96d78b0e335f3` in run [46830445452](https://github.com/alexoaraujo/sistema-agenciador/actions/runs/46830445452). The PR executor has now been aligned with the corrected main implementation for the restore fingerprint principal and the backup-login ACL guard. On head `cac205d580c4db79f248209b67798db273229863`, all six PR workflows and the Vercel Preview check passed. The PR runtime protected-probe and Auth0 E2E jobs were skipped because this is an infrastructure-only pull request; those skips are not attestations.
+The protected main workflow completed successfully on `e35921a3e2ac7428782d26ecdae96d78b0e335f3` in run [46830445452](https://github.com/alexoaraujo/sistema-agenciador/actions/runs/46830445452). The PR executor has now been aligned with the corrected main implementation for the restore fingerprint principal and the backup-login ACL guard. On the latest reconciled PR head, all six GitHub Actions workflows and the Vercel Preview check passed. The PR runtime protected-probe and Auth0 E2E jobs were skipped because this is an infrastructure-only pull request; those skips are not attestations.
 
 ## Isolation contract
 
