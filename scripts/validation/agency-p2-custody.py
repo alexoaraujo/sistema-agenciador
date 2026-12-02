@@ -116,7 +116,7 @@ def source_guard(migration_sha):
         roles=ARRAY[current_user::name] AND cmd='SELECT' AND qual='true' AND permissive='PERMISSIVE'),false)
         FROM pg_policies WHERE schemaname='agency' AND policyname='backup_snapshot_read')
       AND NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='agency' AND permissive='RESTRICTIVE')
-      AND (SELECT count(*)=36 AND coalesce(bool_and(permissive='PERMISSIVE'),false)
+      AND (SELECT count(*)=41 AND coalesce(bool_and(permissive='PERMISSIVE'),false)
         FROM pg_policies WHERE schemaname='agency')
       AND has_schema_privilege(current_user,'agency','USAGE')
       AND (SELECT pg_get_userbyid(nspowner)='agenciador_owner'
@@ -167,7 +167,7 @@ def restore_guard(migration_sha):
       AND NOT pg_has_role(session_user,'neon_superuser','MEMBER')
       AND (SELECT count(*)=10 FROM pg_policies WHERE schemaname='agency' AND policyname='backup_snapshot_read'
         AND roles=ARRAY['agenciador_backup_login']::name[] AND cmd='SELECT' AND qual='true')
-      AND (SELECT count(*)=36 AND coalesce(bool_and(permissive='PERMISSIVE'),false)
+      AND (SELECT count(*)=41 AND coalesce(bool_and(permissive='PERMISSIVE'),false)
         FROM pg_policies WHERE schemaname='agency')
       AND NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='agency' AND permissive='RESTRICTIVE')
       AND has_table_privilege('agenciador_audit_reader','agency.audit_events','SELECT')
