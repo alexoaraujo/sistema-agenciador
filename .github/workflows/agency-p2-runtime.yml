@@ -115,6 +115,10 @@ jobs:
           assert "environment: AGENCY-P2-PreMerge-Probe" in concurrency
           assert "environment: AGENCY-Neon-Concurrency" not in concurrency
           assert "secrets.AGENCY_NEON_CONCURRENCY_DATABASE_URL" in concurrency
+          assert "candidate_merge_sha:" in workflow and "refs/pull/12/merge" in workflow
+          assert "steps.candidate.outputs.candidate_merge_sha" in workflow
+          assert "candidate_merge_sha:" in concurrency and "refs/pull/12/merge" in concurrency
+          assert "steps.candidate.outputs.candidate_merge_sha" in concurrency
           assert "set -x" not in script
           assert "PGPASSWORD" in script and "--env-file" in script
           assert "print(child.stderr" not in script and "print(child.stdout" not in script
