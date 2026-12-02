@@ -29,6 +29,8 @@ Both endpoints are direct, read-write, unpooled and active. The restore database
 
 The separate runtime-isolation reference currently reads branch br-delicate-hat-b6ge4zrf and endpoint ep-gentle-sunset-b62sb1h5, lease expiry 2026-12-03T00:00:00Z. It is used only as a distinct-ID reference by this executor, not as a database connection. Refresh this reference in the GitHub Environment before dispatch if its lease has expired. Do not substitute any branch or endpoint in the legacy denylist.
 
+The protected runtime probe uses a separate GitHub Environment, `AGENCY-P2-Runtime-Preflight`. Its variables must independently match the current runtime-isolation binding: `AGENCY_P2_BRANCH_ID=br-delicate-hat-b6ge4zrf`, `AGENCY_P2_ENDPOINT_ID=ep-gentle-sunset-b62sb1h5`, `AGENCY_P2_DB_HOST=ep-gentle-sunset-b62sb1h5.c-2.sa-east-1.aws.neon.tech`, and `AGENCY_P2_LEASE_EXPIRES_AT=2026-12-03T00:00:00Z`. Keep the existing runtime URL and metadata-token secrets in that Environment; verify names and protection before dispatch. Updating Neon TTL does not update GitHub Environment variables automatically.
+
 The source and restore leases must each have at least 90 minutes remaining when the workflow runs. Re-provision distinct branches/endpoints if they expire; do not reuse the legacy restore branch.
 
 On 2026-12-02, the source, restore and runtime-isolation branch leases were aligned to 2026-12-03T00:00:00Z. Update the matching GitHub Environment lease variables to this exact timestamp before dispatch; the executor compares the configured expiry with Neon metadata.
