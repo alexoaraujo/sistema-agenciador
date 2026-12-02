@@ -67,7 +67,12 @@ O backup B2 validou upload criptografado, readback independente, fingerprint, re
 | AUD-015 | MEDIUM | O transporte da aplicação usa Neon serverless sobre HTTPS; o probe libpq separado comprova TLS/channel binding no probe, não no transporte HTTP da aplicação. | OPEN — distinção documentada |
 | AUD-016 | MEDIUM | MFA e políticas administrativas do tenant Auth0 não foram lidas diretamente; o E2E não testa MFA. | BLOCKED — readback administrativo indisponível |
 | AUD-017 | MEDIUM | Não há evidência de scan de secrets no histórico Git, SAST de código e auditoria automatizada de licenças. | OPEN |
-| AUD-018 | MEDIUM | Documentação de motoristas/veículos registra conferência, mas não controla datas de validade de CNH/CRLV nem armazena documentos. | OPEN — desenvolvimento funcional |
+| AUD-018 | MEDIUM | O modelo operacional não contempla identificadores e validade documental completos (CNPJ, CPF, CNH, RENAVAM, vencimentos de CNH/CRLV); a conferência atual é apenas timestamp. | OPEN — desenvolvimento funcional |
+
+| AUD-019 | HIGH | O guard verifica existência, owner, SECURITY DEFINER, search_path e privilégios das funções, mas não compara hashes dos corpos SQL das funções críticas com manifesto confiável. Uma alteração direta de `prosrc` pode não ser detectada pela attestation atual. | OPEN — criar manifesto de hashes de funções e validar no probe |
+| AUD-020 | MEDIUM | APIs de criação não implementam chave de idempotência; listagens têm limite de 100 registros sem paginação/cursor, e não há rate limiting na camada HTTP. | OPEN — hardening de APIs |
+| AUD-021 | MEDIUM | Configuração Next.js contém `X-Robots-Tag`, mas não foi comprovado baseline completo de CSP, `X-Content-Type-Options`, `Referrer-Policy` e `Permissions-Policy`. | OPEN — definir headers compatíveis com Auth0 e testar |
+| AUD-022 | MEDIUM | Backup/restore P2 valida o schema `agency`, dados, ACL e RLS; não comprova restauração integral de globals/roles/extensions e configuração do cluster Neon a partir de zero. | OPEN — ampliar DR antes de Production |
 
 ## Readback Neon
 
