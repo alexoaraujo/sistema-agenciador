@@ -78,6 +78,7 @@ else
     sleep 1
   done
   test "$(docker exec "$name" psql -XAt -U postgres -d agency_smoke -c "SELECT current_setting('server_version_num')::int/10000")" = 19
+  python3 scripts/validation/agency-neon-concurrency-fixture.py "$name"
   docker rm -fv "$name" >/dev/null
   test -z "$(docker ps -aq --filter "name=^/$name$")"
   name=""
