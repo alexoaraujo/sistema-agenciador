@@ -207,7 +207,7 @@ jobs:
           VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
         run: |
           node scripts/e2e/combined-admission.mjs github
-          node scripts/e2e/combined-admission.mjs vercel
+          node scripts/e2e/combined-admission.mjs vercel-completion
       - name: Remove local ephemeral token and identity files
         if: always()
         run: |

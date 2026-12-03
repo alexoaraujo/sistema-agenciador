@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { callbackSelftest } from "./combined-callback.mjs";
 const repo="alexoaraujo/sistema-agenciador";
 const branch="fix/peos-combined-p2-20261203";
 const base="https://sistema-agenciador-git-fix-peos-combined-p2-20261203-aoa4.vercel.app";
@@ -28,14 +29,16 @@ function protection(env,policies){
   check(policies.total_count===1 && policies.branch_policies?.length===1 &&
     policies.branch_policies[0].name==="main" && policies.branch_policies[0].type==="branch","E2E_MAIN_ONLY_POLICY_REJECTED");
 }
-function configured(e){
+function configured(e,phase="admission",now=Date.now()){
+  check(phase==="admission"||phase==="completion","E2E_LEASE_PHASE_REJECTED");
+  const minimum=phase==="admission"?45*60*1000:0;
   check(e.APP_BASE_URL===base && e.ENV_HEAD_SHA===e.CANDIDATE_HEAD_SHA &&
     e.ENV_MERGE_SHA===e.CANDIDATE_MERGE_SHA && e.ENV_DEPLOYMENT_ID===e.DEPLOYMENT_ID,"E2E_ENVIRONMENT_BINDING_REJECTED");
   const expiry=Date.parse(e.AGENCY_P2_LEASE_EXPIRES_AT||"");
   check(/^br-[a-z0-9-]{8,60}$/.test(e.AGENCY_P2_BRANCH_ID||"") && e.AGENCY_P2_BRANCH_ID!=="br-muddy-sound-b6kuslay" &&
     /^ep-[a-z0-9-]{8,60}$/.test(e.AGENCY_P2_ENDPOINT_ID||"") &&
     e.AGENCY_P2_DB_HOST===e.AGENCY_P2_ENDPOINT_ID+".c-2.sa-east-1.aws.neon.tech" &&
-    Number.isFinite(expiry) && expiry-Date.now()>45*60*1000 && expiry-Date.now()<=24*60*60*1000,"E2E_LEASE_REJECTED");
+    Number.isFinite(expiry) && expiry-now>minimum && expiry-now<=24*60*60*1000,"E2E_LEASE_REJECTED");
 }
 function deploymentContract(d,aliases,e){
   check(d.id===e.DEPLOYMENT_ID && d.projectId===project && (d.target===null||d.target==="preview") &&
@@ -62,8 +65,8 @@ async function github(e){
   protection(await read(envPath,"ENVIRONMENT"),await read(envPath+"/deployment-branch-policies?per_page=100","POLICY"));
   console.log("PASS_COMBINED_EXACT_PR_MAIN_AND_PROTECTED_ENVIRONMENT");
 }
-async function vercel(e){
-  inputs(e);configured(e);
+async function vercel(e,phase="admission"){
+  inputs(e);configured(e,phase);
   const query="?teamId="+team;
   const d=await get("https://api.vercel.com/v13/deployments/"+e.DEPLOYMENT_ID+query,e.VERCEL_READ_TOKEN,"DEPLOYMENT");
   const aliases=await get("https://api.vercel.com/v2/deployments/"+e.DEPLOYMENT_ID+"/aliases"+query,e.VERCEL_READ_TOKEN,"ALIAS");
@@ -80,7 +83,7 @@ async function vercel(e){
   for(const k of ["AUTH0_CLIENT_SECRET","AUTH0_SECRET","DATABASE_URL"])check(["encrypted","sensitive"].includes(value(k).type),"PREVIEW_SECRET_TYPE_REJECTED_"+k);
   console.log("PASS_COMBINED_EXACT_READY_DEPLOYMENT_ALIAS_AND_PREVIEW_BINDING");
 }
-function selftest(){
+async function selftest(){
   const e={GITHUB_REPOSITORY:repo,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/main",APPROVED_SHA:"a".repeat(40),GITHUB_SHA:"a".repeat(40),CANDIDATE_HEAD_SHA:"b".repeat(40),CANDIDATE_MERGE_SHA:"c".repeat(40),DEPLOYMENT_ID:"dpl_Synthetic"};
   const p={number:32,state:"open",merged:false,mergeable:true,base:{ref:"feat/p0-domain-foundation",repo:{full_name:repo}},head:{ref:branch,repo:{full_name:repo},sha:e.CANDIDATE_HEAD_SHA},merge_commit_sha:e.CANDIDATE_MERGE_SHA};
   const env={name:environment,protection_rules:[{type:"required_reviewers",reviewers:[{type:"User",reviewer:{id:325264809}}]}],deployment_branch_policy:{custom_branch_policies:true,protected_branches:false}};
@@ -99,6 +102,13 @@ function selftest(){
   assert.throws(()=>deploymentContract(d,{aliases:[]},e));
   const binding={...e,APP_BASE_URL:base,ENV_HEAD_SHA:e.CANDIDATE_HEAD_SHA,ENV_MERGE_SHA:e.CANDIDATE_MERGE_SHA,ENV_DEPLOYMENT_ID:e.DEPLOYMENT_ID,AGENCY_P2_BRANCH_ID:"br-synthetic-123",AGENCY_P2_ENDPOINT_ID:"ep-synthetic-123",AGENCY_P2_DB_HOST:"ep-synthetic-123.c-2.sa-east-1.aws.neon.tech",AGENCY_P2_LEASE_EXPIRES_AT:new Date(Date.now()+3600000).toISOString()};
   configured(binding);
+  const now=Date.now();
+  const nearlyExpired={...binding,AGENCY_P2_LEASE_EXPIRES_AT:new Date(now+60_000).toISOString()};
+  assert.throws(()=>configured(nearlyExpired,"admission",now),/E2E_LEASE_REJECTED/);
+  configured(nearlyExpired,"completion",now);
+  assert.throws(()=>configured(nearlyExpired,"completion",now+60_000),/E2E_LEASE_REJECTED/);
+  assert.throws(()=>configured(binding,"unexpected",now),/E2E_LEASE_PHASE_REJECTED/);
+  await callbackSelftest();
   assert.throws(()=>configured({...binding,AGENCY_P2_LEASE_EXPIRES_AT:new Date(Date.now()-1).toISOString()}));
   assert.throws(()=>configured({...binding,ENV_HEAD_SHA:"d".repeat(40)}));
   assert.throws(()=>configured({...binding,AGENCY_P2_BRANCH_ID:"br-muddy-sound-b6kuslay"}));
@@ -106,9 +116,10 @@ function selftest(){
 }
 try{
   const mode=process.argv[2];
-  if(mode==="selftest")selftest();
+  if(mode==="selftest")await selftest();
   else if(mode==="github")await github(process.env);
   else if(mode==="vercel")await vercel(process.env);
+  else if(mode==="vercel-completion")await vercel(process.env,"completion");
   else throw new Error("MODE_REJECTED");
 }catch(e){
   const message=typeof e?.message==="string"&&/^[A-Z0-9_]{1,120}$/.test(e.message)?e.message:"COMBINED_ADMISSION_FAILED";

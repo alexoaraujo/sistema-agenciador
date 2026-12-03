@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { captureCallbackOnce } from "./combined-callback.mjs";
 
 const required = [
   "BASE_URL",
@@ -456,38 +457,11 @@ async function login(context, username, password) {
   await passwordInput.waitFor({ state: "visible", timeout: 30_000 });
   await passwordInput.fill(password);
 
-  // Capture Auth0's authorization redirect before the browser follows it into
-  // Vercel Deployment Protection. Complete the callback through the context's
-  // shared cookie jar with the Trusted Sources OIDC header.
-  let resolveCallback;
-  const callbackReady = new Promise((resolve) => { resolveCallback = resolve; });
-  page.on("request", (request) => {
-    try {
-      const target = new URL(request.url());
-      if (target.origin === base.origin && target.pathname === "/auth/callback") {
-        resolveCallback({
-          url: request.url(),
-          method: request.method(),
-          contentType: request.headers()["content-type"] || "",
-          postData: request.postData(),
-        });
-      }
-    } catch {
-      // Ignore unrelated browser requests.
-    }
-  });
-
-  await page.locator('button[type="submit"]:visible').first().click();
-  let callbackTimer;
-  const callbackTimeout = new Promise((_, reject) => {
-    callbackTimer = setTimeout(
-      () => reject(new Error("AUTH0_CALLBACK_REQUEST_NOT_OBSERVED")),
-      60_000,
-    );
-  });
-  const callbackRequest = await Promise.race([callbackReady, callbackTimeout])
-    .finally(() => clearTimeout(callbackTimer));
-
+  // Intercept the browser callback before it reaches the server. The only
+  // network submission is the context.request call below, using the shared cookies.
+  const callbackRequest = await captureCallbackOnce(page, base.origin, () =>
+    page.locator('button[type="submit"]:visible').first().click(),
+  );
 
   console.log(`PASS_AUTH0_CALLBACK_REQUEST_CAPTURED_${callbackRequest.method}`);
 
