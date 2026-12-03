@@ -91,7 +91,7 @@ jobs:
           bash -n scripts/validation/agency-custody-audit.sh scripts/validation/agency-install-tool.sh scripts/validation/agency-pg19-candidate.sh
           git diff --check
   infrastructure-tooling:
-    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-source-integrity-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-check-binding-contract-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-concurrency-20261202' || github.event.pull_request.head.ref == 'fix/neon-concurrency-probe-diagnostics-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-environment-wiring-20261202' || github.event.pull_request.head.ref == 'infra/p2-allowlisted-candidate-20261203')
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-source-integrity-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-check-binding-contract-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-concurrency-20261202' || github.event.pull_request.head.ref == 'fix/neon-concurrency-probe-diagnostics-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-environment-wiring-20261202' || github.event.pull_request.head.ref == 'infra/p2-allowlisted-candidate-20261203' || github.event.pull_request.head.ref == 'infra/p2-combined-auth0-executor-20261203')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -150,6 +150,34 @@ jobs:
           assert "sslmode=verify-full" in custody_script and "channel_binding=require" in custody_script
           assert "set -x" not in custody_script
           print("PASS_PROTECTED_SECRET_BOUNDARY")
+          PY
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        if: github.event.pull_request.head.ref == 'infra/p2-combined-auth0-executor-20261203'
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Validate combined Auth0 executor without protected credentials
+        if: github.event.pull_request.head.ref == 'infra/p2-combined-auth0-executor-20261203'
+        run: |
+          set -euo pipefail
+          node scripts/e2e/combined-admission.mjs selftest
+          node --check scripts/e2e/combined-browser.mjs
+          node --check scripts/e2e/combined-cleanup.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path(".github/workflows/agency-p2-combined-e2e.yml").read_text()
+          a,b=s.split("  live-e2e:",1)
+          assert "secrets." not in a and "id-token: write" not in a
+          assert "workflow_dispatch" in a and "refs/heads/main" in a
+          assert "needs: [contract, admission]" in b
+          assert "workflow_dispatch" in b and "refs/heads/main" in b
+          assert "inputs.approved_sha == github.sha" in b
+          assert "environment: AGENCY-P2-Combined-E2E" in b
+          assert s.count("environment: AGENCY-P2-Combined-E2E")==1
+          assert "pull_request_target" not in s
+          assert "persist-credentials: false" in s
+          assert "set -x" not in s
+          print("PASS_COMBINED_PROTECTED_SECRET_BOUNDARY")
           PY
   auth0-neon-e2e:
     if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-source-integrity-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-check-binding-contract-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-concurrency-20261202' || github.event.pull_request.head.ref == 'fix/neon-concurrency-probe-diagnostics-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-environment-wiring-20261202' || github.event.pull_request.head.ref == 'infra/p2-allowlisted-candidate-20261203')
