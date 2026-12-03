@@ -109,9 +109,11 @@ jobs:
           set -euo pipefail
           umask 077
           test -n "$RUNNER_TEMP"
-          printf 'PLAYWRIGHT_HOME=%s/agency-combined-playwright\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
-          printf 'AUTH0_E2E_USER_ID_FILE=%s/agency-combined-auth0-user\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
-          printf 'VERCEL_OIDC_TOKEN_FILE=%s/agency-combined-oidc\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          {
+            printf 'PLAYWRIGHT_HOME=%s/agency-combined-playwright\n' "$RUNNER_TEMP"
+            printf 'AUTH0_E2E_USER_ID_FILE=%s/agency-combined-auth0-user\n' "$RUNNER_TEMP"
+            printf 'VERCEL_OIDC_TOKEN_FILE=%s/agency-combined-oidc\n' "$RUNNER_TEMP"
+          } >> "$GITHUB_ENV"
       - name: Install pinned browser tooling before loading external credentials
         run: |
           set -euo pipefail
