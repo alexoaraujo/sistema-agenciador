@@ -9,8 +9,14 @@ on:
         description: Reviewed main executor SHA
         required: true
         type: string
+      candidate_pr:
+        description: Allowlisted P2 candidate PR
+        required: true
+        type: choice
+        default: '12'
+        options: ['12', '32']
       candidate_merge_sha:
-        description: Exact current merge SHA of PR #12
+        description: Exact current merge SHA of selected PR
         required: true
         type: string
 permissions:
@@ -52,13 +58,19 @@ jobs:
         with:
           persist-credentials: false
       - id: candidate
-        name: Verify exact PR #12 merge SHA
+        name: Verify exact allowlisted PR merge SHA
         env:
+          REQUESTED_CANDIDATE_PR: ${{ inputs.candidate_pr }}
           REQUESTED_CANDIDATE_SHA: ${{ inputs.candidate_merge_sha }}
         run: |
           set -euo pipefail
           [[ "$REQUESTED_CANDIDATE_SHA" =~ ^[a-f0-9]{40}$ ]]
-          git fetch --no-tags origin refs/pull/12/merge
+          case "$REQUESTED_CANDIDATE_PR" in
+            12) candidate_ref=refs/pull/12/merge ;;
+            32) candidate_ref=refs/pull/32/merge ;;
+            *) echo BLOCKED_CANDIDATE_PR_NOT_ALLOWLISTED >&2; exit 1 ;;
+          esac
+          git fetch --no-tags origin "$candidate_ref"
           actual="$(git rev-parse FETCH_HEAD)"
           test "$actual" = "$REQUESTED_CANDIDATE_SHA"
           printf 'candidate_merge_sha=%s\n' "$actual" >> "$GITHUB_OUTPUT"
@@ -88,7 +100,7 @@ jobs:
       - env:
           AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.preflight.outputs.manifest_sha }}
         run: python3 scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/agency-toolchain"
-      - name: Record validated PR #12 merge SHA
+      - name: Record validated candidate merge SHA
         env:
           CANDIDATE_MERGE_SHA: ${{ needs.preflight.outputs.candidate_merge_sha }}
         run: |
