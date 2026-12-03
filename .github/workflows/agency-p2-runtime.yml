@@ -83,7 +83,7 @@ jobs:
           bash -n scripts/validation/agency-custody-audit.sh scripts/validation/agency-install-tool.sh scripts/validation/agency-pg19-candidate.sh
           git diff --check
   infrastructure-tooling:
-    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-source-integrity-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-check-binding-contract-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-concurrency-20261202' || github.event.pull_request.head.ref == 'fix/neon-concurrency-probe-diagnostics-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-environment-wiring-20261202')
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-source-integrity-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-check-binding-contract-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-concurrency-20261202' || github.event.pull_request.head.ref == 'fix/neon-concurrency-probe-diagnostics-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-environment-wiring-20261202' || github.event.pull_request.head.ref == 'fix/p2-custody-binding-contract-20261201' || github.event.pull_request.head.ref == 'fix/peos-combined-p2-20261203')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -185,13 +185,15 @@ jobs:
           set -euo pipefail
           python3 scripts/validation/agency-p2-policy-fixture.py | pg_virtualenv -t psql -Xq -v ON_ERROR_STOP=1
       - name: Verify committed migrations against the protected executor
-        if: hashFiles('db/migrations.sha256.json') != ''
+        if: hashFiles('db/migrations.sha256.json') != '' || github.event.pull_request.base.ref == 'feat/p0-domain-foundation' || github.event.pull_request.head.ref == 'feat/p0-domain-foundation' || github.ref == 'refs/heads/feat/p0-domain-foundation'
         run: |
           python3 - <<'PY'
           import hashlib, json, pathlib, runpy
           root = pathlib.Path.cwd()
           expected = runpy.run_path("scripts/validation/agency-p2-runtime.py")["manifest_contract"]()
-          manifest = json.loads((root / "db/migrations.sha256.json").read_text())
+          manifest_path = root / "db/migrations.sha256.json"
+          assert manifest_path.is_file(), "MIGRATION_MANIFEST_MISSING"
+          manifest = json.loads(manifest_path.read_text())
           assert set(manifest) == set(expected), "MIGRATION_VERSION_MISMATCH"
           for version, digest in expected.items():
               entry = manifest[version]

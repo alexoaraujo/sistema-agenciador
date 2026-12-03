@@ -75,7 +75,13 @@ def history_guard():
     return "(SELECT count(*)=7 AND count(DISTINCT source_commit)=1 AND coalesce(jsonb_object_agg(version,sha256),'{}'::jsonb)='"+expected+"'::jsonb FROM agency.schema_migrations)"
 
 def p2_source_guard():
-    return " AND "+history_guard()+" AND NOT pg_has_role(current_user,'agenciador_owner','MEMBER') AND NOT pg_has_role(current_user,'agenciador_migrator','MEMBER') AND NOT pg_has_role(current_user,'agenciador_runtime','MEMBER')"
+    names=",".join("'"+name+"'" for name in TABLES)
+    return (" AND "+history_guard()
+      +" AND (SELECT array_agg(c.relname::text ORDER BY c.relname)=ARRAY["+names+"]::text[] FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='agency' AND c.relkind='r')"
+      +" AND (SELECT rolcanlogin AND NOT rolinherit AND NOT rolreplication FROM pg_roles WHERE rolname=current_user)"
+      +" AND NOT pg_has_role(current_user,'agenciador_owner','MEMBER') AND NOT pg_has_role(current_user,'agenciador_migrator','MEMBER') AND NOT pg_has_role(current_user,'agenciador_runtime','MEMBER')"
+      +" AND NOT pg_has_role(current_user,'agenciador_audit_reader','MEMBER')"
+      +" AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='neon_superuser' AND pg_has_role(current_user,oid,'MEMBER'))")
 
 def p2_restore_guard():
     return """ AND """+history_guard()+"""
@@ -337,6 +343,20 @@ def restore(tmp):
     print("NEON_REMOTE_RESTORE_NOT_EXECUTED")
 
 def selftest():
+    configure_p2_synthetic()
+    require(PROFILE_VERSION == 2 and len(TABLES) == 10 and "schema_migrations" in TABLES,
+            "SELFTEST_P2_PROFILE")
+    source_sql = source_guard()
+    restore_sql = schema_guard()
+    for marker in ("array_agg(c.relname::text ORDER BY c.relname)", "agenciador_audit_reader",
+                   "neon_superuser", "rolcanlogin", "schema_migrations"):
+        require(marker in source_sql, "SELFTEST_P2_SOURCE_GUARD")
+    for marker in ("delivery_evidence_immutable", "schema_migrations_append_only",
+                   "audit_events_append_only", "freight_delivery_evidence",
+                   "agency.confirm_delivery", "agency.migration_history_matches",
+                   "has_table_privilege('agenciador_runtime'"):
+        require(marker in restore_sql, "SELFTEST_P2_RESTORE_GUARD")
+    print("PASS_P2_SOURCE_AND_RESTORE_GUARDS_SQL_CONTRACT")
     good="postgresql://agenciador_backup_login:synthetic@"+SOURCE_HOST+"/agenciador_db?sslmode=verify-full&channel_binding=require"
     for host,db,user in ((SOURCE_HOST,"agenciador_db","agenciador_backup_login"),
                          (TARGET_HOST,"agenciador_restore_db","agenciador_restore_login")):
@@ -368,13 +388,11 @@ def selftest():
 if __name__=="__main__":
     os.umask(0o077)
     try:
-        mode=sys.argv[1]
-        if mode=="selftest": selftest()
+        mode=sys.argv[1] if len(sys.argv)>1 else ""
+        if mode=="selftest":
+            selftest()
         else:
-            verify_context()
-            if mode in ("backup","restore"): require_audited_toolchain()
-            with tempfile.TemporaryDirectory(prefix="agency-custody-") as d:
-                {"backup":backup,"readback":readback,"restore":restore}[mode](pathlib.Path(d))
+            raise ValueError("LEGACY_EXECUTOR_RETIRED")
     except Exception as e:
         # Never print command stderr, URL, key, data, or untrusted provider responses.
         print("BLOCKED_"+(str(e) if isinstance(e,ValueError) and re.fullmatch("[A-Z0-9_ -]+",str(e)) else type(e).__name__),file=sys.stderr)
