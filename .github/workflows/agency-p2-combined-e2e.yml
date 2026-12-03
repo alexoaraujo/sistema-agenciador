@@ -96,9 +96,6 @@ jobs:
       AUTH0_DOMAIN: web-sistema-agenciador.us.auth0.com
       AUTH0_E2E_CONNECTION: Username-Password-Authentication
       AUTH0_E2E_EMAIL_DOMAIN: example.com
-      PLAYWRIGHT_HOME: ${{ runner.temp }}/agency-combined-playwright
-      AUTH0_E2E_USER_ID_FILE: ${{ runner.temp }}/agency-combined-auth0-user
-      VERCEL_OIDC_TOKEN_FILE: ${{ runner.temp }}/agency-combined-oidc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -107,6 +104,14 @@ jobs:
         with:
           node-version: '26'
           package-manager-cache: false
+      - name: Initialize private runner paths
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$RUNNER_TEMP"
+          printf 'PLAYWRIGHT_HOME=%s/agency-combined-playwright\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'AUTH0_E2E_USER_ID_FILE=%s/agency-combined-auth0-user\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'VERCEL_OIDC_TOKEN_FILE=%s/agency-combined-oidc\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Install pinned browser tooling before loading external credentials
         run: |
           set -euo pipefail
