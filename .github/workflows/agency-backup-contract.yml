@@ -18,6 +18,19 @@ jobs:
           bash -n scripts/admin/agency-b2-environments.sh
           bash scripts/admin/agency-b2-environments.sh --self-test
       - run: python3 scripts/validation/agency-external-backup.py selftest
+      - name: Prove retired legacy executor rejects live modes
+        run: |
+          set -euo pipefail
+          for mode in backup readback restore; do
+            if output=$(python3 scripts/validation/agency-external-backup.py "$mode" 2>&1); then
+              echo "LEGACY_EXECUTOR_UNEXPECTEDLY_ALLOWED_$mode" >&2
+              exit 1
+            fi
+            test "$output" = "BLOCKED_LEGACY_EXECUTOR_RETIRED"
+          done
+          echo PASS_LEGACY_EXECUTOR_FAIL_CLOSED
       - run: python3 scripts/validation/agency-b2-scope-test.py
+      - run: python3 scripts/validation/agency_p2_custody_binding_test.py
+      - run: python3 scripts/validation/agency-p2-custody.py selftest
       - name: Audit and exercise corrected PG19 and age with simulated B2
         run: bash scripts/validation/agency-custody-audit.sh

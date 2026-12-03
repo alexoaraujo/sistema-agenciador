@@ -9,6 +9,16 @@ on:
         description: Reviewed main executor SHA
         required: true
         type: string
+      candidate_pr:
+        description: Allowlisted P2 candidate PR
+        required: true
+        type: choice
+        default: '12'
+        options: ['12', '32']
+      candidate_merge_sha:
+        description: Exact current merge SHA of selected PR
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -42,10 +52,28 @@ jobs:
     timeout-minutes: 30
     outputs:
       manifest_sha: ${{ steps.audit.outputs.manifest_sha }}
+      candidate_merge_sha: ${{ steps.candidate.outputs.candidate_merge_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - id: candidate
+        name: Verify exact allowlisted PR merge SHA
+        env:
+          REQUESTED_CANDIDATE_PR: ${{ inputs.candidate_pr }}
+          REQUESTED_CANDIDATE_SHA: ${{ inputs.candidate_merge_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$REQUESTED_CANDIDATE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          case "$REQUESTED_CANDIDATE_PR" in
+            12) candidate_ref=refs/pull/12/merge ;;
+            32) candidate_ref=refs/pull/32/merge ;;
+            *) echo BLOCKED_CANDIDATE_PR_NOT_ALLOWLISTED >&2; exit 1 ;;
+          esac
+          git fetch --no-tags origin "$candidate_ref"
+          actual="$(git rev-parse FETCH_HEAD)"
+          test "$actual" = "$REQUESTED_CANDIDATE_SHA"
+          printf 'candidate_merge_sha=%s\n' "$actual" >> "$GITHUB_OUTPUT"
       - id: audit
         run: bash scripts/validation/agency-custody-audit.sh "$RUNNER_TEMP/agency-toolchain"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -56,10 +84,11 @@ jobs:
           if-no-files-found: error
           compression-level: 0
   protected-probe:
+    name: Advisory-lock preflight (not financial concurrency gate)
     needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment: AGENCY-Neon-Concurrency
+    environment: AGENCY-P2-PreMerge-Probe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -71,6 +100,11 @@ jobs:
       - env:
           AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.preflight.outputs.manifest_sha }}
         run: python3 scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/agency-toolchain"
+      - name: Record validated candidate merge SHA
+        env:
+          CANDIDATE_MERGE_SHA: ${{ needs.preflight.outputs.candidate_merge_sha }}
+        run: |
+          printf 'validated candidate merge SHA: %s\n' "$CANDIDATE_MERGE_SHA"
       - env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
           AGENCY_NEON_CONCURRENCY_DATABASE_URL: ${{ secrets.AGENCY_NEON_CONCURRENCY_DATABASE_URL }}
