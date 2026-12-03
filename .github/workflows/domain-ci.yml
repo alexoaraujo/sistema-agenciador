@@ -16,6 +16,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Lint GitHub Actions workflows in required infrastructure check
+        working-directory: ${{ github.workspace }}
+        run: |
+          bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
+          "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: '26'
@@ -46,8 +51,19 @@ jobs:
             if curl -s -o /dev/null http://127.0.0.1:3000/; then break; fi
             sleep 1
           done
-          status=$(curl -sS -o /tmp/agenciador-auth.json -w '%{http_code}' http://127.0.0.1:3000/api/private/authorization)
+          status=$(curl -sS -o /tmp/agenciador-auth.json -D /tmp/agenciador-auth.headers -w '%{http_code}' http://127.0.0.1:3000/api/private/authorization)
           test "$status" = 503
+          for expected in \
+            "cache-control: no-store" \
+            "x-content-type-options: nosniff" \
+            "x-frame-options: DENY" \
+            "referrer-policy: strict-origin-when-cross-origin" \
+            "permissions-policy: camera=(), microphone=(), geolocation=()" \
+            "cross-origin-opener-policy: same-origin-allow-popups" \
+            "x-robots-tag: noindex, nofollow, noarchive"; do
+            grep -Fqi "$expected" /tmp/agenciador-auth.headers
+          done
+          echo PASS_PRIVATE_HTTP_SECURITY_HEADERS_AND_NO_STORE
       - name: Verify anonymous HTTP 401 with synthetic local configuration
         shell: bash
         env:

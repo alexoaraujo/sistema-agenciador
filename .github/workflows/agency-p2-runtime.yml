@@ -71,7 +71,6 @@ jobs:
           bash -n scripts/validation/agency-custody-audit.sh scripts/validation/agency-install-tool.sh scripts/validation/agency-pg19-candidate.sh
           git diff --check
   infrastructure-tooling:
-    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-source-integrity-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-check-binding-contract-20261202' || github.event.pull_request.head.ref == 'fix/p2-custody-binding-contract-20261201')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -83,8 +82,8 @@ jobs:
       - name: Lint all workflow files
         run: |
           "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
-      - name: Audit patched PG19 candidate on remediation PR
-        if: github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201'
+      - name: Audit patched PG19 candidate on every pull request
+        if: github.event_name == 'pull_request'
         run: bash scripts/validation/agency-custody-audit.sh
       - name: Verify protected-secret boundary and no shell tracing
         run: |
@@ -114,6 +113,7 @@ jobs:
           print("PASS_PROTECTED_SECRET_BOUNDARY")
           PY
   auth0-neon-e2e:
+    name: p2-runtime-auth0-scope
     if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-source-integrity-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-check-binding-contract-20261202')
     runs-on: ubuntu-24.04
     timeout-minutes: 5

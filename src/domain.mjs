@@ -1,8 +1,8 @@
 export const transitions = Object.freeze({
   available: Object.freeze(['negotiating','confirmed','cancelled']),
   negotiating: Object.freeze(['available','confirmed','cancelled']),
-  confirmed: Object.freeze(['collecting','cancelled']),
-  collecting: Object.freeze(['in_transit','cancelled']),
+  confirmed: Object.freeze(['collecting']),
+  collecting: Object.freeze(['in_transit']),
   in_transit: Object.freeze(['delivered']),
   delivered: Object.freeze(['closed']),
   closed: Object.freeze([]),
@@ -28,7 +28,9 @@ export function commissionCents({freightCents, mode, rate, weightKg}) {
     value = (BigInt(freightCents)*BigInt(rate)+5000n)/10000n;
   } else if (mode === 'per_tonne') value = (BigInt(weightKg)*BigInt(rate)+500n)/1000n;
   else throw new Error('INVALID_MODE');
-  return integer(Number(value));
+  const cents = integer(Number(value));
+  if (cents > freightCents) throw new Error('COMMISSION_EXCEEDS_FREIGHT');
+  return cents;
 }
 // Only server-loaded records may be supplied; this function does not authenticate callers.
 export function confirmationEligible({load, vehicle, driver, at} = {}) {
@@ -55,8 +57,23 @@ export function advanceFreight(freight, target, context = {}) {
         freight.driverId !== context.driver?.id || freight.vehicleId !== context.vehicle?.id ||
         !confirmationEligible(context)) throw new Error('CONFIRMATION_BLOCKED');
   }
-  if (target === 'delivered' && context.deliveryVerified !== true) throw new Error('DELIVERY_BLOCKED');
+  const evidence = context.deliveryEvidence;
+  if (target === 'delivered' &&
+      (!evidence || typeof evidence.reference !== 'string' ||
+       !evidence.reference.trim() || evidence.reference.trim().length > 500 ||
+       typeof evidence.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(evidence.sha256))) {
+    throw new Error('DELIVERY_BLOCKED');
+  }
   if (target === 'closed' && received !== commission) throw new Error('COMMISSION_PENDING');
   if (target === 'cancelled' && received !== 0) throw new Error('REVERSAL_REQUIRED');
-  return {...freight, status: target};
+  return {
+    ...freight,
+    status: target,
+    ...(target === 'delivered' ? {
+      deliveryEvidence: {
+        reference: evidence.reference.trim(),
+        sha256: evidence.sha256.toLowerCase(),
+      },
+    } : {}),
+  };
 }
