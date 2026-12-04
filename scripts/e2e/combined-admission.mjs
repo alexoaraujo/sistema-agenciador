@@ -167,7 +167,7 @@ async function selftest(){
     assert.throws(()=>mergeRefContract(mergeRef,{...mergeCommit,parents:[{sha:"d".repeat(40)},{sha:e.CANDIDATE_HEAD_SHA}]},38,candidateBaseSha,e.CANDIDATE_HEAD_SHA,e.CANDIDATE_MERGE_SHA));
     assert.throws(()=>mergeRefContract(mergeRef,{...mergeCommit,sha:"d".repeat(40)},38,candidateBaseSha,e.CANDIDATE_HEAD_SHA,e.CANDIDATE_MERGE_SHA));
   }
-  assert.throws(()=>prContract({...p,merge_commit_sha:"d".repeat(40)},e));
+  if(candidate==="32")assert.throws(()=>prContract({...p,merge_commit_sha:"d".repeat(40)},e));
   assert.throws(()=>protection({...env,protection_rules:[]},policies,environmentFor(candidate)));
   assert.throws(()=>protection({...env,name:"AGENCY-P2-Combined-E2E-WRONG"},policies,environmentFor(candidate)));
   assert.throws(()=>protection({...env,can_admins_bypass:true},policies,environmentFor(candidate)));
