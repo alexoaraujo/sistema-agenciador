@@ -1,6 +1,7 @@
 name: Agency combined protected Auth0 E2E
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/agency-p2-combined-e2e.yml'
       - 'scripts/e2e/combined-*'
@@ -33,6 +34,7 @@ env:
   CANDIDATE_MERGE_SHA: ${{ inputs.candidate_merge_sha }}
   DEPLOYMENT_ID: ${{ inputs.deployment_id }}
 jobs:
+  # PR runs remain credential-free; protected live gates are main-only workflow_dispatch.
   contract:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -48,6 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/e2e/combined-admission.mjs selftest
+          node --input-type=module -e 'import {diagnosticSelftest} from "./scripts/e2e/combined-diagnostics.mjs"; diagnosticSelftest()'
           node --check scripts/e2e/combined-browser.mjs
           node --check scripts/e2e/combined-cleanup.mjs
           bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
@@ -178,6 +181,7 @@ jobs:
           log="$RUNNER_TEMP/combined-e2e.log"
           trap 'rm -f "$log"' EXIT
           if ! node scripts/e2e/combined-browser.mjs > "$log" 2>&1; then
+            grep -E '^(E2E_DIAGNOSTIC |E2E_PHASE |PASS_|START_)' "$log" | tail -n 100 || true
             echo BLOCKED_COMBINED_AUTH0_HTTP_E2E
             exit 1
           fi

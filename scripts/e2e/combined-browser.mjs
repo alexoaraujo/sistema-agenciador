@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { captureCallbackOnce } from "./combined-callback.mjs";
+import { safeDiagnostic } from "./combined-diagnostics.mjs";
 
 const required = [
   "BASE_URL",
@@ -30,6 +31,8 @@ const base = new URL(process.env.BASE_URL);
 const auth0Domain = process.env.AUTH0_DOMAIN.toLowerCase();
 const emailDomain = process.env.AUTH0_E2E_EMAIL_DOMAIN.toLowerCase();
 const idFile = process.env.AUTH0_E2E_USER_ID_FILE;
+let currentPhase = "INITIALIZATION";
+let preservedFailurePhase = null;
 
 if (base.protocol !== "https:" || base.origin !== "https://sistema-agenciador-git-fix-peos-combined-p2-20261203-aoa4.vercel.app" ||
     base.username || base.password || base.pathname !== "/" || base.search || base.hash) {
@@ -101,6 +104,7 @@ let tempEmail;
 let tempPassword;
 
 async function managementToken() {
+  currentPhase = "AUTH0_MANAGEMENT_TOKEN";
   const response = await fetch(`https://${auth0Domain}/oauth/token`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -119,6 +123,7 @@ async function managementToken() {
 }
 
 async function createNonOwner(token) {
+  currentPhase = "AUTH0_CREATE_TEMP_NONOWNER";
   const suffix = `${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}-${randomBytes(5).toString("hex")}`;
   tempEmail = `peos-e2e-${suffix}@${emailDomain}`;
   tempPassword = `${randomBytes(32).toString("base64url")}Aa1!`;
@@ -153,6 +158,7 @@ async function createNonOwner(token) {
 }
 
 async function establishVercelAccess(context) {
+  currentPhase = "VERCEL_PROTECTED_ACCESS";
   await ensureVercelOidcToken();
 
   const response = await context.request.get(base.origin, {
@@ -188,6 +194,7 @@ async function attachTrustedSourceToPage(page) {
 }
 
 async function assertApiStatus(context, expected, label) {
+  currentPhase = label;
   await ensureVercelOidcToken();
   const response = await context.request.get(new URL("/api/private/authorization", base).href, {
     headers: { "x-vercel-trusted-oidc-idp-token": oidcToken },
@@ -201,11 +208,13 @@ async function assertApiStatus(context, expected, label) {
 
 async function assertDeniedOperationalRoutes(context, expected, label) {
   for (const resource of ["companies","drivers","vehicles","loads","freights"]) {
+    currentPhase = label + "_" + resource + "_GET";
     await ensureVercelOidcToken();
     const url = new URL("/api/private/operations/" + resource, base).href;
     const headers = {"x-vercel-trusted-oidc-idp-token":oidcToken,origin:base.origin};
     const response = await context.request.get(url,{headers,maxRedirects:0});
     assert.equal(response.status(),expected,label+" GET "+resource);
+    currentPhase = label + "_" + resource + "_POST";
     const write = await context.request.post(url,{headers,data:{},maxRedirects:0});
     assert.equal(write.status(),expected,label+" POST "+resource);
   }
@@ -214,6 +223,7 @@ async function assertDeniedOperationalRoutes(context, expected, label) {
 
 
 async function operationalRequest(context, method, path, payload, expected, label) {
+  currentPhase = label;
   await ensureVercelOidcToken();
   const headers = { "x-vercel-trusted-oidc-idp-token": oidcToken };
   if (method !== "GET") {
@@ -231,6 +241,7 @@ async function operationalRequest(context, method, path, payload, expected, labe
 }
 
 async function rawOperationalRequest(context, method, path) {
+  currentPhase = "FIXTURE_CLEANUP";
   await ensureVercelOidcToken();
   const headers = { "x-vercel-trusted-oidc-idp-token": oidcToken };
   if (method !== "GET") headers.origin = base.origin;
@@ -245,6 +256,7 @@ async function runP2OperationalCrud(context) {
   const label = "PEOS P2 E2E " + suffix;
   const ids = { company: null, driver: null, vehicle: null, load: null, freight: null };
   const archived = { freight: false, load: false, vehicle: false, driver: false, company: false };
+  let primaryError;
   const makePlate = () => {
     const bytes = randomBytes(2);
     const letter = "ABCDEFGHJKLMNPQRSTUVWXYZ"[bytes[1] % 24];
@@ -284,8 +296,7 @@ async function runP2OperationalCrud(context) {
     for (const [key, resource] of actions) {
       const id = ids[key];
       if (!id || archived[key]) continue;
-      let primaryError;
-  try {
+      try {
         const response = await rawOperationalRequest(
           context, "DELETE", "/api/private/operations/" + resource + "/" + id,
         );
@@ -423,22 +434,27 @@ async function runP2OperationalCrud(context) {
     console.log("PASS_P2_SCHEMA_0007_AUTH0_HTTP_CRUD_COMPANIES_DRIVERS_VEHICLES_LOADS_FREIGHTS");
   } catch (error) {
     primaryError = error;
+    preservedFailurePhase = currentPhase;
     throw error;
   } finally {
     try {
       await cleanup();
     } catch (cleanupError) {
-      if (primaryError) console.error("P2_FIXTURE_CLEANUP_FAILED", cleanupError.message);
+      if (primaryError) console.error("E2E_DIAGNOSTIC " + JSON.stringify(safeDiagnostic(cleanupError, "FIXTURE_CLEANUP")));
       else throw cleanupError;
     }
   }
 }
 
-async function login(context, username, password) {
+async function login(context, username, password, label) {
   const page = await context.newPage();
   await attachTrustedSourceToPage(page);
+  currentPhase = label + "_LOGIN_ROUTE";
+  console.log("E2E_PHASE " + label + "_LOGIN_ROUTE");
   await page.goto(new URL("/auth/login", base).href, { waitUntil: "domcontentloaded" });
   await page.waitForURL((url) => url.hostname === auth0Domain, { timeout: 30_000 });
+  currentPhase = label + "_AUTH0_PAGE";
+  console.log("E2E_PHASE " + label + "_AUTH0_PAGE");
   const auth0Url = new URL(page.url());
   if (auth0Url.protocol !== "https:" || auth0Url.hostname !== auth0Domain) {
     throw new Error("AUTH0_LOGIN_ORIGIN_REJECTED");
@@ -449,6 +465,8 @@ async function login(context, username, password) {
   ).first();
   await identifier.waitFor({ state: "visible", timeout: 30_000 });
   await identifier.fill(username);
+  currentPhase = label + "_IDENTIFIER_ENTERED";
+  console.log("E2E_PHASE " + label + "_IDENTIFIER_ENTERED");
 
   const passwordInput = page.locator('input[name="password"]:visible').first();
   if (!(await passwordInput.isVisible().catch(() => false))) {
@@ -456,14 +474,19 @@ async function login(context, username, password) {
   }
   await passwordInput.waitFor({ state: "visible", timeout: 30_000 });
   await passwordInput.fill(password);
+  currentPhase = label + "_PASSWORD_ENTERED";
+  console.log("E2E_PHASE " + label + "_PASSWORD_ENTERED");
 
   // Intercept the browser callback before it reaches the server. The only
   // network submission is the context.request call below, using the shared cookies.
+  currentPhase = label + "_CALLBACK_WAIT";
   const callbackRequest = await captureCallbackOnce(page, base.origin, () =>
     page.locator('button[type="submit"]:visible').first().click(),
   );
 
   console.log(`PASS_AUTH0_CALLBACK_REQUEST_CAPTURED_${callbackRequest.method}`);
+  currentPhase = label + "_CALLBACK_CAPTURED";
+  console.log("E2E_PHASE " + label + "_CALLBACK_CAPTURED");
 
   await ensureVercelOidcToken();
   const callbackHeaders = {
@@ -473,6 +496,7 @@ async function login(context, username, password) {
     callbackHeaders["content-type"] = callbackRequest.contentType;
   }
 
+  currentPhase = label + "_CALLBACK_SUBMIT";
   let callbackResponse;
   if (callbackRequest.method === "GET") {
     callbackResponse = await context.request.get(callbackRequest.url, {
@@ -491,6 +515,8 @@ async function login(context, username, password) {
   if (callbackResponse.status() >= 400) {
     throw new Error(`AUTH0_CALLBACK_HTTP_FAILED_${callbackResponse.status()}`);
   }
+  currentPhase = label + "_CALLBACK_ACCEPTED";
+  console.log("E2E_PHASE " + label + "_CALLBACK_ACCEPTED");
 
   const callbackLocation = callbackResponse.headers().location;
   const destination = callbackLocation
@@ -500,13 +526,18 @@ async function login(context, username, password) {
     throw new Error("AUTH0_CALLBACK_DESTINATION_REJECTED");
   }
 
+  currentPhase = label + "_SESSION_REDIRECT";
   await page.goto(destination.href, { waitUntil: "domcontentloaded" });
   await page.waitForURL((url) => url.origin === base.origin, { timeout: 30_000 });
+  currentPhase = label + "_SESSION_ESTABLISHED";
+  console.log("E2E_PHASE " + label + "_SESSION_ESTABLISHED");
   console.log("PASS_AUTH0_CALLBACK_COMPLETED_WITH_TRUSTED_OIDC");
   return page;
 }
 
 async function logoutAndAssert401(context, page, label) {
+  currentPhase = label.replaceAll(" ", "_") + "_LOGOUT";
+  console.log("E2E_PHASE " + label.replaceAll(" ", "_") + "_LOGOUT");
   await page.goto(new URL("/auth/logout", base).href, { waitUntil: "domcontentloaded" });
   await page.waitForURL((url) => url.origin === base.origin, { timeout: 45_000 });
   await assertApiStatus(context, 401, label);
@@ -514,22 +545,27 @@ async function logoutAndAssert401(context, page, label) {
 }
 
 try {
+  console.log("E2E_PHASE ANONYMOUS_CHECKS");
   const anonymousContext = await browser.newContext({ serviceWorkers: "block" });
   await establishVercelAccess(anonymousContext);
   await assertApiStatus(anonymousContext, 401, "anonymous");
   await assertDeniedOperationalRoutes(anonymousContext,401,"ANONYMOUS");
   await anonymousContext.close();
+  console.log("PASS_ANONYMOUS_401");
 
   const token = await managementToken();
   await createNonOwner(token);
+  console.log("PASS_TEMPORARY_NONOWNER_CREATED");
 
   const nonOwnerContext = await browser.newContext({ serviceWorkers: "block" });
   await establishVercelAccess(nonOwnerContext);
-  const nonOwnerPage = await login(nonOwnerContext, tempEmail, tempPassword);
+  const nonOwnerPage = await login(nonOwnerContext, tempEmail, tempPassword, "NONOWNER");
   await assertApiStatus(nonOwnerContext, 403, "temporary non-owner");
   await assertDeniedOperationalRoutes(nonOwnerContext,403,"NON_OWNER");
+  console.log("PASS_NONOWNER_403_AND_OPERATIONAL_DENIALS");
   await logoutAndAssert401(nonOwnerContext, nonOwnerPage, "non-owner after logout");
   await nonOwnerContext.close();
+  console.log("PASS_NONOWNER_LOGOUT");
 
   const ownerContext = await browser.newContext({ serviceWorkers: "block" });
   await establishVercelAccess(ownerContext);
@@ -537,9 +573,13 @@ try {
     ownerContext,
     process.env.AUTH0_OWNER_USERNAME,
     process.env.AUTH0_OWNER_PASSWORD,
+    "OWNER",
   );
   await assertApiStatus(ownerContext, 200, "configured owner");
+  console.log("PASS_OWNER_200");
+  console.log("E2E_PHASE OWNER_OPERATIONAL_CRUD");
   await runP2OperationalCrud(ownerContext);
+  console.log("PASS_OWNER_OPERATIONAL_CRUD");
   await logoutAndAssert401(ownerContext, ownerPage, "owner after logout");
   await ownerContext.close();
 
@@ -547,8 +587,9 @@ try {
   // requests during the wait. The Preview SDK enforces 60 s absolute lifetime.
   const expiryContext = await browser.newContext({ serviceWorkers: "block" });
   await establishVercelAccess(expiryContext);
-  const expiryPage = await login(expiryContext, process.env.AUTH0_OWNER_USERNAME, process.env.AUTH0_OWNER_PASSWORD);
+  const expiryPage = await login(expiryContext, process.env.AUTH0_OWNER_USERNAME, process.env.AUTH0_OWNER_PASSWORD, "EXPIRY_OWNER");
   await assertApiStatus(expiryContext, 200, "owner before natural expiration");
+  console.log("PASS_OWNER_BEFORE_NATURAL_EXPIRATION");
   await new Promise(resolve => setTimeout(resolve, 70_000));
   await assertApiStatus(expiryContext, 401, "owner after natural expiration");
   // Natural expiration is an application-session property. The two preceding
@@ -560,6 +601,9 @@ try {
   await expiryContext.close();
   console.log("PASS_PREVIEW_P2_SCHEMA_0007_AND_NATURAL_SESSION_EXPIRATION");
   console.log("PASS_AUTH0_NEON_E2E_401_403_200_AND_LOGOUT");
+} catch (error) {
+  console.error("E2E_DIAGNOSTIC " + JSON.stringify(safeDiagnostic(error, preservedFailurePhase || currentPhase)));
+  throw error;
 } finally {
   await browser.close();
 }
