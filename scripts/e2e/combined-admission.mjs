@@ -15,10 +15,12 @@ function inputs(e){
   check(sha.test(e.CANDIDATE_HEAD_SHA||"") && sha.test(e.CANDIDATE_MERGE_SHA||"") && deployment.test(e.DEPLOYMENT_ID||""),"CANDIDATE_INPUT_REJECTED");
 }
 function prContract(p,e){
-  const {number,branch,baseRef}=reviewedCandidate(e.CANDIDATE_PR);
+  const {number,branch,baseRef,baseSha}=reviewedCandidate(e.CANDIDATE_PR);
+  // The executor SHA is checked against current main independently; the candidate's
+  // original base is pinned here so infra-only main advances do not invalidate its Preview.
   check(p.number===number && p.state==="open" && p.merged===false && p.mergeable===true &&
     p.base?.ref===baseRef && p.base?.repo?.full_name===repo &&
-    (baseRef!=="main" || p.base?.sha===e.APPROVED_SHA) &&
+    (baseRef!=="main" || (sha.test(baseSha||"") && p.base?.sha===baseSha)) &&
     p.head?.ref===branch && p.head?.repo?.full_name===repo && p.head?.sha===e.CANDIDATE_HEAD_SHA &&
     p.merge_commit_sha===e.CANDIDATE_MERGE_SHA,"CANDIDATE_EXACT_BINDING_REJECTED");
 }
@@ -34,10 +36,11 @@ function protection(env,policies,expectedEnvironment){
     policies.branch_policies[0].name==="main" && policies.branch_policies[0].type==="branch","E2E_MAIN_ONLY_POLICY_REJECTED");
 }
 function configured(e,phase="admission",now=Date.now()){
-  const {origin:base}=reviewedCandidate(e.CANDIDATE_PR);
+  const {origin:base,baseSha}=reviewedCandidate(e.CANDIDATE_PR);
   check(phase==="admission"||phase==="completion","E2E_LEASE_PHASE_REJECTED");
   const minimum=phase==="admission"?45*60*1000:0;
-  check(e.APP_BASE_URL===base && e.ENV_HEAD_SHA===e.CANDIDATE_HEAD_SHA &&
+  const expectedEnvironmentSha=baseSha??e.CANDIDATE_HEAD_SHA;
+  check(e.APP_BASE_URL===base && e.ENV_APPROVED_SHA===expectedEnvironmentSha &&
     e.ENV_MERGE_SHA===e.CANDIDATE_MERGE_SHA && e.ENV_DEPLOYMENT_ID===e.DEPLOYMENT_ID,"E2E_ENVIRONMENT_BINDING_REJECTED");
   const expiry=Date.parse(e.AGENCY_P2_LEASE_EXPIRES_AT||"");
   check(/^br-[a-z0-9-]{8,60}$/.test(e.AGENCY_P2_BRANCH_ID||"") && e.AGENCY_P2_BRANCH_ID!=="br-muddy-sound-b6kuslay" &&
@@ -102,7 +105,8 @@ async function selftest(){
   for(const candidate of ["32","38"]){
   const {number,branch,baseRef,origin:base}=reviewedCandidate(candidate);
   const e={CANDIDATE_PR:candidate,GITHUB_REPOSITORY:repo,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/main",APPROVED_SHA:"a".repeat(40),GITHUB_SHA:"a".repeat(40),CANDIDATE_HEAD_SHA:"b".repeat(40),CANDIDATE_MERGE_SHA:"c".repeat(40),DEPLOYMENT_ID:"dpl_Synthetic"};
-  const p={number,state:"open",merged:false,mergeable:true,base:{ref:baseRef,sha:e.APPROVED_SHA,repo:{full_name:repo}},head:{ref:branch,repo:{full_name:repo},sha:e.CANDIDATE_HEAD_SHA},merge_commit_sha:e.CANDIDATE_MERGE_SHA};
+  const candidateBaseSha=reviewedCandidate(candidate).baseSha??e.APPROVED_SHA;
+  const p={number,state:"open",merged:false,mergeable:true,base:{ref:baseRef,sha:candidateBaseSha,repo:{full_name:repo}},head:{ref:branch,repo:{full_name:repo},sha:e.CANDIDATE_HEAD_SHA},merge_commit_sha:e.CANDIDATE_MERGE_SHA};
   const env={name:environmentFor(candidate),can_admins_bypass:false,protection_rules:[{type:"required_reviewers",prevent_self_review:false,reviewers:[{type:"User",reviewer:{id:325264809}}]}],deployment_branch_policy:{custom_branch_policies:true,protected_branches:false}};
   const policies={total_count:1,branch_policies:[{name:"main",type:"branch"}]};
   const d={id:e.DEPLOYMENT_ID,projectId:project,target:null,readyState:"READY",meta:{githubCommitSha:e.CANDIDATE_HEAD_SHA,githubCommitRef:branch}};
@@ -126,7 +130,7 @@ async function selftest(){
   assert.throws(()=>protection(env,{...policies,branch_policies:[{name:"*",type:"branch"}]},environmentFor(candidate)));
   assert.throws(()=>deploymentContract({...d,target:"production"},aliases,e));
   assert.throws(()=>deploymentContract(d,{aliases:[]},e));
-  const binding={...e,APP_BASE_URL:base,ENV_HEAD_SHA:e.CANDIDATE_HEAD_SHA,ENV_MERGE_SHA:e.CANDIDATE_MERGE_SHA,ENV_DEPLOYMENT_ID:e.DEPLOYMENT_ID,AGENCY_P2_BRANCH_ID:"br-synthetic-123",AGENCY_P2_ENDPOINT_ID:"ep-synthetic-123",AGENCY_P2_DB_HOST:"ep-synthetic-123.c-2.sa-east-1.aws.neon.tech",AGENCY_P2_LEASE_EXPIRES_AT:new Date(Date.now()+3600000).toISOString()};
+  const binding={...e,APP_BASE_URL:base,ENV_APPROVED_SHA:reviewedCandidate(candidate).baseSha??e.CANDIDATE_HEAD_SHA,ENV_MERGE_SHA:e.CANDIDATE_MERGE_SHA,ENV_DEPLOYMENT_ID:e.DEPLOYMENT_ID,AGENCY_P2_BRANCH_ID:"br-synthetic-123",AGENCY_P2_ENDPOINT_ID:"ep-synthetic-123",AGENCY_P2_DB_HOST:"ep-synthetic-123.c-2.sa-east-1.aws.neon.tech",AGENCY_P2_LEASE_EXPIRES_AT:new Date(Date.now()+3600000).toISOString()};
   configured(binding);
   const branchEnv=[{key:"DATABASE_URL",gitBranch:branch,target:["preview"],type:"sensitive"}];
   const sharedEnv=[{key:"AUTH0_CLIENT_ID",target:["preview"],type:"sensitive"},{key:"AUTH0_CLIENT_SECRET",gitBranch:null,target:["preview"],type:"sensitive"}];
@@ -144,7 +148,7 @@ async function selftest(){
   assert.throws(()=>configured(nearlyExpired,"completion",now+60_000),/E2E_LEASE_REJECTED/);
   assert.throws(()=>configured(binding,"unexpected",now),/E2E_LEASE_PHASE_REJECTED/);
   assert.throws(()=>configured({...binding,AGENCY_P2_LEASE_EXPIRES_AT:new Date(Date.now()-1).toISOString()}));
-  assert.throws(()=>configured({...binding,ENV_HEAD_SHA:"d".repeat(40)}));
+  assert.throws(()=>configured({...binding,ENV_APPROVED_SHA:"d".repeat(40)}));
   assert.throws(()=>configured({...binding,AGENCY_P2_BRANCH_ID:"br-muddy-sound-b6kuslay"}));
   }
   await callbackSelftest();
