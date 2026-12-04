@@ -107,7 +107,8 @@ jobs:
       pull-requests: read
       id-token: write
     env:
-      ENV_HEAD_SHA: ${{ vars.AGENCY_E2E_APPROVED_SHA }}
+      # Candidate-specific approved baseline (PR38 is pinned to its reviewed main base).
+      ENV_APPROVED_SHA: ${{ vars.AGENCY_E2E_APPROVED_SHA }}
       ENV_MERGE_SHA: ${{ vars.AGENCY_E2E_MERGE_SHA }}
       ENV_DEPLOYMENT_ID: ${{ vars.AGENCY_E2E_DEPLOYMENT_ID }}
       APP_BASE_URL: ${{ vars.APP_BASE_URL }}
