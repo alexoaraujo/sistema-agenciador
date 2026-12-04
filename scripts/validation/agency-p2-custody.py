@@ -53,9 +53,37 @@ def sha(path):
     with open(path, "rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
+def sanitized_diagnostics(stderr, child_env=None):
+    """Emit bounded PostgreSQL diagnostics without connection or row secrets."""
+    text = stderr.decode("utf-8", errors="replace") if isinstance(stderr, bytes) else str(stderr or "")
+    secrets = []
+    for key, value in (child_env or {}).items():
+        if value and re.search(r"(PASSWORD|SECRET|TOKEN|PRIVATE|KEY|DATABASE_URL|IDENTITY)", key):
+            secrets.append(value)
+    for secret in sorted(secrets, key=len, reverse=True):
+        text = text.replace(secret, "[REDACTED]")
+    text = re.sub(r"(?i)(postgres(?:ql)?://[^:\s/@]+:)[^@\s]+(@)", r"\1[REDACTED]\2", text)
+    text = re.sub(r"(?i)(password\s*[=:]\s*)[^\s,;]+", r"\1[REDACTED]", text)
+    text = re.sub(r"(?im)^\s*(DETAIL|CONTEXT):.*$", r"\1: [REDACTED]", text)
+    text = re.sub(r"AGE-SECRET-KEY-1[A-Z0-9]+", "[REDACTED_AGE_IDENTITY]", text)
+    text = re.sub(r"(?i)\b(?:AKIA|AGE-SECRET-KEY-)[A-Z0-9]+\b", "[REDACTED_KEY]", text)
+    # Preserve SQL structure and identifiers, but suppress literal row values.
+    text = re.sub(r"'(?:''|[^'])*'", "'[REDACTED_LITERAL]'", text)
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    selected = []
+    for line in lines:
+        if re.search(r"(?i)(pg_restore: error:|error:|SQLSTATE|DETAIL:|HINT:|CONTEXT:|Command was:)", line):
+            selected.append(line[:500])
+        if len(selected) >= 8:
+            break
+    return selected
+
 def call(args, *, data=None, output=None, child_env=None, timeout=300):
     result = subprocess.run(args, input=data, stdout=output or subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, env=child_env, timeout=timeout)
+                            stderr=subprocess.PIPE, env=child_env, timeout=timeout)
+    if result.returncode != 0:
+        for line in sanitized_diagnostics(result.stderr, child_env):
+            print("SAFE_DIAGNOSTIC " + line, file=sys.stderr)
     require(result.returncode == 0, "COMMAND_FAILED")
     return result.stdout
 
@@ -680,6 +708,21 @@ def selftest():
             pass
         else:
             raise AssertionError("unsafe archive accepted")
+    diagnostic_sample = (
+        "pg_restore: error: could not execute query: ERROR: duplicate key value "
+        "violates unique constraint 'private_constraint'\n"
+        "DETAIL: Key (email)=(person@example.invalid) already exists.\n"
+        "DETAIL: Failing row contains (sensitive-row-value).\n"
+        "Command was: INSERT INTO agency.companies (name) VALUES ('sensitive customer');"
+    )
+    safe = "\n".join(sanitized_diagnostics(diagnostic_sample, {
+        "PGPASSWORD": "synthetic-password", "DATABASE_URL": "postgresql://user:synthetic-password@host/db"
+    }))
+    require("duplicate key value" in safe and "INSERT INTO agency.companies" in safe
+            and "sensitive customer" not in safe and "person@example.invalid" not in safe
+            and "synthetic-password" not in safe and "sensitive-row-value" not in safe
+            and "DETAIL: [REDACTED]" in safe, "SELFTEST_DIAGNOSTIC_REDACTION")
+    print("PASS_P2_CUSTODY_SANITIZED_DIAGNOSTICS")
     print("PASS_P2_CUSTODY_EXECUTOR_SELFTEST")
 
 def main():
