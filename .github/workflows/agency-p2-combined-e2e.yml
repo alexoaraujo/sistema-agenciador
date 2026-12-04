@@ -34,6 +34,7 @@ env:
   CANDIDATE_MERGE_SHA: ${{ inputs.candidate_merge_sha }}
   DEPLOYMENT_ID: ${{ inputs.deployment_id }}
 jobs:
+  # PR runs remain credential-free; protected live gates are main-only workflow_dispatch.
   contract:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
