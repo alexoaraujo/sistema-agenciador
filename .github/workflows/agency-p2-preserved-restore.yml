@@ -60,7 +60,7 @@ jobs:
           APPROVED_SHA: ${{ inputs.approved_sha }}
           AWS_ACCESS_KEY_ID: ${{ vars.AGENCY_B2_READ_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_READ_KEY }}
-          AGENCY_B2_WRITE_KEY_ID: ${{ vars.AGENCY_B2_WRITE_KEY_ID }}
+          AGENCY_B2_WRITE_KEY_ID: ${{ secrets.AGENCY_B2_WRITE_KEY_ID }}
           AGENCY_B2_BUCKET: ${{ vars.AGENCY_B2_BUCKET }}
           AGENCY_B2_BUCKET_ID: ${{ vars.AGENCY_B2_BUCKET_ID }}
           AGENCY_B2_PREFIX: ${{ vars.AGENCY_B2_PREFIX }}
@@ -103,7 +103,7 @@ jobs:
           AGENCY_P2_RUNTIME_ENDPOINT_ID: ${{ vars.AGENCY_P2_RUNTIME_ENDPOINT_ID }}
           AWS_ACCESS_KEY_ID: ${{ vars.AGENCY_B2_RESTORE_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_RESTORE_KEY }}
-          AGENCY_B2_WRITE_KEY_ID: ${{ vars.AGENCY_B2_WRITE_KEY_ID }}
+          AGENCY_B2_WRITE_KEY_ID: ${{ secrets.AGENCY_B2_WRITE_KEY_ID }}
           AGENCY_B2_READ_KEY_ID: ${{ vars.AGENCY_B2_READ_KEY_ID }}
           AGENCY_B2_BUCKET: ${{ vars.AGENCY_B2_BUCKET }}
           AGENCY_B2_BUCKET_ID: ${{ vars.AGENCY_B2_BUCKET_ID }}
