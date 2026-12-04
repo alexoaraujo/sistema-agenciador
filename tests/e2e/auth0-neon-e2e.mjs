@@ -486,7 +486,6 @@ async function login(context, username, password) {
   console.log("PASS_AUTH0_CALLBACK_COMPLETED_WITH_TRUSTED_OIDC");
   return page;
 }
-}
 
 async function logoutAndAssert401(context, page, label) {
   await page.goto(new URL("/auth/logout", base).href, { waitUntil: "domcontentloaded" });
