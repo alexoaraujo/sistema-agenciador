@@ -72,7 +72,7 @@ def configure_p2_synthetic():
 
 def history_guard():
     expected=json.dumps(P2_HASHES,sort_keys=True)
-    return "(SELECT count(*)=8 AND coalesce(bool_and(source_commit ~ '^[0-9a-f]{40}
+    return "(SELECT count(*)=8 AND coalesce(jsonb_object_agg(version,sha256),'{}'::jsonb)='" + expected + "'::jsonb FROM agency.schema_migrations)"
 
 def p2_source_guard():
     names=",".join("'"+name+"'" for name in TABLES)
