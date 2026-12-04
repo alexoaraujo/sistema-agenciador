@@ -294,7 +294,7 @@ async function runP2OperationalCrud(context) {
     for (const [key, resource] of actions) {
       const id = ids[key];
       if (!id || archived[key]) continue;
-  try {
+      try {
         const response = await rawOperationalRequest(
           context, "DELETE", "/api/private/operations/" + resource + "/" + id,
         );
@@ -548,7 +548,7 @@ try {
   await assertApiStatus(anonymousContext, 401, "anonymous");
   await assertDeniedOperationalRoutes(anonymousContext,401,"ANONYMOUS");
   await anonymousContext.close();
-  console.log("PASS_ANONYMOUS_401_AND_403");
+  console.log("PASS_ANONYMOUS_401");
 
   const token = await managementToken();
   await createNonOwner(token);
@@ -605,8 +605,9 @@ try {
   let code = /^[A-Z0-9_:-]{1,120}$/.test(message) ? message : "UNCLASSIFIED_FAILURE";
   if (error?.name === "TimeoutError") code = "PLAYWRIGHT_TIMEOUT";
   else if (error?.code === "ERR_ASSERTION") code = "ASSERTION_FAILED";
-  const phase = typeof currentPhase === "string" && /^[A-Za-z0-9_:-]{1,100}$/.test(currentPhase)
-    ? currentPhase : "UNKNOWN_PHASE";
+  const phase = typeof currentPhase === "string"
+    ? currentPhase.replace(/[^A-Za-z0-9_:-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 100) || "UNKNOWN_PHASE"
+    : "UNKNOWN_PHASE";
   const diagnostic = {name, code, phase};
   if (Number.isInteger(error?.actual)) diagnostic.actual = error.actual;
   if (Number.isInteger(error?.expected)) diagnostic.expected = error.expected;
