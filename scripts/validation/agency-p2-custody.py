@@ -64,7 +64,7 @@ def sanitized_diagnostics(stderr, child_env=None):
         text = text.replace(secret, "[REDACTED]")
     text = re.sub(r"(?i)(postgres(?:ql)?://[^:\s/@]+:)[^@\s]+(@)", r"\1[REDACTED]\2", text)
     text = re.sub(r"(?i)(password\s*[=:]\s*)[^\s,;]+", r"\1[REDACTED]", text)
-    text = re.sub(r"(?i)(DETAIL:.*?\([^)]+\)=\()[^)]*(\))", r"\1[REDACTED]\2", text)
+    text = re.sub(r"(?im)^\s*(DETAIL|CONTEXT):.*$", r"\1: [REDACTED]", text)
     text = re.sub(r"AGE-SECRET-KEY-1[A-Z0-9]+", "[REDACTED_AGE_IDENTITY]", text)
     text = re.sub(r"(?i)\b(?:AKIA|AGE-SECRET-KEY-)[A-Z0-9]+\b", "[REDACTED_KEY]", text)
     # Preserve SQL structure and identifiers, but suppress literal row values.
@@ -118,7 +118,7 @@ def psql(config, sql):
 def baseline_sql():
     rows = [
         "SELECT '%s' AS name,count(*) AS n,encode(sha256(convert_to(coalesce("
-        "string_agg(to_jsonb(t)::text,E'\n' ORDER BY to_jsonb(t)::text COLLATE \"C\"),''),"
+        "string_agg(to_jsonb(t)::text,E'\\n' ORDER BY to_jsonb(t)::text COLLATE \"C\"),''),
         "'UTF8')),'hex') AS digest FROM agency.%s t" % (table, table)
         for table in TABLES
     ]
@@ -712,6 +712,7 @@ def selftest():
         "pg_restore: error: could not execute query: ERROR: duplicate key value "
         "violates unique constraint 'private_constraint'\n"
         "DETAIL: Key (email)=(person@example.invalid) already exists.\n"
+        "DETAIL: Failing row contains (sensitive-row-value).\n"
         "Command was: INSERT INTO agency.companies (name) VALUES ('sensitive customer');"
     )
     safe = "\n".join(sanitized_diagnostics(diagnostic_sample, {
@@ -719,7 +720,8 @@ def selftest():
     }))
     require("duplicate key value" in safe and "INSERT INTO agency.companies" in safe
             and "sensitive customer" not in safe and "person@example.invalid" not in safe
-            and "synthetic-password" not in safe, "SELFTEST_DIAGNOSTIC_REDACTION")
+            and "synthetic-password" not in safe and "sensitive-row-value" not in safe
+            and "DETAIL: [REDACTED]" in safe, "SELFTEST_DIAGNOSTIC_REDACTION")
     print("PASS_P2_CUSTODY_SANITIZED_DIAGNOSTICS")
     print("PASS_P2_CUSTODY_EXECUTOR_SELFTEST")
 
