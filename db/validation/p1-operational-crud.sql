@@ -62,13 +62,7 @@ BEGIN
   PERFORM agency.update_freight(v_freight,v_driver,v_vehicle,100,101,'contractor');
   RAISE EXCEPTION 'TEST_UPDATE_COMMISSION_CEILING_NOT_ENFORCED';
  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
- BEGIN
-  UPDATE agency.freights SET commission_cents=freight_cents+1 WHERE id=v_freight;
-  RAISE EXCEPTION 'TEST_COMMISSION_CEILING_CONSTRAINT_NOT_ENFORCED';
- EXCEPTION WHEN check_violation THEN NULL; END;
- IF (SELECT commission_cents FROM agency.freights WHERE id=v_freight)<>500
- THEN RAISE EXCEPTION 'TEST_COMMISSION_CEILING_MUTATION_LEAKED'; END IF;
- PERFORM agency.update_freight(v_freight,v_driver,v_vehicle,110000,500,'contractor');
+  PERFORM agency.update_freight(v_freight,v_driver,v_vehicle,110000,500,'contractor');
  PERFORM agency.confirm_freight(v_freight);
  PERFORM agency.advance_freight(v_freight,'collecting');
  PERFORM agency.advance_freight(v_freight,'in_transit');
@@ -133,6 +127,20 @@ END $owner$;
 
 RESET ROLE;
 SET LOCAL ROLE agenciador_owner;
+DO $commission_ceiling$
+DECLARE v_company uuid; v_load uuid;
+BEGIN
+ v_company:=agency.create_company('PEOS P1 ceiling company','Test','SP');
+ v_load:=agency.create_load(v_company,'Santos/SP','Campinas/SP','commission ceiling fixture',10000,'truck',statement_timestamp(),NULL);
+ BEGIN
+  INSERT INTO agency.freights(load_id,driver_id,vehicle_id,status,freight_cents,commission_cents,commission_payer)
+  VALUES(v_load,NULL,NULL,'available',100,101,'other');
+  RAISE EXCEPTION 'TEST_COMMISSION_CEILING_CONSTRAINT_NOT_ENFORCED';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ IF EXISTS(SELECT 1 FROM agency.freights WHERE load_id=v_load)
+ THEN RAISE EXCEPTION 'TEST_COMMISSION_CEILING_CONSTRAINT_INSERT_LEAKED'; END IF;
+END $commission_ceiling$;
+
 DO $ledger$
 DECLARE v_freight uuid;
 BEGIN
