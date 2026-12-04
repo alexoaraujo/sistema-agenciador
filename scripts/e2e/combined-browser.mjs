@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { captureCallbackOnce } from "./combined-callback.mjs";
+import { attachCallbackBoundary } from "./combined-callback.mjs";
 import { safeDiagnostic } from "./combined-diagnostics.mjs";
 
 const required = [
@@ -172,25 +172,6 @@ async function establishVercelAccess(context) {
   if (!response.ok()) {
     throw new Error(`VERCEL_DEPLOYMENT_PROTECTION_FAILED_${response.status()}`);
   }
-}
-
-async function attachTrustedSourceToPage(page) {
-  // Page-level interception covers the Auth0 cross-origin redirect back to
-  // /auth/callback. Attach the token only to this exact Vercel origin.
-  await page.route("**/*", async (route) => {
-    const requestUrl = new URL(route.request().url());
-    const headers = { ...route.request().headers() };
-
-    if (requestUrl.origin === base.origin) {
-      await ensureVercelOidcToken();
-      headers["x-vercel-trusted-oidc-idp-token"] = oidcToken;
-      console.log(`VERCEL_TRUSTED_SOURCE_HEADER_ATTACHED ${requestUrl.pathname}`);
-    } else {
-      delete headers["x-vercel-trusted-oidc-idp-token"];
-    }
-
-    await route.continue({ headers });
-  });
 }
 
 async function assertApiStatus(context, expected, label) {
@@ -448,7 +429,10 @@ async function runP2OperationalCrud(context) {
 
 async function login(context, username, password, label) {
   const page = await context.newPage();
-  await attachTrustedSourceToPage(page);
+  const boundary = await attachCallbackBoundary(context, page, base.origin, async()=>{
+    await ensureVercelOidcToken();
+    return oidcToken;
+  });
   currentPhase = label + "_LOGIN_ROUTE";
   console.log("E2E_PHASE " + label + "_LOGIN_ROUTE");
   await page.goto(new URL("/auth/login", base).href, { waitUntil: "domcontentloaded" });
@@ -477,58 +461,25 @@ async function login(context, username, password, label) {
   currentPhase = label + "_PASSWORD_ENTERED";
   console.log("E2E_PHASE " + label + "_PASSWORD_ENTERED");
 
-  // Intercept the browser callback before it reaches the server. The only
-  // network submission is the context.request call below, using the shared cookies.
+  // Native browser navigation carries the authorization code and cookies.
+  // CDP attaches the Preview token only at the exact origin on every hop,
+  // rejects duplicate callback requests, and never resubmits a captured code.
+  const loginForm = passwordInput.locator("xpath=ancestor::form[1]");
+  const submit = loginForm.locator('button[type="submit"]:visible, input[type="submit"]:visible').first();
+  const submitOrigin = new URL(page.url());
+  if (submitOrigin.protocol !== "https:" || submitOrigin.hostname !== auth0Domain) {
+    throw new Error("AUTH0_LOGIN_ORIGIN_REJECTED");
+  }
   currentPhase = label + "_CALLBACK_WAIT";
-  const callbackRequest = await captureCallbackOnce(page, base.origin, () =>
-    page.locator('button[type="submit"]:visible').first().click(),
-  );
-
-  console.log(`PASS_AUTH0_CALLBACK_REQUEST_CAPTURED_${callbackRequest.method}`);
-  currentPhase = label + "_CALLBACK_CAPTURED";
-  console.log("E2E_PHASE " + label + "_CALLBACK_CAPTURED");
-
-  await ensureVercelOidcToken();
-  const callbackHeaders = {
-    "x-vercel-trusted-oidc-idp-token": oidcToken,
-  };
-  if (callbackRequest.contentType) {
-    callbackHeaders["content-type"] = callbackRequest.contentType;
-  }
-
-  currentPhase = label + "_CALLBACK_SUBMIT";
-  let callbackResponse;
-  if (callbackRequest.method === "GET") {
-    callbackResponse = await context.request.get(callbackRequest.url, {
-      headers: callbackHeaders,
-      maxRedirects: 0,
-    });
-  } else if (callbackRequest.method === "POST" && typeof callbackRequest.postData === "string") {
-    callbackResponse = await context.request.post(callbackRequest.url, {
-      headers: callbackHeaders,
-      data: callbackRequest.postData,
-      maxRedirects: 0,
-    });
-  } else {
-    throw new Error("AUTH0_CALLBACK_METHOD_OR_BODY_REJECTED");
-  }
-  if (callbackResponse.status() >= 400) {
-    throw new Error(`AUTH0_CALLBACK_HTTP_FAILED_${callbackResponse.status()}`);
-  }
+  const result = await boundary.submitOnce(()=>submit.click());
+  console.log("PASS_AUTH0_CALLBACK_REQUEST_CAPTURED_" + result.method);
   currentPhase = label + "_CALLBACK_ACCEPTED";
-  console.log("E2E_PHASE " + label + "_CALLBACK_ACCEPTED");
-
-  const callbackLocation = callbackResponse.headers().location;
-  const destination = callbackLocation
-    ? new URL(callbackLocation, base.origin)
-    : new URL("/", base.origin);
-  if (destination.origin !== base.origin || destination.pathname === "/auth/callback") {
-    throw new Error("AUTH0_CALLBACK_DESTINATION_REJECTED");
+  if (result.status < 200 || result.status >= 400) {
+    throw new Error("AUTH0_CALLBACK_HTTP_FAILED_" + result.status);
   }
-
+  console.log("E2E_PHASE " + label + "_CALLBACK_ACCEPTED");
   currentPhase = label + "_SESSION_REDIRECT";
-  await page.goto(destination.href, { waitUntil: "domcontentloaded" });
-  await page.waitForURL((url) => url.origin === base.origin, { timeout: 30_000 });
+  await page.waitForURL(url=>url.origin===base.origin && url.pathname!=="/auth/callback",{timeout:30_000,waitUntil:"domcontentloaded"});
   currentPhase = label + "_SESSION_ESTABLISHED";
   console.log("E2E_PHASE " + label + "_SESSION_ESTABLISHED");
   console.log("PASS_AUTH0_CALLBACK_COMPLETED_WITH_TRUSTED_OIDC");
