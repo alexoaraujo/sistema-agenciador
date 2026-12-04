@@ -20,15 +20,27 @@ function prContract(p,e){
   // in the PR payload. Both are accepted only as independently verified anchors.
   const baseBinding=baseRef!=="main" ||
     (sha.test(baseSha||"") && (p.base?.sha===baseSha || p.base?.sha===e.APPROVED_SHA));
-  check(p.number===number && p.state==="open" && p.merged===false && p.mergeable===true &&
+  // PR38's historical Preview is tested independently of current-main mergeability.
+  // Its exact pull/merge ref and two parent SHAs are verified below.
+  const mergeabilityBinding=baseSha?true:p.mergeable===true;
+  const mergeShaBinding=baseSha?true:p.merge_commit_sha===e.CANDIDATE_MERGE_SHA;
+  const draftBinding=number!==38||p.draft===true;
+  check(p.number===number && p.state==="open" && p.merged===false && draftBinding &&
     p.base?.ref===baseRef && p.base?.repo?.full_name===repo && baseBinding &&
     p.head?.ref===branch && p.head?.repo?.full_name===repo && p.head?.sha===e.CANDIDATE_HEAD_SHA &&
-    p.merge_commit_sha===e.CANDIDATE_MERGE_SHA,"CANDIDATE_EXACT_BINDING_REJECTED");
+    mergeabilityBinding && mergeShaBinding,"CANDIDATE_EXACT_BINDING_REJECTED");
 }
 function ancestryContract(comparison,baseSha,code){
   check(comparison.base_commit?.sha===baseSha && comparison.merge_base_commit?.sha===baseSha &&
     comparison.status==="ahead" && Number.isInteger(comparison.ahead_by) && comparison.ahead_by>0 &&
     comparison.behind_by===0 && comparison.total_commits===comparison.ahead_by,code);
+}
+function mergeRefContract(ref,commit,number,baseSha,headSha,mergeSha){
+  check(ref.ref==="refs/pull/"+number+"/merge" && ref.object?.type==="commit" &&
+    ref.object?.sha===mergeSha && commit.sha===mergeSha &&
+    Array.isArray(commit.parents) && commit.parents.length===2 &&
+    commit.parents[0]?.sha===baseSha && commit.parents[1]?.sha===headSha,
+    "CANDIDATE_MERGE_REF_REJECTED");
 }
 function protection(env,policies,expectedEnvironment){
   const reviewers=env.protection_rules?.filter(r=>r.type==="required_reviewers")||[];
@@ -84,12 +96,15 @@ async function github(e){
   const candidate=reviewedCandidate(e.CANDIDATE_PR);
   prContract(await read("/pulls/"+candidate.number,"CANDIDATE_PR"),e);
   if(candidate.baseSha){
-    const [candidateLineage,mainLineage]=await Promise.all([
+    const [candidateLineage,mainLineage,mergeRef,mergeCommit]=await Promise.all([
       read("/compare/"+candidate.baseSha+"..."+e.CANDIDATE_HEAD_SHA,"CANDIDATE_LINEAGE"),
-      read("/compare/"+candidate.baseSha+"..."+e.APPROVED_SHA,"MAIN_LINEAGE")
+      read("/compare/"+candidate.baseSha+"..."+e.APPROVED_SHA,"MAIN_LINEAGE"),
+      read("/git/ref/pull/"+candidate.number+"/merge","CANDIDATE_MERGE_REF"),
+      read("/commits/"+e.CANDIDATE_MERGE_SHA,"CANDIDATE_MERGE_COMMIT")
     ]);
     ancestryContract(candidateLineage,candidate.baseSha,"CANDIDATE_HISTORICAL_BASE_REJECTED");
     ancestryContract(mainLineage,candidate.baseSha,"MAIN_HISTORICAL_BASE_REJECTED");
+    mergeRefContract(mergeRef,mergeCommit,candidate.number,candidate.baseSha,e.CANDIDATE_HEAD_SHA,e.CANDIDATE_MERGE_SHA);
   }
   const envPath="/environments/"+environmentFor(e.CANDIDATE_PR);
   protection(await read(envPath,"ENVIRONMENT"),await read(envPath+"/deployment-branch-policies?per_page=100","POLICY"),environmentFor(e.CANDIDATE_PR));
@@ -121,7 +136,7 @@ async function selftest(){
   const {number,branch,baseRef,origin:base}=reviewedCandidate(candidate);
   const e={CANDIDATE_PR:candidate,GITHUB_REPOSITORY:repo,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/main",APPROVED_SHA:"a".repeat(40),GITHUB_SHA:"a".repeat(40),CANDIDATE_HEAD_SHA:"b".repeat(40),CANDIDATE_MERGE_SHA:"c".repeat(40),DEPLOYMENT_ID:"dpl_Synthetic"};
   const candidateBaseSha=reviewedCandidate(candidate).baseSha;
-  const p={number,state:"open",merged:false,mergeable:true,base:{ref:baseRef,sha:candidate==="38"?e.APPROVED_SHA:"a".repeat(40),repo:{full_name:repo}},head:{ref:branch,repo:{full_name:repo},sha:e.CANDIDATE_HEAD_SHA},merge_commit_sha:e.CANDIDATE_MERGE_SHA};
+  const p={number,state:"open",draft:candidate==="38",merged:false,mergeable:candidate==="38"?false:true,base:{ref:baseRef,sha:candidate==="38"?e.APPROVED_SHA:"a".repeat(40),repo:{full_name:repo}},head:{ref:branch,repo:{full_name:repo},sha:e.CANDIDATE_HEAD_SHA},merge_commit_sha:candidate==="38"?null:e.CANDIDATE_MERGE_SHA};
   const env={name:environmentFor(candidate),can_admins_bypass:false,protection_rules:[{type:"required_reviewers",prevent_self_review:false,reviewers:[{type:"User",reviewer:{id:325264809}}]}],deployment_branch_policy:{custom_branch_policies:true,protected_branches:false}};
   const policies={total_count:1,branch_policies:[{name:"main",type:"branch"}]};
   const d={id:e.DEPLOYMENT_ID,projectId:project,target:null,readyState:"READY",meta:{githubCommitSha:e.CANDIDATE_HEAD_SHA,githubCommitRef:branch}};
@@ -141,9 +156,16 @@ async function selftest(){
     assert.throws(()=>prContract({...p,base:{...p.base,sha:"d".repeat(40)}},e));
     const lineage={base_commit:{sha:candidateBaseSha},merge_base_commit:{sha:candidateBaseSha},status:"ahead",ahead_by:5,behind_by:0,total_commits:5};
     ancestryContract(lineage,candidateBaseSha,"CANDIDATE_HISTORICAL_BASE_REJECTED");
+    ancestryContract(lineage,candidateBaseSha,"MAIN_HISTORICAL_BASE_REJECTED");
     assert.throws(()=>ancestryContract({...lineage,merge_base_commit:{sha:"d".repeat(40)}},candidateBaseSha,"CANDIDATE_HISTORICAL_BASE_REJECTED"));
     assert.throws(()=>ancestryContract({...lineage,behind_by:1},candidateBaseSha,"CANDIDATE_HISTORICAL_BASE_REJECTED"));
     assert.throws(()=>ancestryContract({...lineage,status:"diverged"},candidateBaseSha,"CANDIDATE_HISTORICAL_BASE_REJECTED"));
+    const mergeRef={ref:"refs/pull/38/merge",object:{type:"commit",sha:e.CANDIDATE_MERGE_SHA}};
+    const mergeCommit={sha:e.CANDIDATE_MERGE_SHA,parents:[{sha:candidateBaseSha},{sha:e.CANDIDATE_HEAD_SHA}]};
+    mergeRefContract(mergeRef,mergeCommit,38,candidateBaseSha,e.CANDIDATE_HEAD_SHA,e.CANDIDATE_MERGE_SHA);
+    assert.throws(()=>mergeRefContract({...mergeRef,object:{...mergeRef.object,sha:"d".repeat(40)}},mergeCommit,38,candidateBaseSha,e.CANDIDATE_HEAD_SHA,e.CANDIDATE_MERGE_SHA));
+    assert.throws(()=>mergeRefContract(mergeRef,{...mergeCommit,parents:[{sha:"d".repeat(40)},{sha:e.CANDIDATE_HEAD_SHA}]},38,candidateBaseSha,e.CANDIDATE_HEAD_SHA,e.CANDIDATE_MERGE_SHA));
+    assert.throws(()=>mergeRefContract(mergeRef,{...mergeCommit,sha:"d".repeat(40)},38,candidateBaseSha,e.CANDIDATE_HEAD_SHA,e.CANDIDATE_MERGE_SHA));
   }
   assert.throws(()=>prContract({...p,merge_commit_sha:"d".repeat(40)},e));
   assert.throws(()=>protection({...env,protection_rules:[]},policies,environmentFor(candidate)));
