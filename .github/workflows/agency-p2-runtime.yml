@@ -14,7 +14,7 @@ on:
         required: true
         type: choice
         default: '12'
-        options: ['12', '32']
+        options: ['12', '32', '38']
       candidate_merge_sha:
         description: Exact current merge SHA of selected PR
         required: true
@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   foundation:
-    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-source-integrity-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-check-binding-contract-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-concurrency-20261202' || github.event.pull_request.head.ref == 'fix/neon-concurrency-probe-diagnostics-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-environment-wiring-20261202' || github.event.pull_request.head.ref == 'infra/p2-allowlisted-candidate-20261203')
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-source-integrity-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-check-binding-contract-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-concurrency-20261202' || github.event.pull_request.head.ref == 'fix/neon-concurrency-probe-diagnostics-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-environment-wiring-20261202' || github.event.pull_request.head.ref == 'infra/p2-allowlisted-candidate-20261203' || github.event.pull_request.head.ref == 'infra/p2-consolidated-candidate-admission-20261204')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -75,6 +75,8 @@ jobs:
             allowed={".github/workflows/agency-p2-runtime.yml", ".github/workflows/agency-neon-concurrency.yml"}
           if os.environ.get("GITHUB_HEAD_REF") == "infra/p2-allowlisted-candidate-20261203":
             allowed={".github/workflows/agency-p2-runtime.yml", ".github/workflows/agency-neon-concurrency.yml"}
+          if os.environ.get("GITHUB_HEAD_REF") == "infra/p2-consolidated-candidate-admission-20261204":
+            allowed={".github/workflows/agency-p2-runtime.yml", ".github/workflows/agency-neon-concurrency.yml", ".github/workflows/agency-p2-combined-e2e.yml", "scripts/e2e/combined-admission.mjs", "scripts/e2e/combined-browser.mjs", "scripts/e2e/combined-candidates.mjs", "docs/peos/p2-consolidated-candidate-admission.md"}
           assert changed and changed <= allowed, "EXECUTOR_SCOPE_CHANGED: "+repr(sorted(changed - allowed))
           print("PASS_EXECUTOR_ONLY_NO_OPERATIONAL_MODULES")
           PY
@@ -91,7 +93,7 @@ jobs:
           bash -n scripts/validation/agency-custody-audit.sh scripts/validation/agency-install-tool.sh scripts/validation/agency-pg19-candidate.sh
           git diff --check
   infrastructure-tooling:
-    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-source-integrity-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-check-binding-contract-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-concurrency-20261202' || github.event.pull_request.head.ref == 'fix/neon-concurrency-probe-diagnostics-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-environment-wiring-20261202' || github.event.pull_request.head.ref == 'infra/p2-allowlisted-candidate-20261203' || github.event.pull_request.head.ref == 'infra/p2-combined-auth0-executor-20261203')
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-source-integrity-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-check-binding-contract-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-concurrency-20261202' || github.event.pull_request.head.ref == 'fix/neon-concurrency-probe-diagnostics-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-environment-wiring-20261202' || github.event.pull_request.head.ref == 'infra/p2-allowlisted-candidate-20261203' || github.event.pull_request.head.ref == 'infra/p2-combined-auth0-executor-20261203' || github.event.pull_request.head.ref == 'infra/p2-consolidated-candidate-admission-20261204')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -133,6 +135,7 @@ jobs:
           assert "steps.candidate.outputs.candidate_merge_sha" in workflow
           assert "candidate_merge_sha:" in concurrency and "refs/pull/12/merge" in concurrency and "refs/pull/32/merge" in concurrency
           assert "BLOCKED_CANDIDATE_PR_NOT_ALLOWLISTED" in concurrency
+          assert "refs/pull/38/merge" in workflow and "refs/pull/38/merge" in concurrency
           assert "steps.candidate.outputs.candidate_merge_sha" in concurrency
           assert "set -x" not in script
           assert "PGPASSWORD" in script and "--env-file" in script
@@ -152,12 +155,12 @@ jobs:
           print("PASS_PROTECTED_SECRET_BOUNDARY")
           PY
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        if: github.event.pull_request.head.ref == 'infra/p2-combined-auth0-executor-20261203'
+        if: github.event.pull_request.head.ref == 'infra/p2-combined-auth0-executor-20261203' || github.event.pull_request.head.ref == 'infra/p2-consolidated-candidate-admission-20261204'
         with:
           node-version: '26'
           package-manager-cache: false
       - name: Validate combined Auth0 executor without protected credentials
-        if: github.event.pull_request.head.ref == 'infra/p2-combined-auth0-executor-20261203'
+        if: github.event.pull_request.head.ref == 'infra/p2-combined-auth0-executor-20261203' || github.event.pull_request.head.ref == 'infra/p2-consolidated-candidate-admission-20261204'
         run: |
           set -euo pipefail
           node scripts/e2e/combined-admission.mjs selftest
@@ -180,7 +183,7 @@ jobs:
           print("PASS_COMBINED_PROTECTED_SECRET_BOUNDARY")
           PY
   auth0-neon-e2e:
-    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-source-integrity-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-check-binding-contract-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-concurrency-20261202' || github.event.pull_request.head.ref == 'fix/neon-concurrency-probe-diagnostics-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-environment-wiring-20261202' || github.event.pull_request.head.ref == 'infra/p2-allowlisted-candidate-20261203')
+    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-source-integrity-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-check-binding-contract-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-concurrency-20261202' || github.event.pull_request.head.ref == 'fix/neon-concurrency-probe-diagnostics-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-environment-wiring-20261202' || github.event.pull_request.head.ref == 'infra/p2-allowlisted-candidate-20261203' || github.event.pull_request.head.ref == 'infra/p2-consolidated-candidate-admission-20261204')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -263,11 +266,15 @@ jobs:
           case "$REQUESTED_CANDIDATE_PR" in
             12) candidate_ref=refs/pull/12/merge ;;
             32) candidate_ref=refs/pull/32/merge ;;
+            38) candidate_ref=refs/pull/38/merge ;;
             *) echo BLOCKED_CANDIDATE_PR_NOT_ALLOWLISTED >&2; exit 1 ;;
           esac
           git fetch --no-tags origin "$candidate_ref"
           actual="$(git rev-parse FETCH_HEAD)"
           test "$actual" = "$REQUESTED_CANDIDATE_SHA"
+          if [ "$REQUESTED_CANDIDATE_PR" = 38 ]; then
+            git merge-base --is-ancestor "$GITHUB_SHA" "$actual"
+          fi
           printf 'candidate_merge_sha=%s\n' "$actual" >> "$GITHUB_OUTPUT"
       - id: audit
         run: bash scripts/validation/agency-custody-audit.sh "$RUNNER_TEMP/agency-toolchain"

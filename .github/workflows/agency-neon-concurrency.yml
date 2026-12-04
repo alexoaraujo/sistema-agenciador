@@ -14,7 +14,7 @@ on:
         required: true
         type: choice
         default: '12'
-        options: ['12', '32']
+        options: ['12', '32', '38']
       candidate_merge_sha:
         description: Exact current merge SHA of selected PR
         required: true
@@ -68,11 +68,15 @@ jobs:
           case "$REQUESTED_CANDIDATE_PR" in
             12) candidate_ref=refs/pull/12/merge ;;
             32) candidate_ref=refs/pull/32/merge ;;
+            38) candidate_ref=refs/pull/38/merge ;;
             *) echo BLOCKED_CANDIDATE_PR_NOT_ALLOWLISTED >&2; exit 1 ;;
           esac
           git fetch --no-tags origin "$candidate_ref"
           actual="$(git rev-parse FETCH_HEAD)"
           test "$actual" = "$REQUESTED_CANDIDATE_SHA"
+          if [ "$REQUESTED_CANDIDATE_PR" = 38 ]; then
+            git merge-base --is-ancestor "$GITHUB_SHA" "$actual"
+          fi
           printf 'candidate_merge_sha=%s\n' "$actual" >> "$GITHUB_OUTPUT"
       - id: audit
         run: bash scripts/validation/agency-custody-audit.sh "$RUNNER_TEMP/agency-toolchain"
