@@ -16,13 +16,19 @@ function inputs(e){
 }
 function prContract(p,e){
   const {number,branch,baseRef,baseSha}=reviewedCandidate(e.CANDIDATE_PR);
-  // The executor SHA is checked against current main independently; the candidate's
-  // original base is pinned here so infra-only main advances do not invalidate its Preview.
+  // GitHub may expose either the pinned historical base or the current target tip
+  // in the PR payload. Both are accepted only as independently verified anchors.
+  const baseBinding=baseRef!=="main" ||
+    (sha.test(baseSha||"") && (p.base?.sha===baseSha || p.base?.sha===e.APPROVED_SHA));
   check(p.number===number && p.state==="open" && p.merged===false && p.mergeable===true &&
-    p.base?.ref===baseRef && p.base?.repo?.full_name===repo &&
-    (baseRef!=="main" || (sha.test(baseSha||"") && p.base?.sha===baseSha)) &&
+    p.base?.ref===baseRef && p.base?.repo?.full_name===repo && baseBinding &&
     p.head?.ref===branch && p.head?.repo?.full_name===repo && p.head?.sha===e.CANDIDATE_HEAD_SHA &&
     p.merge_commit_sha===e.CANDIDATE_MERGE_SHA,"CANDIDATE_EXACT_BINDING_REJECTED");
+}
+function ancestryContract(comparison,baseSha,code){
+  check(comparison.base_commit?.sha===baseSha && comparison.merge_base_commit?.sha===baseSha &&
+    comparison.status==="ahead" && Number.isInteger(comparison.ahead_by) && comparison.ahead_by>0 &&
+    comparison.behind_by===0 && comparison.total_commits===comparison.ahead_by,code);
 }
 function protection(env,policies,expectedEnvironment){
   const reviewers=env.protection_rules?.filter(r=>r.type==="required_reviewers")||[];
@@ -75,7 +81,16 @@ async function github(e){
   const read=(path,code)=>get(root+path,e.GH_TOKEN,code,true);
   const m=await read("/git/ref/heads/main","MAIN");
   check(m.object?.sha===e.APPROVED_SHA,"MAIN_MOVED");
-  prContract(await read("/pulls/"+reviewedCandidate(e.CANDIDATE_PR).number,"CANDIDATE_PR"),e);
+  const candidate=reviewedCandidate(e.CANDIDATE_PR);
+  prContract(await read("/pulls/"+candidate.number,"CANDIDATE_PR"),e);
+  if(candidate.baseSha){
+    const [candidateLineage,mainLineage]=await Promise.all([
+      read("/compare/"+candidate.baseSha+"..."+e.CANDIDATE_HEAD_SHA,"CANDIDATE_LINEAGE"),
+      read("/compare/"+candidate.baseSha+"..."+e.APPROVED_SHA,"MAIN_LINEAGE")
+    ]);
+    ancestryContract(candidateLineage,candidate.baseSha,"CANDIDATE_HISTORICAL_BASE_REJECTED");
+    ancestryContract(mainLineage,candidate.baseSha,"MAIN_HISTORICAL_BASE_REJECTED");
+  }
   const envPath="/environments/"+environmentFor(e.CANDIDATE_PR);
   protection(await read(envPath,"ENVIRONMENT"),await read(envPath+"/deployment-branch-policies?per_page=100","POLICY"),environmentFor(e.CANDIDATE_PR));
   console.log("PASS_COMBINED_EXACT_PR_MAIN_AND_PROTECTED_ENVIRONMENT");
@@ -105,8 +120,8 @@ async function selftest(){
   for(const candidate of ["32","38"]){
   const {number,branch,baseRef,origin:base}=reviewedCandidate(candidate);
   const e={CANDIDATE_PR:candidate,GITHUB_REPOSITORY:repo,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/main",APPROVED_SHA:"a".repeat(40),GITHUB_SHA:"a".repeat(40),CANDIDATE_HEAD_SHA:"b".repeat(40),CANDIDATE_MERGE_SHA:"c".repeat(40),DEPLOYMENT_ID:"dpl_Synthetic"};
-  const candidateBaseSha=reviewedCandidate(candidate).baseSha??e.APPROVED_SHA;
-  const p={number,state:"open",merged:false,mergeable:true,base:{ref:baseRef,sha:candidateBaseSha,repo:{full_name:repo}},head:{ref:branch,repo:{full_name:repo},sha:e.CANDIDATE_HEAD_SHA},merge_commit_sha:e.CANDIDATE_MERGE_SHA};
+  const candidateBaseSha=reviewedCandidate(candidate).baseSha;
+  const p={number,state:"open",merged:false,mergeable:true,base:{ref:baseRef,sha:candidate==="38"?e.APPROVED_SHA:"a".repeat(40),repo:{full_name:repo}},head:{ref:branch,repo:{full_name:repo},sha:e.CANDIDATE_HEAD_SHA},merge_commit_sha:e.CANDIDATE_MERGE_SHA};
   const env={name:environmentFor(candidate),can_admins_bypass:false,protection_rules:[{type:"required_reviewers",prevent_self_review:false,reviewers:[{type:"User",reviewer:{id:325264809}}]}],deployment_branch_policy:{custom_branch_policies:true,protected_branches:false}};
   const policies={total_count:1,branch_policies:[{name:"main",type:"branch"}]};
   const d={id:e.DEPLOYMENT_ID,projectId:project,target:null,readyState:"READY",meta:{githubCommitSha:e.CANDIDATE_HEAD_SHA,githubCommitRef:branch}};
@@ -120,7 +135,16 @@ async function selftest(){
   assert.throws(()=>inputs({...e,CANDIDATE_PR:"36"}));
   assert.throws(()=>prContract({...p,head:{...p.head,ref:"unreviewed"}},e));
   assert.throws(()=>prContract({...p,head:{...p.head,repo:{full_name:"fork/repo"}}},e));
-  if(candidate==="38")assert.throws(()=>prContract({...p,base:{...p.base,sha:"d".repeat(40)}},e));
+  if(candidate==="38"){
+    // Exercise both GitHub PR payload representations: historical base and current main tip.
+    prContract({...p,base:{...p.base,sha:candidateBaseSha}},e);
+    assert.throws(()=>prContract({...p,base:{...p.base,sha:"d".repeat(40)}},e));
+    const lineage={base_commit:{sha:candidateBaseSha},merge_base_commit:{sha:candidateBaseSha},status:"ahead",ahead_by:5,behind_by:0,total_commits:5};
+    ancestryContract(lineage,candidateBaseSha,"CANDIDATE_HISTORICAL_BASE_REJECTED");
+    assert.throws(()=>ancestryContract({...lineage,merge_base_commit:{sha:"d".repeat(40)}},candidateBaseSha,"CANDIDATE_HISTORICAL_BASE_REJECTED"));
+    assert.throws(()=>ancestryContract({...lineage,behind_by:1},candidateBaseSha,"CANDIDATE_HISTORICAL_BASE_REJECTED"));
+    assert.throws(()=>ancestryContract({...lineage,status:"diverged"},candidateBaseSha,"CANDIDATE_HISTORICAL_BASE_REJECTED"));
+  }
   assert.throws(()=>prContract({...p,merge_commit_sha:"d".repeat(40)},e));
   assert.throws(()=>protection({...env,protection_rules:[]},policies,environmentFor(candidate)));
   assert.throws(()=>protection({...env,name:"AGENCY-P2-Combined-E2E-WRONG"},policies,environmentFor(candidate)));
