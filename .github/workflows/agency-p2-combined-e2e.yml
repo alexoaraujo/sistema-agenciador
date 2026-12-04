@@ -51,10 +51,21 @@ jobs:
           set -euo pipefail
           node scripts/e2e/combined-admission.mjs selftest
           node --input-type=module -e 'import {diagnosticSelftest} from "./scripts/e2e/combined-diagnostics.mjs"; diagnosticSelftest()'
+          node --input-type=module -e 'import {transportSelftest} from "./scripts/e2e/combined-preview-transport.mjs"; await transportSelftest()'
           node --check scripts/e2e/combined-browser.mjs
           node --check scripts/e2e/combined-cleanup.mjs
           bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
           "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
+      - name: Test real Chromium redirect chain with loopback fixtures
+        run: |
+          set -euo pipefail
+          export PLAYWRIGHT_HOME="$RUNNER_TEMP/agency-combined-fixture"
+          mkdir -p "$PLAYWRIGHT_HOME"
+          printf '{"name":"agency-combined-fixture","version":"1.0.0","private":true}\n' > "$PLAYWRIGHT_HOME/package.json"
+          npm install --prefix "$PLAYWRIGHT_HOME" --save-exact --ignore-scripts playwright@1.65.1
+          npm audit --prefix "$PLAYWRIGHT_HOME" --audit-level=high
+          "$PLAYWRIGHT_HOME/node_modules/.bin/playwright" install --with-deps chromium
+          node scripts/e2e/combined-redirect-fixture.mjs
   admission:
     needs: contract
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
