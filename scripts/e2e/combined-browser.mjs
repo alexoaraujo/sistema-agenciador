@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { captureCallbackOnce } from "./combined-callback.mjs";
+import { safeDiagnostic } from "./combined-diagnostics.mjs";
 
 const required = [
   "BASE_URL",
@@ -439,7 +440,7 @@ async function runP2OperationalCrud(context) {
     try {
       await cleanup();
     } catch (cleanupError) {
-      if (primaryError) console.error("P2_FIXTURE_CLEANUP_FAILED", cleanupError.message);
+      if (primaryError) console.error("E2E_DIAGNOSTIC " + JSON.stringify(safeDiagnostic(cleanupError, "FIXTURE_CLEANUP")));
       else throw cleanupError;
     }
   }
@@ -601,20 +602,7 @@ try {
   console.log("PASS_PREVIEW_P2_SCHEMA_0007_AND_NATURAL_SESSION_EXPIRATION");
   console.log("PASS_AUTH0_NEON_E2E_401_403_200_AND_LOGOUT");
 } catch (error) {
-  const name = typeof error?.name === "string" && /^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(error.name)
-    ? error.name : "Error";
-  const message = typeof error?.message === "string" ? error.message : "";
-  let code = /^[A-Z0-9_:-]{1,120}$/.test(message) ? message : "UNCLASSIFIED_FAILURE";
-  if (error?.name === "TimeoutError") code = "PLAYWRIGHT_TIMEOUT";
-  else if (error?.code === "ERR_ASSERTION") code = "ASSERTION_FAILED";
-  const phaseSource = preservedFailurePhase || currentPhase;
-  const phase = typeof phaseSource === "string"
-    ? phaseSource.replace(/[^A-Za-z0-9_:-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 100) || "UNKNOWN_PHASE"
-    : "UNKNOWN_PHASE";
-  const diagnostic = {name, code, phase};
-  if (Number.isInteger(error?.actual)) diagnostic.actual = error.actual;
-  if (Number.isInteger(error?.expected)) diagnostic.expected = error.expected;
-  console.error("E2E_DIAGNOSTIC " + JSON.stringify(diagnostic));
+  console.error("E2E_DIAGNOSTIC " + JSON.stringify(safeDiagnostic(error, preservedFailurePhase || currentPhase)));
   throw error;
 } finally {
   await browser.close();

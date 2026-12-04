@@ -50,6 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/e2e/combined-admission.mjs selftest
+          node --input-type=module -e 'import {diagnosticSelftest} from "./scripts/e2e/combined-diagnostics.mjs"; diagnosticSelftest()'
           node --check scripts/e2e/combined-browser.mjs
           node --check scripts/e2e/combined-cleanup.mjs
           bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
