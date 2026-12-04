@@ -397,7 +397,6 @@ if __name__=="__main__":
         # Never print command stderr, URL, key, data, or untrusted provider responses.
         print("BLOCKED_"+(str(e) if isinstance(e,ValueError) and re.fullmatch("[A-Z0-9_ -]+",str(e)) else type(e).__name__),file=sys.stderr)
         sys.exit(1)
-),false) AND coalesce(jsonb_object_agg(version,sha256),'{}'::jsonb)='"+expected+"'::jsonb FROM agency.schema_migrations)"
 
 def p2_source_guard():
     names=",".join("'"+name+"'" for name in TABLES)
