@@ -43,6 +43,7 @@ EXPECTED_MIGRATIONS = {
 PRESERVED_BACKUP_KEY = "sistema-agenciador/backups/p2/141f8c7f2985d7a9993c5d9919c4f7f4943441c5/46792755529-16/agency.tar.age"
 PRESERVED_BACKUP_VERSION = "4_z559262fbf4512aaeaa280611_f10096d853969fca9_d20261202_m044543_c005_v0501054_t0025_u01796186743422"
 PRESERVED_BACKUP_FINGERPRINT = "2e986628efd55e341c1d62015438ca75b3483cb4fb36838e55e79d8f5e4c9a93"
+PRESERVED_WRITER_ID_SHA256 = "3d982b15651a841533c8e5de3f106ef6f05b536c27f54b92d4066a64b37c1a4d"
 PRESERVED_MANIFEST = {
     "executor_sha": "141f8c7f2985d7a9993c5d9919c4f7f4943441c5",
     "migration_source_sha": "935418a955b480126b80fc4d0b66b684bb00dcc0",
@@ -253,6 +254,60 @@ def source_guard(migration_sha):
       AND NOT pg_has_role(current_user,'neon_superuser','MEMBER')
       AND %s AND %s;""" % (names, history_guard(migration_sha), commission_ceiling_guard())
 
+def restore_login_roles_guard():
+    """Require the three non-privileged login roles and their SET-only group bindings."""
+    return """(SELECT count(*)=3 AND coalesce(bool_and(rolcanlogin AND NOT rolsuper
+        AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb
+        AND NOT rolreplication AND NOT rolinherit),false)
+        FROM pg_roles WHERE rolname IN
+        ('agenciador_runtime_login','agenciador_migrator_login','agenciador_audit_login'))
+      AND (SELECT pg_has_role(m.oid,g.oid,'SET') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_runtime'
+        WHERE m.rolname='agenciador_runtime_login') IS TRUE
+      AND (SELECT pg_has_role(m.oid,g.oid,'SET') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_migrator'
+        WHERE m.rolname='agenciador_migrator_login') IS TRUE
+      AND (SELECT pg_has_role(m.oid,g.oid,'SET') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_audit_reader'
+        WHERE m.rolname='agenciador_audit_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_owner'
+        WHERE m.rolname='agenciador_runtime_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_migrator'
+        WHERE m.rolname='agenciador_runtime_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_audit_reader'
+        WHERE m.rolname='agenciador_runtime_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='neon_superuser'
+        WHERE m.rolname='agenciador_runtime_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_owner'
+        WHERE m.rolname='agenciador_migrator_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_runtime'
+        WHERE m.rolname='agenciador_migrator_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_audit_reader'
+        WHERE m.rolname='agenciador_migrator_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='neon_superuser'
+        WHERE m.rolname='agenciador_migrator_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_owner'
+        WHERE m.rolname='agenciador_audit_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_runtime'
+        WHERE m.rolname='agenciador_audit_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_migrator'
+        WHERE m.rolname='agenciador_audit_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='neon_superuser'
+        WHERE m.rolname='agenciador_audit_login') IS TRUE"""
+
+
 def restore_guard(migration_sha):
     return """SELECT current_setting('server_version_num')::int/10000=19
       AND current_database()='agenciador_restore_db'
@@ -357,7 +412,7 @@ def restore_guard(migration_sha):
       AND NOT pg_has_role('agenciador_runtime_login','agenciador_audit_reader','MEMBER')
       AND NOT pg_has_role('agenciador_runtime_login','neon_superuser','MEMBER')
       AND pg_has_role('agenciador_runtime_login','agenciador_runtime','SET')
-      AND %s AND %s;""" % (history_guard(migration_sha), commission_ceiling_guard())
+      AND %s AND %s AND %s;""" % (history_guard(migration_sha), commission_ceiling_guard(), restore_login_roles_guard())
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
@@ -608,6 +663,7 @@ def readback_existing(tmp):
     verify_context()
     attest_b2("readback")
     writer_hash = hashlib.sha256(env("AGENCY_B2_WRITE_KEY_ID").encode()).hexdigest()
+    require(writer_hash == PRESERVED_WRITER_ID_SHA256, "B2_WRITER_ID_MISMATCH")
     reader_hash = hashlib.sha256(env("AWS_ACCESS_KEY_ID").encode()).hexdigest()
     require(reader_hash != writer_hash, "B2_CREDENTIAL_REUSE")
     require(env("BACKUP_KEY") == PRESERVED_BACKUP_KEY
@@ -639,7 +695,9 @@ def restore(tmp, existing=False):
     restore_hash = hashlib.sha256(env("AWS_ACCESS_KEY_ID").encode()).hexdigest()
     if existing:
         writer_hash = hashlib.sha256(env("AGENCY_B2_WRITE_KEY_ID").encode()).hexdigest()
-        reader_hash = hashlib.sha256(env("AGENCY_B2_READ_KEY_ID").encode()).hexdigest()
+        require(writer_hash == PRESERVED_WRITER_ID_SHA256, "B2_WRITER_ID_MISMATCH")
+        reader_hash = env("AGENCY_B2_READ_KEY_ID_HASH")
+        require(re.fullmatch(r"[0-9a-f]{64}", reader_hash), "B2_READBACK_ID_HASH_INVALID")
         require(restore_hash not in (writer_hash, reader_hash), "B2_RESTORE_CREDENTIAL_REUSE")
         require(env("BACKUP_KEY") == PRESERVED_BACKUP_KEY
                 and env("BACKUP_VERSION") == PRESERVED_BACKUP_VERSION
@@ -671,6 +729,8 @@ def restore(tmp, existing=False):
             and set(manifest.get("tables", {})) == set(TABLES), "RESTORE_MANIFEST_MISMATCH")
     config = pg_env(env("AGENCY_RESTORE_DATABASE_URL"), binding["restore_host"],
                     "agenciador_restore_db", "agenciador_restore_login")
+    require(psql(config, "SELECT " + restore_login_roles_guard()) == "t",
+            "NEON_RESTORE_LOGIN_ROLES_MISSING")
     empty = """SELECT current_setting('server_version_num')::int/10000=19
       AND current_database()='agenciador_restore_db'
       AND session_user='agenciador_restore_login' AND current_user='agenciador_restore_login'
@@ -710,6 +770,13 @@ def restore(tmp, existing=False):
 
 def selftest():
     now = dt.datetime.now(dt.timezone.utc)
+    require(re.fullmatch(r"[0-9a-f]{64}", PRESERVED_WRITER_ID_SHA256) is not None,
+            "SELFTEST_PRESERVED_WRITER_ID_HASH")
+    login_guard = restore_login_roles_guard()
+    require(all(name in login_guard for name in
+                ("agenciador_runtime_login", "agenciador_migrator_login", "agenciador_audit_login"))
+            and "'SET'" in login_guard and "'MEMBER'" in login_guard,
+            "SELFTEST_RESTORE_LOGIN_ROLE_GUARD")
     expires = (now + dt.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
     def sample(purpose, branch_id, endpoint_id):
         binding = Binding(branch_id, endpoint_id, endpoint_id + ".c-2.sa-east-1.aws.neon.tech", expires)
