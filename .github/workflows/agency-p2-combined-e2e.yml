@@ -178,6 +178,7 @@ jobs:
           log="$RUNNER_TEMP/combined-e2e.log"
           trap 'rm -f "$log"' EXIT
           if ! node scripts/e2e/combined-browser.mjs > "$log" 2>&1; then
+            grep -E '^(E2E_DIAGNOSTIC |E2E_PHASE |PASS_|START_)' "$log" | tail -n 100 || true
             echo BLOCKED_COMBINED_AUTH0_HTTP_E2E
             exit 1
           fi
