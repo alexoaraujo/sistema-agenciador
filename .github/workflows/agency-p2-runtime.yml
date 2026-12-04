@@ -166,6 +166,10 @@ jobs:
           assert "secrets.AGENCY_BACKUP_DECRYPTION_KEY" in preserved
           assert preserved.count("AGENCY_B2_WRITE_KEY_ID: ${{ secrets.AGENCY_B2_WRITE_KEY_ID }}") == 2
           assert "vars.AGENCY_B2_WRITE_KEY_ID" not in preserved
+          assert "AWS_ACCESS_KEY_ID: ${{ vars.AGENCY_B2_READ_KEY_ID }}" in preserved
+          assert "AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_READ_KEY }}" in preserved
+          assert "AWS_ACCESS_KEY_ID: ${{ vars.AGENCY_B2_RESTORE_KEY_ID }}" in preserved
+          assert "AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_RESTORE_KEY }}" in preserved
           assert "AWS_ACCESS_KEY_ID: ${{ secrets.AGENCY_B2_WRITE_KEY_ID }}" not in preserved
           assert "AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_WRITE_KEY }}" not in preserved
           assert "secrets.AGENCY_BACKUP_DATABASE_URL" not in preserved
