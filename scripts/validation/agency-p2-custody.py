@@ -268,6 +268,18 @@ def restore_login_roles_guard():
         JOIN pg_roles g ON g.rolname='agenciador_migrator'
         WHERE m.rolname='agenciador_migrator_login') IS TRUE
       AND (SELECT pg_has_role(m.oid,g.oid,'SET') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_owner'
+        WHERE m.rolname='agenciador_migrator') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_runtime'
+        WHERE m.rolname='agenciador_migrator') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_audit_reader'
+        WHERE m.rolname='agenciador_migrator') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='neon_superuser'
+        WHERE m.rolname='agenciador_migrator') IS TRUE
+      AND (SELECT pg_has_role(m.oid,g.oid,'SET') FROM pg_roles m
         JOIN pg_roles g ON g.rolname='agenciador_audit_reader'
         WHERE m.rolname='agenciador_audit_login') IS TRUE
       AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
