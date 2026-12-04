@@ -256,11 +256,25 @@ async function runP2OperationalCrud(context) {
   };
 
   const assertVisible = async (resource, id) => {
-    const list = await operationalRequest(
-      context, "GET", "/api/private/operations/" + resource, undefined, 200, resource + " list",
-    );
-    assert.ok(Array.isArray(list.data), resource + ": list payload is not an array");
-    assert.ok(list.data.some((row) => row.id === id), resource + ": created row missing from list");
+    const pageSize = 100;
+    let found = false;
+    for (let offset = 0; offset <= 1_000_000; offset += pageSize) {
+      const list = await operationalRequest(
+        context,
+        "GET",
+        "/api/private/operations/" + resource + "?limit=" + pageSize + "&offset=" + offset,
+        undefined,
+        200,
+        resource + " list page " + offset,
+      );
+      assert.ok(Array.isArray(list.data), resource + ": list payload is not an array");
+      if (list.data.some((row) => row.id === id)) {
+        found = true;
+        break;
+      }
+      if (list.data.length < pageSize) break;
+    }
+    assert.ok(found, resource + ": created row missing from paginated list");
     const item = await operationalRequest(
       context, "GET", "/api/private/operations/" + resource + "/" + id, undefined, 200, resource + " item",
     );
@@ -383,6 +397,18 @@ async function runP2OperationalCrud(context) {
     ids.freight = expectId(freight, "freight");
     await assertVisible("freights", ids.freight);
     await operationalRequest(
+      context, "POST", "/api/private/operations/freights",
+      { load_id: ids.load, driver_id: ids.driver, vehicle_id: ids.vehicle,
+        freight_cents: 100, commission_cents: 101, commission_payer: "contractor" },
+      400, "freight create commission ceiling",
+    );
+    await operationalRequest(
+      context, "PUT", "/api/private/operations/freights/" + ids.freight,
+      { driver_id: ids.driver, vehicle_id: ids.vehicle,
+        freight_cents: 100, commission_cents: 101, commission_payer: "contractor" },
+      400, "freight update commission ceiling",
+    );
+    await operationalRequest(
       context, "PUT", "/api/private/operations/freights/" + ids.freight,
       {
         driver_id: ids.driver,
@@ -414,7 +440,7 @@ async function runP2OperationalCrud(context) {
       undefined, 200, "freight cancelled readback",
     );
     assert.equal(freightReadback.data?.status, "cancelled");
-    console.log("PASS_P2_SCHEMA_0007_AUTH0_HTTP_CRUD_COMPANIES_DRIVERS_VEHICLES_LOADS_FREIGHTS");
+    console.log("PASS_P2_SCHEMA_0008_AUTH0_HTTP_CRUD_COMPANIES_DRIVERS_VEHICLES_LOADS_FREIGHTS");
   } catch (error) {
     primaryError = error;
     preservedFailurePhase = currentPhase;
@@ -552,7 +578,7 @@ try {
   await assertApiStatus(expiryContext, 401, "expired owner remains unauthorized");
   await expiryPage.close();
   await expiryContext.close();
-  console.log("PASS_PREVIEW_P2_SCHEMA_0007_AND_NATURAL_SESSION_EXPIRATION");
+  console.log("PASS_PREVIEW_P2_SCHEMA_0008_AND_NATURAL_SESSION_EXPIRATION");
   console.log("PASS_AUTH0_NEON_E2E_401_403_200_AND_LOGOUT");
 } catch (error) {
   console.error("E2E_DIAGNOSTIC " + JSON.stringify(safeDiagnostic(error, preservedFailurePhase || currentPhase)));
