@@ -22,8 +22,10 @@ function prContract(p,e){
 }
 function protection(env,policies){
   const reviewers=env.protection_rules?.filter(r=>r.type==="required_reviewers")||[];
-  check(env.name===environment && reviewers.length===1 && reviewers[0].reviewers?.length===1 &&
-    reviewers[0].reviewers[0].type==="User" && reviewers[0].reviewers[0].reviewer?.id===325264809 &&
+  const reviewerRule=reviewers[0];
+  check(env.name===environment && reviewers.length===1 && reviewerRule?.reviewers?.length===1 &&
+    reviewerRule.reviewers[0].type==="User" && reviewerRule.reviewers[0].reviewer?.id===325264809 &&
+    reviewerRule.prevent_self_review===false && env.can_admins_bypass===false &&
     env.deployment_branch_policy?.custom_branch_policies===true &&
     env.deployment_branch_policy?.protected_branches===false,"E2E_ENVIRONMENT_PROTECTION_REJECTED");
   check(policies.total_count===1 && policies.branch_policies?.length===1 &&
@@ -86,7 +88,7 @@ async function vercel(e,phase="admission"){
 async function selftest(){
   const e={GITHUB_REPOSITORY:repo,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/main",APPROVED_SHA:"a".repeat(40),GITHUB_SHA:"a".repeat(40),CANDIDATE_HEAD_SHA:"b".repeat(40),CANDIDATE_MERGE_SHA:"c".repeat(40),DEPLOYMENT_ID:"dpl_Synthetic"};
   const p={number:32,state:"open",merged:false,mergeable:true,base:{ref:"feat/p0-domain-foundation",repo:{full_name:repo}},head:{ref:branch,repo:{full_name:repo},sha:e.CANDIDATE_HEAD_SHA},merge_commit_sha:e.CANDIDATE_MERGE_SHA};
-  const env={name:environment,protection_rules:[{type:"required_reviewers",reviewers:[{type:"User",reviewer:{id:325264809}}]}],deployment_branch_policy:{custom_branch_policies:true,protected_branches:false}};
+  const env={name:environment,can_admins_bypass:false,protection_rules:[{type:"required_reviewers",prevent_self_review:false,reviewers:[{type:"User",reviewer:{id:325264809}}]}],deployment_branch_policy:{custom_branch_policies:true,protected_branches:false}};
   const policies={total_count:1,branch_policies:[{name:"main",type:"branch"}]};
   const d={id:e.DEPLOYMENT_ID,projectId:project,target:null,readyState:"READY",meta:{githubCommitSha:e.CANDIDATE_HEAD_SHA,githubCommitRef:branch}};
   const aliases={aliases:[{alias:new URL(base).hostname}]};
@@ -97,6 +99,8 @@ async function selftest(){
   assert.throws(()=>prContract({...p,number:12},e));
   assert.throws(()=>prContract({...p,merge_commit_sha:"d".repeat(40)},e));
   assert.throws(()=>protection({...env,protection_rules:[]},policies));
+  assert.throws(()=>protection({...env,can_admins_bypass:true},policies));
+  assert.throws(()=>protection({...env,protection_rules:[{...env.protection_rules[0],prevent_self_review:true}]},policies));
   assert.throws(()=>protection(env,{...policies,branch_policies:[{name:"*",type:"branch"}]}));
   assert.throws(()=>deploymentContract({...d,target:"production"},aliases,e));
   assert.throws(()=>deploymentContract(d,{aliases:[]},e));
