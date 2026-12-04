@@ -164,14 +164,21 @@ jobs:
           assert "secrets.AGENCY_B2_READ_KEY" in preserved
           assert "secrets.AGENCY_B2_RESTORE_KEY" in preserved
           assert "secrets.AGENCY_BACKUP_DECRYPTION_KEY" in preserved
-          assert preserved.count("AGENCY_B2_WRITE_KEY_ID: ${{ secrets.AGENCY_B2_WRITE_KEY_ID }}") == 2
+          def gh_expr(name):
+              return "$" + "{{ " + name + " }}"
+          writer_id_expr = gh_expr("secrets.AGENCY_B2_WRITE_KEY_ID")
+          read_id_expr = gh_expr("vars.AGENCY_B2_READ_KEY_ID")
+          read_secret_expr = gh_expr("secrets.AGENCY_B2_READ_KEY")
+          restore_id_expr = gh_expr("vars.AGENCY_B2_RESTORE_KEY_ID")
+          restore_secret_expr = gh_expr("secrets.AGENCY_B2_RESTORE_KEY")
+          assert preserved.count("AGENCY_B2_WRITE_KEY_ID: " + writer_id_expr) == 2
           assert "vars.AGENCY_B2_WRITE_KEY_ID" not in preserved
-          assert "AWS_ACCESS_KEY_ID: ${{ vars.AGENCY_B2_READ_KEY_ID }}" in preserved
-          assert "AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_READ_KEY }}" in preserved
-          assert "AWS_ACCESS_KEY_ID: ${{ vars.AGENCY_B2_RESTORE_KEY_ID }}" in preserved
-          assert "AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_RESTORE_KEY }}" in preserved
-          assert "AWS_ACCESS_KEY_ID: ${{ secrets.AGENCY_B2_WRITE_KEY_ID }}" not in preserved
-          assert "AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_WRITE_KEY }}" not in preserved
+          assert "AWS_ACCESS_KEY_ID: " + read_id_expr in preserved
+          assert "AWS_SECRET_ACCESS_KEY: " + read_secret_expr in preserved
+          assert "AWS_ACCESS_KEY_ID: " + restore_id_expr in preserved
+          assert "AWS_SECRET_ACCESS_KEY: " + restore_secret_expr in preserved
+          assert "AWS_ACCESS_KEY_ID: " + writer_id_expr not in preserved
+          assert "AWS_SECRET_ACCESS_KEY: " + gh_expr("secrets.AGENCY_B2_WRITE_KEY") not in preserved
           assert "secrets.AGENCY_BACKUP_DATABASE_URL" not in preserved
           assert "BACKUP_KEY:" in preserved and "BACKUP_VERSION:" in preserved and "BACKUP_FINGERPRINT:" in preserved
           assert "restore-existing" in preserved and "readback-existing" in preserved
