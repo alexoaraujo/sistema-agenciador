@@ -1,0 +1,14 @@
+name: Agency legacy external backup (retired; not for P2)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  retired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - name: Refuse retired executor
+        run: |
+          echo "BLOCKED_LEGACY_EXECUTOR_RETIRED_USE_AGENCY_P2_CUSTODY" >&2
+          exit 1

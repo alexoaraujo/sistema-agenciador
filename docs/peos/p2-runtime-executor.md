@@ -43,19 +43,14 @@ The protected probe checks the exact project, parent, branch ID/name/state/expir
 
 Current owner-level readback on the runtime branch shows seven migration rows (`0001`–`0007`), one source commit (`8a7947fc7b40fe62a3191d4c67e1306a8061f7ae`), PostgreSQL 19, and the direct unpooled endpoint above. The branch and endpoint are disposable; do not delete them before the protected probe and subsequent zero-residue verification.
 
-## Run procedure after this workflow is on main
+## Protected probe execution — current lease PASS / exact SHA note
 
-1. Open GitHub Actions → **Agency P2 direct runtime preflight**.
-2. Select **Run workflow** on branch `main`.
-3. Enter the exact current `main` SHA in `approved_sha`.
-4. The workflow checks the SHA, creates and audits a pinned PG19 toolchain, then requests the protected Environment approval.
-5. Approve the deployment only after confirming the exact SHA and Environment readback.
-6. The protected job runs the direct libpq probe and prints only the PASS marker or a generic blocked marker.
+Protected runtime probe [46792287677](https://github.com/alexoaraujo/sistema-agenciador/actions/runs/46792287677/job/143168344903) on main SHA `141f8c7f2985d7a9993c5d9919c4f7f4943441c5` passed dispatch authorization and the protected-probe job for lease `2026-12-03T00:00:00Z`. The workflow, Python probe, and handoff toolchain blobs are identical on current protected main SHA `e35921a3e2ac7428782d26ecdae96d78b0e335f3`. The probe validated the exact Neon branch, endpoint, host, PostgreSQL 19, direct TLS `verify-full`, `channel_binding=require`, runtime role/RLS, and migration manifest. The run is code-equivalent to current main, but its recorded head SHA is `141f8c7`; it is not a dispatch on the exact `e35921a` commit. The current branch now has one owner identity, seven migrations, zero active business rows, two archived rows per business resource, two cancelled freights, and 34 audit events after the real Preview E2E.
 
-The required `auth0-neon-e2e` context runs a scope guard for this executor-only PR and emits `SKIPPED_AUTH0_NEON_E2E_SCOPE_ONLY_EXECUTOR_CHANGE`. It verifies that no Auth0/application paths changed; it is not an Auth0 E2E pass. The real Auth0 E2E and the five operational HTTP CRUD tests remain separate gates.
+The current-lease protected runtime probe has passed. A fresh dispatch on the exact current main SHA `e35921a3e2ac7428782d26ecdae96d78b0e335f3` is still optional if the release policy requires an exact-head run rather than code-equivalent attestation; the relevant workflow and probe blobs are identical to the successful run. Do not bypass the Environment gate.
+
+The exclusive branch-scoped P2 Preview and real Auth0 E2E are now complete. Run [46845685043](https://github.com/alexoaraujo/sistema-agenciador/actions/runs/46845685043) passed anonymous 401, non-owner 403, owner 200, real create/read/update/archive/cancel operations for all five APIs against Neon PostgreSQL 19 schema 0007, logout 401, natural session expiry 401, and deletion/absence verification for the temporary Auth0 user. Post-run Neon readback confirmed zero active test business rows; archived/cancelled records and append-only audit history remain on the disposable branch until lease expiry.
 
 ## Release boundary
 
-This probe is not the deployed CRUD HTTP E2E. A dedicated P2 Preview still requires its own branch-scoped runtime configuration and isolated Auth0 Preview credentials, followed by anonymous 401, non-owner 403, owner CRUD 2xx, logout/expiry 401, audit, concurrency, rollback, and zero-residue checks.
-
-No Production connection is used. No Production schema or data is changed. Production remains HOLD.
+No Production connection was used. No Production schema or data was changed. The P2 Preview uses only the disposable runtime branch and branch-scoped Preview variables. Keep the branch until its lease expires at `2026-12-03T00:00:00Z`, then verify the branch and endpoint are absent. The single-maintainer exception does not bypass the protected Environment approval or any technical gate. Production remains HOLD.
