@@ -74,7 +74,7 @@ async function github(e){
   check(m.object?.sha===e.APPROVED_SHA,"MAIN_MOVED");
   prContract(await read("/pulls/"+reviewedCandidate(e.CANDIDATE_PR).number,"CANDIDATE_PR"),e);
   const envPath="/environments/"+environmentFor(e.CANDIDATE_PR);
-  protection(await read(envPath,"ENVIRONMENT"),await read(envPath+"/deployment-branch-policies?per_page=100","POLICY"));
+  protection(await read(envPath,"ENVIRONMENT"),await read(envPath+"/deployment-branch-policies?per_page=100","POLICY"),environmentFor(e.CANDIDATE_PR));
   console.log("PASS_COMBINED_EXACT_PR_MAIN_AND_PROTECTED_ENVIRONMENT");
 }
 async function vercel(e,phase="admission"){
