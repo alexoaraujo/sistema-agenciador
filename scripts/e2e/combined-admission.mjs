@@ -164,9 +164,9 @@ async function selftest(){
     const mergeCommit={sha:e.CANDIDATE_MERGE_SHA,parents:[{sha:e.APPROVED_SHA},{sha:e.CANDIDATE_HEAD_SHA}]};
     mergeRefContract(mergeRef,mergeCommit,38,e.APPROVED_SHA,e.CANDIDATE_HEAD_SHA,e.CANDIDATE_MERGE_SHA);
     assert.throws(()=>mergeRefContract(mergeRef,{...mergeCommit,parents:[{sha:candidateBaseSha},{sha:e.CANDIDATE_HEAD_SHA}]},38,e.APPROVED_SHA,e.CANDIDATE_HEAD_SHA,e.CANDIDATE_MERGE_SHA));
-    assert.throws(()=>mergeRefContract({...mergeRef,object:{...mergeRef.object,sha:"d".repeat(40)}},mergeCommit,38,candidateBaseSha,e.CANDIDATE_HEAD_SHA,e.CANDIDATE_MERGE_SHA));
-    assert.throws(()=>mergeRefContract(mergeRef,{...mergeCommit,parents:[{sha:"d".repeat(40)},{sha:e.CANDIDATE_HEAD_SHA}]},38,candidateBaseSha,e.CANDIDATE_HEAD_SHA,e.CANDIDATE_MERGE_SHA));
-    assert.throws(()=>mergeRefContract(mergeRef,{...mergeCommit,sha:"d".repeat(40)},38,candidateBaseSha,e.CANDIDATE_HEAD_SHA,e.CANDIDATE_MERGE_SHA));
+    assert.throws(()=>mergeRefContract({...mergeRef,object:{...mergeRef.object,sha:"d".repeat(40)}},mergeCommit,38,e.APPROVED_SHA,e.CANDIDATE_HEAD_SHA,e.CANDIDATE_MERGE_SHA));
+    assert.throws(()=>mergeRefContract(mergeRef,{...mergeCommit,parents:[{sha:"d".repeat(40)},{sha:e.CANDIDATE_HEAD_SHA}]},38,e.APPROVED_SHA,e.CANDIDATE_HEAD_SHA,e.CANDIDATE_MERGE_SHA));
+    assert.throws(()=>mergeRefContract(mergeRef,{...mergeCommit,sha:"d".repeat(40)},38,e.APPROVED_SHA,e.CANDIDATE_HEAD_SHA,e.CANDIDATE_MERGE_SHA));
   }
   if(candidate==="32")assert.throws(()=>prContract({...p,merge_commit_sha:"d".repeat(40)},e));
   assert.throws(()=>protection({...env,protection_rules:[]},policies,environmentFor(candidate)));
