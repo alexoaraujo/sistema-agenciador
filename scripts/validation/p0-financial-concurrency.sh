@@ -33,7 +33,8 @@ psql_main() { psql_db agenciador_db "$@"; }
 test "$(psql_main -Atc "SELECT current_setting('server_version_num')::int / 10000")" = 19
 python3 scripts/admin/agency-bootstrap-pg19.py > "$tmp/bootstrap.sql"
 psql_main < "$tmp/bootstrap.sql" >/dev/null
-test "$(psql_main -Atc 'SELECT count(*) FROM agency.schema_migrations')" = 8
+expected_migrations="$(python3 -c 'import json; print(len(json.load(open("db/migrations.sha256.json"))))')"
+test "$(psql_main -Atc 'SELECT count(*) FROM agency.schema_migrations')" = "$expected_migrations"
 echo PASS_HASHED_ATOMIC_PG19_BOOTSTRAP
 psql_main <<'SQL'
 BEGIN;
