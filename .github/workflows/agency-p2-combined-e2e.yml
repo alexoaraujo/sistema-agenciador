@@ -100,7 +100,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    environment: AGENCY-P2-Combined-E2E
+    environment: ${{ inputs.candidate_pr == '38' && 'AGENCY-P2-Combined-E2E-PR38' || 'AGENCY-P2-Combined-E2E' }}
     permissions:
       contents: read
       actions: read
