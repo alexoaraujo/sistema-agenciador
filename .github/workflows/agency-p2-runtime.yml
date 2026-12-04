@@ -177,6 +177,13 @@ jobs:
           assert "AWS_SECRET_ACCESS_KEY: " + read_secret_expr in preserved
           assert "AWS_ACCESS_KEY_ID: " + restore_id_expr in preserved
           assert "AWS_SECRET_ACCESS_KEY: " + restore_secret_expr in preserved
+          assert "reader_id_hash: " + gh_expr("steps.readback.outputs.reader_id_hash") in preserved
+          assert "id: readback" in preserved
+          assert "AGENCY_B2_READ_KEY_ID_HASH: " + gh_expr("needs.readback-existing.outputs.reader_id_hash") in preserved
+          assert "AGENCY_B2_READ_KEY_ID: " + gh_expr("vars.AGENCY_B2_READ_KEY_ID") not in preserved
+          assert "PRESERVED_WRITER_ID_SHA256" in custody_script
+          assert "AGENCY_B2_READ_KEY_ID_HASH" in custody_script
+          assert "NEON_RESTORE_LOGIN_ROLES_MISSING" in custody_script
           assert "AWS_ACCESS_KEY_ID: " + writer_id_expr not in preserved
           assert "AWS_SECRET_ACCESS_KEY: " + gh_expr("secrets.AGENCY_B2_WRITE_KEY") not in preserved
           assert "secrets.AGENCY_BACKUP_DATABASE_URL" not in preserved
