@@ -86,6 +86,10 @@ try{
  assert.equal((await req("GET","freights/"+freight,200)).freight_cents,"100000");
  assert.ok((await req("GET","freights",200)).some(x=>x.id===freight));
  const afterCreate=auditCount();
+ await req("POST","freights",400,{load_id:load,...freightFields,freight_cents:100,commission_cents:101});
+ await req("PUT","freights/"+freight,400,{...freightFields,freight_cents:100,commission_cents:101});
+ assert.equal((await req("GET","freights/"+freight,200)).commission_cents,"0");
+ assert.equal(auditCount(),afterCreate);
  await req("POST","freights",409,{load_id:load,...freightFields});
  await req("PUT","freights/"+freight,400,{...freightFields,received_cents:1});
  await req("DELETE","companies/"+company,400,{unexpected:true});

@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { attachCallbackBoundary } from "../../scripts/e2e/combined-callback.mjs";
 
 const required = [
   "BASE_URL",
@@ -167,25 +168,6 @@ async function establishVercelAccess(context) {
   }
 }
 
-async function attachTrustedSourceToPage(page) {
-  // Page-level interception covers the Auth0 cross-origin redirect back to
-  // /auth/callback. Attach the token only to this exact Vercel origin.
-  await page.route("**/*", async (route) => {
-    const requestUrl = new URL(route.request().url());
-    const headers = { ...route.request().headers() };
-
-    if (requestUrl.origin === base.origin) {
-      await ensureVercelOidcToken();
-      headers["x-vercel-trusted-oidc-idp-token"] = oidcToken;
-      console.log(`VERCEL_TRUSTED_SOURCE_HEADER_ATTACHED ${requestUrl.pathname}`);
-    } else {
-      delete headers["x-vercel-trusted-oidc-idp-token"];
-    }
-
-    await route.continue({ headers });
-  });
-}
-
 async function assertApiStatus(context, expected, label) {
   await ensureVercelOidcToken();
   const response = await context.request.get(new URL("/api/private/authorization", base).href, {
@@ -261,11 +243,25 @@ async function runP2OperationalCrud(context) {
   };
 
   const assertVisible = async (resource, id) => {
-    const list = await operationalRequest(
-      context, "GET", "/api/private/operations/" + resource, undefined, 200, resource + " list",
-    );
-    assert.ok(Array.isArray(list.data), resource + ": list payload is not an array");
-    assert.ok(list.data.some((row) => row.id === id), resource + ": created row missing from list");
+    const pageSize = 100;
+    let found = false;
+    for (let offset = 0; offset <= 1_000_000; offset += pageSize) {
+      const list = await operationalRequest(
+        context,
+        "GET",
+        "/api/private/operations/" + resource + "?limit=" + pageSize + "&offset=" + offset,
+        undefined,
+        200,
+        resource + " list page " + offset,
+      );
+      assert.ok(Array.isArray(list.data), resource + ": list payload is not an array");
+      if (list.data.some((row) => row.id === id)) {
+        found = true;
+        break;
+      }
+      if (list.data.length < pageSize) break;
+    }
+    assert.ok(found, resource + ": created row missing from paginated list");
     const item = await operationalRequest(
       context, "GET", "/api/private/operations/" + resource + "/" + id, undefined, 200, resource + " item",
     );
@@ -388,6 +384,18 @@ async function runP2OperationalCrud(context) {
     ids.freight = expectId(freight, "freight");
     await assertVisible("freights", ids.freight);
     await operationalRequest(
+      context, "POST", "/api/private/operations/freights",
+      { load_id: ids.load, driver_id: ids.driver, vehicle_id: ids.vehicle,
+        freight_cents: 100, commission_cents: 101, commission_payer: "contractor" },
+      400, "freight create commission ceiling",
+    );
+    await operationalRequest(
+      context, "PUT", "/api/private/operations/freights/" + ids.freight,
+      { driver_id: ids.driver, vehicle_id: ids.vehicle,
+        freight_cents: 100, commission_cents: 101, commission_payer: "contractor" },
+      400, "freight update commission ceiling",
+    );
+    await operationalRequest(
       context, "PUT", "/api/private/operations/freights/" + ids.freight,
       {
         driver_id: ids.driver,
@@ -419,7 +427,7 @@ async function runP2OperationalCrud(context) {
       undefined, 200, "freight cancelled readback",
     );
     assert.equal(freightReadback.data?.status, "cancelled");
-    console.log("PASS_P2_SCHEMA_0007_AUTH0_HTTP_CRUD_COMPANIES_DRIVERS_VEHICLES_LOADS_FREIGHTS");
+    console.log("PASS_P2_SCHEMA_0008_AUTH0_HTTP_CRUD_COMPANIES_DRIVERS_VEHICLES_LOADS_FREIGHTS");
   } catch (error) {
     primaryError = error;
     throw error;
@@ -435,7 +443,10 @@ async function runP2OperationalCrud(context) {
 
 async function login(context, username, password) {
   const page = await context.newPage();
-  await attachTrustedSourceToPage(page);
+  const boundary = await attachCallbackBoundary(context, page, base.origin, async () => {
+    await ensureVercelOidcToken();
+    return oidcToken;
+  });
   await page.goto(new URL("/auth/login", base).href, { waitUntil: "domcontentloaded" });
   await page.waitForURL((url) => url.hostname === auth0Domain, { timeout: 30_000 });
   const auth0Url = new URL(page.url());
@@ -456,80 +467,25 @@ async function login(context, username, password) {
   await passwordInput.waitFor({ state: "visible", timeout: 30_000 });
   await passwordInput.fill(password);
 
-  // Capture Auth0's authorization redirect before the browser follows it into
-  // Vercel Deployment Protection. Complete the callback through the context's
-  // shared cookie jar with the Trusted Sources OIDC header.
-  let resolveCallback;
-  const callbackReady = new Promise((resolve) => { resolveCallback = resolve; });
-  page.on("request", (request) => {
-    try {
-      const target = new URL(request.url());
-      if (target.origin === base.origin && target.pathname === "/auth/callback") {
-        resolveCallback({
-          url: request.url(),
-          method: request.method(),
-          contentType: request.headers()["content-type"] || "",
-          postData: request.postData(),
-        });
-      }
-    } catch {
-      // Ignore unrelated browser requests.
-    }
-  });
-
-  await page.locator('button[type="submit"]:visible').first().click();
-  let callbackTimer;
-  const callbackTimeout = new Promise((_, reject) => {
-    callbackTimer = setTimeout(
-      () => reject(new Error("AUTH0_CALLBACK_REQUEST_NOT_OBSERVED")),
-      60_000,
-    );
-  });
-  const callbackRequest = await Promise.race([callbackReady, callbackTimeout])
-    .finally(() => clearTimeout(callbackTimer));
-
-
-  console.log(`PASS_AUTH0_CALLBACK_REQUEST_CAPTURED_${callbackRequest.method}`);
-
-  await ensureVercelOidcToken();
-  const callbackHeaders = {
-    "x-vercel-trusted-oidc-idp-token": oidcToken,
-  };
-  if (callbackRequest.contentType) {
-    callbackHeaders["content-type"] = callbackRequest.contentType;
+  // Intercept every redirect hop and admit the one-use callback exactly once.
+  const loginForm = passwordInput.locator("xpath=ancestor::form[1]");
+  const submit = loginForm.locator('button[type="submit"]:visible, input[type="submit"]:visible').first();
+  const submitOrigin = new URL(page.url());
+  if (submitOrigin.protocol !== "https:" || submitOrigin.hostname !== auth0Domain) {
+    throw new Error("AUTH0_LOGIN_ORIGIN_REJECTED");
   }
-
-  let callbackResponse;
-  if (callbackRequest.method === "GET") {
-    callbackResponse = await context.request.get(callbackRequest.url, {
-      headers: callbackHeaders,
-      maxRedirects: 0,
-    });
-  } else if (callbackRequest.method === "POST" && typeof callbackRequest.postData === "string") {
-    callbackResponse = await context.request.post(callbackRequest.url, {
-      headers: callbackHeaders,
-      data: callbackRequest.postData,
-      maxRedirects: 0,
-    });
-  } else {
-    throw new Error("AUTH0_CALLBACK_METHOD_OR_BODY_REJECTED");
+  const result = await boundary.submitOnce(() => submit.click());
+  console.log(`PASS_AUTH0_CALLBACK_REQUEST_CAPTURED_${result.method}`);
+  if (result.status < 200 || result.status >= 400) {
+    throw new Error(`AUTH0_CALLBACK_HTTP_FAILED_${result.status}`);
   }
-  if (callbackResponse.status() >= 400) {
-    throw new Error(`AUTH0_CALLBACK_HTTP_FAILED_${callbackResponse.status()}`);
-  }
-
-  const callbackLocation = callbackResponse.headers().location;
-  const destination = callbackLocation
-    ? new URL(callbackLocation, base.origin)
-    : new URL("/", base.origin);
-  if (destination.origin !== base.origin || destination.pathname === "/auth/callback") {
-    throw new Error("AUTH0_CALLBACK_DESTINATION_REJECTED");
-  }
-
-  await page.goto(destination.href, { waitUntil: "domcontentloaded" });
-  await page.waitForURL((url) => url.origin === base.origin, { timeout: 30_000 });
+  await page.waitForURL(
+    (url) => url.origin === base.origin && url.pathname !== "/auth/callback",
+    { timeout: 30_000, waitUntil: "domcontentloaded" },
+  );
   console.log("PASS_AUTH0_CALLBACK_COMPLETED_WITH_TRUSTED_OIDC");
   return page;
+}
 }
 
 async function logoutAndAssert401(context, page, label) {

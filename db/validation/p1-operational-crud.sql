@@ -54,6 +54,20 @@ BEGIN
  PERFORM agency.update_load(v_load,v_company,'Santos/SP','Campinas/SP','synthetic cargo updated',11000,'truck',v_now,NULL);
 
  v_freight:=agency.create_freight(v_load,v_driver,v_vehicle,100000,500,'contractor');
+ BEGIN
+  PERFORM agency.create_freight(v_load,v_driver,v_vehicle,100,101,'contractor');
+  RAISE EXCEPTION 'TEST_CREATE_COMMISSION_CEILING_NOT_ENFORCED';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN
+  PERFORM agency.update_freight(v_freight,v_driver,v_vehicle,100,101,'contractor');
+  RAISE EXCEPTION 'TEST_UPDATE_COMMISSION_CEILING_NOT_ENFORCED';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN
+  UPDATE agency.freights SET commission_cents=freight_cents+1 WHERE id=v_freight;
+  RAISE EXCEPTION 'TEST_COMMISSION_CEILING_CONSTRAINT_NOT_ENFORCED';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ IF (SELECT commission_cents FROM agency.freights WHERE id=v_freight)<>500
+ THEN RAISE EXCEPTION 'TEST_COMMISSION_CEILING_MUTATION_LEAKED'; END IF;
  PERFORM agency.update_freight(v_freight,v_driver,v_vehicle,110000,500,'contractor');
  PERFORM agency.confirm_freight(v_freight);
  PERFORM agency.advance_freight(v_freight,'collecting');

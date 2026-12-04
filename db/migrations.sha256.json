@@ -26,5 +26,9 @@
   "0007": {
     "file": "db/migrations/0007_delivery_and_migration_history.sql",
     "sha256": "467abce310102540782b84a72a2d78f3c2566da31def033126b61af28abb9766"
+  },
+  "0008": {
+    "file": "db/migrations/0008_commission_ceiling.sql",
+    "sha256": "523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27"
   }
 }
