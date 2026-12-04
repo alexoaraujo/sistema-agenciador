@@ -11,12 +11,18 @@ on:
         description: Reviewed main executor SHA
         required: true
         type: string
+      candidate_pr:
+        description: Reviewed allowlisted candidate
+        required: true
+        type: choice
+        default: "32"
+        options: ["32", "38"]
       candidate_head_sha:
-        description: Exact PR32 head SHA
+        description: Exact selected PR head SHA
         required: true
         type: string
       candidate_merge_sha:
-        description: Exact PR32 merge SHA
+        description: Exact selected PR merge SHA
         required: true
         type: string
       deployment_id:
@@ -30,6 +36,7 @@ concurrency:
   cancel-in-progress: false
 env:
   APPROVED_SHA: ${{ inputs.approved_sha }}
+  CANDIDATE_PR: ${{ inputs.candidate_pr }}
   CANDIDATE_HEAD_SHA: ${{ inputs.candidate_head_sha }}
   CANDIDATE_MERGE_SHA: ${{ inputs.candidate_merge_sha }}
   DEPLOYMENT_ID: ${{ inputs.deployment_id }}
@@ -84,7 +91,7 @@ jobs:
         with:
           node-version: '26'
           package-manager-cache: false
-      - name: Require existing protected Environment and exact open PR32
+      - name: Require existing protected Environment and exact open allowlisted PR
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/e2e/combined-admission.mjs github
@@ -138,7 +145,7 @@ jobs:
           npm install --prefix "$PLAYWRIGHT_HOME" --save-exact --ignore-scripts playwright@1.65.1
           npm audit --prefix "$PLAYWRIGHT_HOME" --audit-level=high
           "$PLAYWRIGHT_HOME/node_modules/.bin/playwright" install --with-deps chromium
-      - name: Recheck reviewed main, PR32 and Environment after approval
+      - name: Recheck reviewed main, candidate and Environment after approval
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/e2e/combined-admission.mjs github
