@@ -5,6 +5,7 @@ on:
       - "scripts/validation/agency-p2-custody.py"
       - "scripts/validation/agency_p2_custody_binding.py"
       - ".github/workflows/agency-p2-custody-selftest.yml"
+      - ".github/workflows/agency-p2-preserved-restore.yml"
   push:
     branches: [main]
     paths:
