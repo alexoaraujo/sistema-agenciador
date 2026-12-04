@@ -1,0 +1,59 @@
+-- Independent runtime-login test on the isolated synthetic fixture ONLY.
+-- Connect directly as agenciador_runtime_login using TLS verify-full.
+-- Do not execute via owner, migrator, audit reader or SET SESSION AUTHORIZATION.
+\set ON_ERROR_STOP on
+BEGIN READ ONLY;
+SELECT session_user='agenciador_runtime_login'
+  AND current_user=session_user
+  AND current_database()='agenciador_db'
+  AND current_setting('server_version_num')::integer BETWEEN 190000 AND 199999
+  AS login_ok \gset
+\if :login_ok
+\else
+  \echo FAIL_RUNTIME_LOGIN
+  SELECT 1/0;
+\endif
+SET LOCAL ROLE agenciador_runtime;
+SELECT current_user='agenciador_runtime'
+  AND NOT agency.is_owner()
+  AND NOT EXISTS (SELECT 1 FROM agency.companies)
+  AS anonymous_ok \gset
+\if :anonymous_ok
+\else
+  \echo FAIL_ANONYMOUS_RLS
+  SELECT 1/0;
+\endif
+SELECT set_config('agency.issuer','https://synthetic.invalid/',true) AS ignored_issuer,
+       set_config('agency.subject','fixture-denied',true) AS ignored_subject \gset
+SELECT NOT agency.is_owner()
+  AND NOT EXISTS (SELECT 1 FROM agency.companies)
+  AS denied_ok \gset
+\if :denied_ok
+\else
+  \echo FAIL_DENIED_RLS
+  SELECT 1/0;
+\endif
+SELECT set_config('agency.subject','fixture-owner',true) AS ignored_subject \gset
+SELECT agency.is_owner()
+  AND EXISTS (SELECT 1 FROM agency.companies WHERE name='PEOS SYNTHETIC')
+  AS owner_ok \gset
+\if :owner_ok
+\else
+  \echo FAIL_SYNTHETIC_OWNER_RLS
+  SELECT 1/0;
+\endif
+ROLLBACK;
+BEGIN READ ONLY;
+SET LOCAL ROLE agenciador_runtime;
+SELECT NOT agency.is_owner()
+  AND NOT EXISTS (SELECT 1 FROM agency.companies)
+  AND coalesce(current_setting('agency.issuer',true),'')=''
+  AND coalesce(current_setting('agency.subject',true),'')=''
+  AS cleanup_ok \gset
+\if :cleanup_ok
+\else
+  \echo FAIL_CONTEXT_CLEANUP
+  SELECT 1/0;
+\endif
+ROLLBACK;
+\echo PASS_SYNTHETIC_RUNTIME_LOGIN_RLS_AND_CONTEXT_CLEANUP

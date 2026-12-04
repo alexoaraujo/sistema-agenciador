@@ -1,0 +1,37 @@
+name: P0 financial concurrency and recovery
+on:
+  pull_request:
+  push:
+    branches: [main, feat/p0-domain-foundation]
+permissions:
+  contents: read
+jobs:
+  financial-concurrency-recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Produce and audit exact local toolchain without secrets
+        id: audit
+        run: bash scripts/validation/agency-custody-audit.sh "$RUNNER_TEMP/financial-toolchain"
+      - name: Load and verify audited image
+        env:
+          AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ steps.audit.outputs.manifest_sha }}
+        run: python3 scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/financial-toolchain"
+      - name: Run isolated PostgreSQL 19 concurrency and logical restore
+        shell: bash
+        run: bash scripts/validation/p0-financial-concurrency.sh
+      - if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/financial-toolchain"
+          test ! -e "$RUNNER_TEMP/financial-toolchain"
+          if test -n "${AGENCY_PG_IMAGE_ID:-}"; then
+            docker image rm agency-pg19-remediation-candidate:local
+            if docker image inspect "$AGENCY_PG_IMAGE_ID" >/dev/null 2>&1; then exit 1; fi
+          fi

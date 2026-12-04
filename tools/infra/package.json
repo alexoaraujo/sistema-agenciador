@@ -1,0 +1,16 @@
+{
+  "name": "sistema-agenciador-infra",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26 <27"
+  },
+  "scripts": {
+    "sdk:check": "node --input-type=module -e \"const n=await import('@neon/sdk'); if(typeof n.createNeonClient!=='function') process.exit(1); await import('@vercel/sdk');\""
+  },
+  "devDependencies": {
+    "@neon/sdk": "7.16.0",
+    "@vercel/sdk": "1.28.68"
+  }
+}
