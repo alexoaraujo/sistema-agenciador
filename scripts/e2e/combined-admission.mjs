@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { callbackSelftest } from "./combined-callback.mjs";
 const repo="alexoaraujo/sistema-agenciador";
 import { reviewedCandidate } from "./combined-candidates.mjs";
-const environment="AGENCY-P2-Combined-E2E";
+const environmentFor=(candidate)=>reviewedCandidate(candidate).environment;
 const project="prj_3vdcS8oG8Hp0UGdbFt6fgWbbeiEP";
 const team="team_oZwyOnhX8Gfx4JNflFubUelo";
 const sha=/^[a-f0-9]{40}$/;
@@ -22,10 +22,10 @@ function prContract(p,e){
     p.head?.ref===branch && p.head?.repo?.full_name===repo && p.head?.sha===e.CANDIDATE_HEAD_SHA &&
     p.merge_commit_sha===e.CANDIDATE_MERGE_SHA,"CANDIDATE_EXACT_BINDING_REJECTED");
 }
-function protection(env,policies){
+function protection(env,policies,expectedEnvironment){
   const reviewers=env.protection_rules?.filter(r=>r.type==="required_reviewers")||[];
   const reviewerRule=reviewers[0];
-  check(env.name===environment && env.can_admins_bypass===false && reviewers.length===1 && reviewerRule?.reviewers?.length===1 &&
+  check(env.name===expectedEnvironment && env.can_admins_bypass===false && reviewers.length===1 && reviewerRule?.reviewers?.length===1 &&
     reviewerRule.reviewers[0].type==="User" && reviewerRule.reviewers[0].reviewer?.id===325264809 &&
     reviewerRule.prevent_self_review===false &&
     env.deployment_branch_policy?.custom_branch_policies===true &&
@@ -60,6 +60,12 @@ async function get(url,token,code,github=false){
   check(r.ok,code+"_HTTP_"+r.status);
   return r.json();
 }
+function previewVariable(branchEnv,sharedEnv,key,branch,expected,allowShared=false){
+  let matches=branchEnv.filter(x=>x.key===key&&x.gitBranch===branch&&x.target?.length===1&&x.target[0]==="preview");
+  if(matches.length===0&&allowShared)matches=sharedEnv.filter(x=>x.key===key&&(x.gitBranch===undefined||x.gitBranch===null)&&x.target?.length===1&&x.target[0]==="preview");
+  check(matches.length===1&&(expected===undefined||matches[0].value===expected),"PREVIEW_ENV_REJECTED_"+key);
+  return matches[0];
+}
 async function github(e){
   inputs(e);
   const root="https://api.github.com/repos/"+repo;
@@ -67,7 +73,7 @@ async function github(e){
   const m=await read("/git/ref/heads/main","MAIN");
   check(m.object?.sha===e.APPROVED_SHA,"MAIN_MOVED");
   prContract(await read("/pulls/"+reviewedCandidate(e.CANDIDATE_PR).number,"CANDIDATE_PR"),e);
-  const envPath="/environments/"+environment;
+  const envPath="/environments/"+environmentFor(e.CANDIDATE_PR);
   protection(await read(envPath,"ENVIRONMENT"),await read(envPath+"/deployment-branch-policies?per_page=100","POLICY"));
   console.log("PASS_COMBINED_EXACT_PR_MAIN_AND_PROTECTED_ENVIRONMENT");
 }
@@ -79,15 +85,17 @@ async function vercel(e,phase="admission"){
   const aliases=await get("https://api.vercel.com/v2/deployments/"+e.DEPLOYMENT_ID+"/aliases"+query,e.VERCEL_READ_TOKEN,"ALIAS");
   deploymentContract(d,aliases,e);
   const data=await get("https://api.vercel.com/v9/projects/"+project+"/env"+query+"&gitBranch="+encodeURIComponent(branch)+"&decrypt=false",e.VERCEL_READ_TOKEN,"PREVIEW_ENV");
+  const sharedData=await get("https://api.vercel.com/v9/projects/"+project+"/env"+query+"&decrypt=false",e.VERCEL_READ_TOKEN,"SHARED_PREVIEW_ENV");
   const all=Array.isArray(data.envs)?data.envs:[];
-  const value=(key,expected)=>{
-    const matches=all.filter(x=>x.key===key&&x.gitBranch===branch&&x.target?.length===1&&x.target[0]==="preview");
-    check(matches.length===1 && (expected===undefined||matches[0].value===expected),"PREVIEW_ENV_REJECTED_"+key);
-    return matches[0];
-  };
+  const shared=Array.isArray(sharedData.envs)?sharedData.envs:[];
+  const value=(key,expected,allowShared=false)=>previewVariable(all,shared,key,branch,expected,allowShared);
   for(const [k,v] of Object.entries({APP_BASE_URL:base,AGENCY_OPERATIONAL_API_ENABLED:"true",AGENCY_OPERATIONAL_APPROVED_SHA:e.CANDIDATE_HEAD_SHA,AGENCY_OPERATIONAL_BRANCH_ID:e.AGENCY_P2_BRANCH_ID,AGENCY_OPERATIONAL_ENDPOINT_ID:e.AGENCY_P2_ENDPOINT_ID,AGENCY_OPERATIONAL_DB_HOST:e.AGENCY_P2_DB_HOST,AGENCY_DB_HOST:e.AGENCY_P2_DB_HOST,AGENCY_OPERATIONAL_LEASE_EXPIRES_AT:e.AGENCY_P2_LEASE_EXPIRES_AT}))value(k,v);
-  for(const k of ["AUTH0_DOMAIN","AUTH0_ISSUER","AUTH0_CLIENT_ID","AGENCY_OWNER_SUB"])value(k);
-  for(const k of ["AUTH0_CLIENT_SECRET","AUTH0_SECRET","DATABASE_URL"])check(["encrypted","sensitive"].includes(value(k).type),"PREVIEW_SECRET_TYPE_REJECTED_"+k);
+  for(const k of ["AUTH0_DOMAIN","AUTH0_ISSUER","AGENCY_OWNER_SUB"])value(k);
+  // The Auth0 web client is shared by Vercel Preview deployments; only these two
+  // Auth0 app credentials may inherit an unscoped Preview variable. Database,
+  // owner identity, API enablement and lease bindings remain branch-scoped.
+  check(["encrypted","sensitive"].includes(value("AUTH0_CLIENT_ID",undefined,true).type),"PREVIEW_SECRET_TYPE_REJECTED_AUTH0_CLIENT_ID");
+  for(const k of ["AUTH0_CLIENT_SECRET","AUTH0_SECRET","DATABASE_URL"])check(["encrypted","sensitive"].includes(value(k,undefined,k==="AUTH0_CLIENT_SECRET").type),"PREVIEW_SECRET_TYPE_REJECTED_"+k);
   console.log("PASS_COMBINED_EXACT_READY_DEPLOYMENT_ALIAS_AND_PREVIEW_BINDING");
 }
 async function selftest(){
@@ -95,11 +103,11 @@ async function selftest(){
   const {number,branch,baseRef,origin:base}=reviewedCandidate(candidate);
   const e={CANDIDATE_PR:candidate,GITHUB_REPOSITORY:repo,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/main",APPROVED_SHA:"a".repeat(40),GITHUB_SHA:"a".repeat(40),CANDIDATE_HEAD_SHA:"b".repeat(40),CANDIDATE_MERGE_SHA:"c".repeat(40),DEPLOYMENT_ID:"dpl_Synthetic"};
   const p={number,state:"open",merged:false,mergeable:true,base:{ref:baseRef,sha:e.APPROVED_SHA,repo:{full_name:repo}},head:{ref:branch,repo:{full_name:repo},sha:e.CANDIDATE_HEAD_SHA},merge_commit_sha:e.CANDIDATE_MERGE_SHA};
-  const env={name:environment,can_admins_bypass:false,protection_rules:[{type:"required_reviewers",prevent_self_review:false,reviewers:[{type:"User",reviewer:{id:325264809}}]}],deployment_branch_policy:{custom_branch_policies:true,protected_branches:false}};
+  const env={name:environmentFor(candidate),can_admins_bypass:false,protection_rules:[{type:"required_reviewers",prevent_self_review:false,reviewers:[{type:"User",reviewer:{id:325264809}}]}],deployment_branch_policy:{custom_branch_policies:true,protected_branches:false}};
   const policies={total_count:1,branch_policies:[{name:"main",type:"branch"}]};
   const d={id:e.DEPLOYMENT_ID,projectId:project,target:null,readyState:"READY",meta:{githubCommitSha:e.CANDIDATE_HEAD_SHA,githubCommitRef:branch}};
   const aliases={aliases:[{alias:new URL(base).hostname}]};
-  inputs(e);prContract(p,e);protection(env,policies);deploymentContract(d,aliases,e);
+  inputs(e);prContract(p,e);protection(env,policies,environmentFor(candidate));deploymentContract(d,aliases,e);
   assert.throws(()=>inputs({...e,GITHUB_EVENT_NAME:"pull_request"}));
   assert.throws(()=>inputs({...e,GITHUB_REF:"refs/heads/other"}));
   assert.throws(()=>inputs({...e,APPROVED_SHA:"d".repeat(40)}));
@@ -110,15 +118,24 @@ async function selftest(){
   assert.throws(()=>prContract({...p,head:{...p.head,repo:{full_name:"fork/repo"}}},e));
   if(candidate==="38")assert.throws(()=>prContract({...p,base:{...p.base,sha:"d".repeat(40)}},e));
   assert.throws(()=>prContract({...p,merge_commit_sha:"d".repeat(40)},e));
-  assert.throws(()=>protection({...env,protection_rules:[]},policies));
-  assert.throws(()=>protection({...env,can_admins_bypass:true},policies));
-  assert.throws(()=>protection({...env,can_admins_bypass:undefined},policies));
-  assert.throws(()=>protection({...env,protection_rules:[{...env.protection_rules[0],prevent_self_review:true}]},policies));
-  assert.throws(()=>protection(env,{...policies,branch_policies:[{name:"*",type:"branch"}]}));
+  assert.throws(()=>protection({...env,protection_rules:[]},policies,environmentFor(candidate)));
+  assert.throws(()=>protection({...env,name:"AGENCY-P2-Combined-E2E-WRONG"},policies,environmentFor(candidate)));
+  assert.throws(()=>protection({...env,can_admins_bypass:true},policies,environmentFor(candidate)));
+  assert.throws(()=>protection({...env,can_admins_bypass:undefined},policies,environmentFor(candidate)));
+  assert.throws(()=>protection({...env,protection_rules:[{...env.protection_rules[0],prevent_self_review:true}]},policies,environmentFor(candidate)));
+  assert.throws(()=>protection(env,{...policies,branch_policies:[{name:"*",type:"branch"}]},environmentFor(candidate)));
   assert.throws(()=>deploymentContract({...d,target:"production"},aliases,e));
   assert.throws(()=>deploymentContract(d,{aliases:[]},e));
   const binding={...e,APP_BASE_URL:base,ENV_HEAD_SHA:e.CANDIDATE_HEAD_SHA,ENV_MERGE_SHA:e.CANDIDATE_MERGE_SHA,ENV_DEPLOYMENT_ID:e.DEPLOYMENT_ID,AGENCY_P2_BRANCH_ID:"br-synthetic-123",AGENCY_P2_ENDPOINT_ID:"ep-synthetic-123",AGENCY_P2_DB_HOST:"ep-synthetic-123.c-2.sa-east-1.aws.neon.tech",AGENCY_P2_LEASE_EXPIRES_AT:new Date(Date.now()+3600000).toISOString()};
   configured(binding);
+  const branchEnv=[{key:"DATABASE_URL",gitBranch:branch,target:["preview"],type:"sensitive"}];
+  const sharedEnv=[{key:"AUTH0_CLIENT_ID",target:["preview"],type:"sensitive"},{key:"AUTH0_CLIENT_SECRET",gitBranch:null,target:["preview"],type:"sensitive"}];
+  assert.equal(previewVariable(branchEnv,sharedEnv,"DATABASE_URL",branch).key,"DATABASE_URL");
+  assert.equal(previewVariable(branchEnv,sharedEnv,"AUTH0_CLIENT_ID",branch,undefined,true).key,"AUTH0_CLIENT_ID");
+  assert.equal(previewVariable(branchEnv,sharedEnv,"AUTH0_CLIENT_SECRET",branch,undefined,true).key,"AUTH0_CLIENT_SECRET");
+  assert.throws(()=>previewVariable(branchEnv,sharedEnv,"AUTH0_CLIENT_ID",branch));
+  assert.throws(()=>previewVariable([],sharedEnv,"DATABASE_URL",branch,undefined,true));
+  assert.throws(()=>previewVariable([],[], "AUTH0_CLIENT_SECRET",branch,undefined,true));
   assert.throws(()=>configured({...binding,APP_BASE_URL:"https://unreviewed.example"}));
   const now=Date.now();
   const nearlyExpired={...binding,AGENCY_P2_LEASE_EXPIRES_AT:new Date(now+60_000).toISOString()};
