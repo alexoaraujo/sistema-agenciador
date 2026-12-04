@@ -1,0 +1,26 @@
+name: Agency custody bootstrap contract
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/agency-*.yml'
+      - 'scripts/validation/agency-*.py'
+      - 'docs/peos/agency-external-backup.md'
+  push:
+    branches: [infra/agency-custody-bootstrap-20261130]
+permissions:
+  contents: read
+jobs:
+  custody-bootstrap-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/admin/agency-p2-runtime-environment.py selftest
+      - run: python3 scripts/validation/agency-external-backup.py selftest
+      - run: python3 scripts/validation/agency-b2-scope-test.py
+      - run: docker run --rm --network none amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3 --version
+      - run: |
+          bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
+          "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
