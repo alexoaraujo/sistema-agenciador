@@ -1,6 +1,7 @@
 name: Agency combined protected Auth0 E2E
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/agency-p2-combined-e2e.yml'
       - 'scripts/e2e/combined-*'
