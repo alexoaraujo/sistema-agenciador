@@ -31,6 +31,7 @@ const auth0Domain = process.env.AUTH0_DOMAIN.toLowerCase();
 const emailDomain = process.env.AUTH0_E2E_EMAIL_DOMAIN.toLowerCase();
 const idFile = process.env.AUTH0_E2E_USER_ID_FILE;
 let currentPhase = "INITIALIZATION";
+let preservedFailurePhase = null;
 
 if (base.protocol !== "https:" || base.origin !== "https://sistema-agenciador-git-fix-peos-combined-p2-20261203-aoa4.vercel.app" ||
     base.username || base.password || base.pathname !== "/" || base.search || base.hash) {
@@ -432,6 +433,7 @@ async function runP2OperationalCrud(context) {
     console.log("PASS_P2_SCHEMA_0007_AUTH0_HTTP_CRUD_COMPANIES_DRIVERS_VEHICLES_LOADS_FREIGHTS");
   } catch (error) {
     primaryError = error;
+    preservedFailurePhase = currentPhase;
     throw error;
   } finally {
     try {
@@ -605,8 +607,9 @@ try {
   let code = /^[A-Z0-9_:-]{1,120}$/.test(message) ? message : "UNCLASSIFIED_FAILURE";
   if (error?.name === "TimeoutError") code = "PLAYWRIGHT_TIMEOUT";
   else if (error?.code === "ERR_ASSERTION") code = "ASSERTION_FAILED";
-  const phase = typeof currentPhase === "string"
-    ? currentPhase.replace(/[^A-Za-z0-9_:-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 100) || "UNKNOWN_PHASE"
+  const phaseSource = preservedFailurePhase || currentPhase;
+  const phase = typeof phaseSource === "string"
+    ? phaseSource.replace(/[^A-Za-z0-9_:-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 100) || "UNKNOWN_PHASE"
     : "UNKNOWN_PHASE";
   const diagnostic = {name, code, phase};
   if (Number.isInteger(error?.actual)) diagnostic.actual = error.actual;
