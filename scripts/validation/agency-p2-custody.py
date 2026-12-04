@@ -40,6 +40,20 @@ EXPECTED_MIGRATIONS = {
     "0008": "523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27",
 }
 
+PRESERVED_BACKUP_KEY = "sistema-agenciador/backups/p2/141f8c7f2985d7a9993c5d9919c4f7f4943441c5/46792755529-16/agency.tar.age"
+PRESERVED_BACKUP_VERSION = "4_z559262fbf4512aaeaa280611_f10096d853969fca9_d20261202_m044543_c005_v0501054_t0025_u01796186743422"
+PRESERVED_BACKUP_FINGERPRINT = "2e986628efd55e341c1d62015438ca75b3483cb4fb36838e55e79d8f5e4c9a93"
+PRESERVED_MANIFEST = {
+    "executor_sha": "141f8c7f2985d7a9993c5d9919c4f7f4943441c5",
+    "migration_source_sha": "935418a955b480126b80fc4d0b66b684bb00dcc0",
+    "source_branch": "br-polished-tooth-b6ke4bjm",
+    "source_endpoint": "ep-bold-pond-b6r2oaid",
+    "source_host": "ep-bold-pond-b6r2oaid.c-2.sa-east-1.aws.neon.tech",
+    "restore_branch": "br-quiet-dust-b6udb4oq",
+    "restore_endpoint": "ep-frosty-star-b601os19",
+    "restore_host": "ep-frosty-star-b601os19.c-2.sa-east-1.aws.neon.tech",
+}
+
 def require(ok, reason):
     if not ok:
         raise ValueError(reason)
@@ -123,6 +137,25 @@ def baseline_sql():
         for table in TABLES
     ]
     return "SELECT jsonb_object_agg(name,jsonb_build_array(n,digest)) FROM (" + " UNION ALL ".join(rows) + ") q;"
+
+def fingerprint_differences(expected, actual):
+    differences = []
+    for table in sorted(set(expected) | set(actual)):
+        before, after = expected.get(table), actual.get(table)
+        if before != after:
+            before = before if isinstance(before, list) and len(before) == 2 else [None, None]
+            after = after if isinstance(after, list) and len(after) == 2 else [None, None]
+            differences.append(
+                "table=" + table
+                + " expected_rows=" + str(before[0]) + " actual_rows=" + str(after[0])
+                + " expected_sha256=" + str(before[1]) + " actual_sha256=" + str(after[1]))
+    return differences
+
+def compare_fingerprints(expected, actual):
+    differences = fingerprint_differences(expected, actual)
+    for difference in differences:
+        print("SAFE_FINGERPRINT_MISMATCH " + difference, file=sys.stderr)
+    return not differences
 
 def restore_fingerprint_sql():
     # Match the source manifest's RLS principal. agenciador_owner intentionally
@@ -548,8 +581,8 @@ def backup(tmp):
            writer_id_hash=hashlib.sha256(env("AWS_ACCESS_KEY_ID").encode()).hexdigest())
     print("PASS_P2_ENCRYPTED_B2_UPLOAD_VERSIONED", fingerprint)
 
-def verify_object(key, version, fingerprint, tmp):
-    require(key == object_key() and re.fullmatch(r"[0-9a-f]{64}", fingerprint),
+def verify_object(key, version, fingerprint, tmp, expected_key=None):
+    require(key == (expected_key or object_key()) and re.fullmatch(r"[0-9a-f]{64}", fingerprint),
             "INVALID_BACKUP_REFERENCE")
     ref = ["--bucket", BUCKET, "--key", key, "--version-id", version]
     cipher = tmp / "agency.tar.age"
@@ -571,6 +604,21 @@ def readback(tmp):
     output(reader_id_hash=reader_hash)
     print("PASS_P2_INDEPENDENT_B2_READBACK_SHA256_COMPLIANCE", env("BACKUP_FINGERPRINT"))
 
+def readback_existing(tmp):
+    verify_context()
+    attest_b2("readback")
+    writer_hash = hashlib.sha256(env("AGENCY_B2_WRITE_KEY_ID").encode()).hexdigest()
+    reader_hash = hashlib.sha256(env("AWS_ACCESS_KEY_ID").encode()).hexdigest()
+    require(reader_hash != writer_hash, "B2_CREDENTIAL_REUSE")
+    require(env("BACKUP_KEY") == PRESERVED_BACKUP_KEY
+            and env("BACKUP_VERSION") == PRESERVED_BACKUP_VERSION
+            and env("BACKUP_FINGERPRINT") == PRESERVED_BACKUP_FINGERPRINT,
+            "PRESERVED_BACKUP_REFERENCE_REJECTED")
+    verify_object(PRESERVED_BACKUP_KEY, PRESERVED_BACKUP_VERSION,
+                  PRESERVED_BACKUP_FINGERPRINT, tmp, expected_key=PRESERVED_BACKUP_KEY)
+    output(reader_id_hash=reader_hash)
+    print("PASS_P2_PRESERVED_B2_READBACK_SHA256_COMPLIANCE", PRESERVED_BACKUP_FINGERPRINT)
+
 def unpack(bundle, directory):
     with tarfile.open(bundle, "r:") as archive:
         members = archive.getmembers()
@@ -583,15 +631,25 @@ def unpack(bundle, directory):
             with source, (directory / member.name).open("wb") as target:
                 shutil.copyfileobj(source, target)
 
-def restore(tmp):
+def restore(tmp, existing=False):
     verify_context()
     binding = verify_bindings()
     require_audited_toolchain()
     attest_b2("restore")
     restore_hash = hashlib.sha256(env("AWS_ACCESS_KEY_ID").encode()).hexdigest()
-    require(restore_hash not in (env("WRITER_ID_HASH"), env("READER_ID_HASH")),
-            "B2_RESTORE_CREDENTIAL_REUSE")
-    cipher = verify_object(env("BACKUP_KEY"), env("BACKUP_VERSION"), env("BACKUP_FINGERPRINT"), tmp)
+    if existing:
+        writer_hash = hashlib.sha256(env("AGENCY_B2_WRITE_KEY_ID").encode()).hexdigest()
+        reader_hash = hashlib.sha256(env("AGENCY_B2_READ_KEY_ID").encode()).hexdigest()
+        require(restore_hash not in (writer_hash, reader_hash), "B2_RESTORE_CREDENTIAL_REUSE")
+        require(env("BACKUP_KEY") == PRESERVED_BACKUP_KEY
+                and env("BACKUP_VERSION") == PRESERVED_BACKUP_VERSION
+                and env("BACKUP_FINGERPRINT") == PRESERVED_BACKUP_FINGERPRINT,
+                "PRESERVED_BACKUP_REFERENCE_REJECTED")
+    else:
+        require(restore_hash not in (env("WRITER_ID_HASH"), env("READER_ID_HASH")),
+                "B2_RESTORE_CREDENTIAL_REUSE")
+    cipher = verify_object(env("BACKUP_KEY"), env("BACKUP_VERSION"), env("BACKUP_FINGERPRINT"), tmp,
+                           expected_key=PRESERVED_BACKUP_KEY if existing else None)
     identity = tmp / "identity.txt"
     identity.write_text(env("AGENCY_BACKUP_DECRYPTION_KEY").strip() + "\n", encoding="utf-8")
     require(re.fullmatch(r"AGE-SECRET-KEY-1[0-9A-Z]+\n", identity.read_text(encoding="utf-8")),
@@ -600,14 +658,15 @@ def restore(tmp):
     call(["age", "-d", "-i", str(identity), "-o", str(bundle), str(cipher)])
     unpack(bundle, tmp)
     manifest = json.loads((tmp / "manifest.json").read_text(encoding="utf-8"))
-    require(manifest.get("schema") == 2 and manifest.get("executor_sha") == env("GITHUB_SHA")
-            and manifest.get("migration_source_sha") == binding["migration_sha"]
-            and manifest.get("source_branch") == binding["source_branch"]
-            and manifest.get("source_endpoint") == binding["source_endpoint"]
-            and manifest.get("source_host") == binding["source_host"]
-            and manifest.get("restore_branch") == binding["restore_branch"]
-            and manifest.get("restore_endpoint") == binding["restore_endpoint"]
-            and manifest.get("restore_host") == binding["restore_host"]
+    expected_binding = PRESERVED_MANIFEST if existing else {
+        "executor_sha": env("GITHUB_SHA"),
+        "migration_source_sha": binding["migration_sha"],
+        "source_branch": binding["source_branch"], "source_endpoint": binding["source_endpoint"],
+        "source_host": binding["source_host"], "restore_branch": binding["restore_branch"],
+        "restore_endpoint": binding["restore_endpoint"], "restore_host": binding["restore_host"],
+    }
+    require(manifest.get("schema") == 2
+            and all(manifest.get(key) == value for key, value in expected_binding.items())
             and manifest.get("dump_sha256") == sha(tmp / "agency.dump")
             and set(manifest.get("tables", {})) == set(TABLES), "RESTORE_MANIFEST_MISMATCH")
     config = pg_env(env("AGENCY_RESTORE_DATABASE_URL"), binding["restore_host"],
@@ -640,7 +699,7 @@ def restore(tmp):
                                        "--dbname=agenciador_restore_db"])
     call(args, data=(tmp / "agency.dump").read_bytes(), child_env=child, timeout=900)
     restored = json.loads(psql(config, restore_fingerprint_sql()))
-    require(restored == manifest["tables"], "RESTORED_DATA_FINGERPRINT_MISMATCH")
+    require(compare_fingerprints(manifest["tables"], restored), "RESTORED_DATA_FINGERPRINT_MISMATCH")
     require(psql(config, "SET ROLE agenciador_owner; " + restore_guard(binding["migration_sha"])) == "t",
             "RESTORED_PG19_RLS_ACL_LEDGER_DELIVERY_GUARD")
     require(psql(config, "SET ROLE agenciador_owner; SELECT count(*)=1 FROM agency.companies WHERE name='PEOS P2 SYNTHETIC';") == "t",
@@ -722,6 +781,13 @@ def selftest():
             and "sensitive customer" not in safe and "person@example.invalid" not in safe
             and "synthetic-password" not in safe and "sensitive-row-value" not in safe
             and "DETAIL: [REDACTED]" in safe, "SELFTEST_DIAGNOSTIC_REDACTION")
+    require(not fingerprint_differences({"companies": [1, "a" * 64]}, {"companies": [1, "a" * 64]}),
+            "SELFTEST_FINGERPRINT_EQUAL")
+    differences = fingerprint_differences({"companies": [2, "a" * 64]}, {"companies": [1, "b" * 64]})
+    require(len(differences) == 1 and "table=companies" in differences[0]
+            and "expected_rows=2" in differences[0] and "actual_rows=1" in differences[0],
+            "SELFTEST_FINGERPRINT_DIFF")
+    print("PASS_P2_CUSTODY_FINGERPRINT_DIAGNOSTICS")
     print("PASS_P2_CUSTODY_SANITIZED_DIAGNOSTICS")
     print("PASS_P2_CUSTODY_EXECUTOR_SELFTEST")
 
@@ -735,7 +801,7 @@ def main():
         verify_context()
         with tempfile.TemporaryDirectory(prefix="agency-p2-custody-") as directory:
             root = pathlib.Path(directory)
-            {"backup": backup, "readback": readback, "restore": restore}[mode](root)
+            {"backup": backup, "readback": readback, "readback-existing": readback_existing, "restore": restore, "restore-existing": lambda path: restore(path, existing=True)}[mode](root)
         print("PASS_P2_LOCAL_TEMPORARY_CLEANUP")
     except Exception as error:
         safe = str(error) if isinstance(error, ValueError) and re.fullmatch(r"[A-Z0-9_ -]+", str(error)) else type(error).__name__

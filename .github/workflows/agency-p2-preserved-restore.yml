@@ -1,0 +1,120 @@
+name: Agency P2 preserved B2 readback and PG19 restore
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Exact reviewed main executor SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: agency-p2-preserved-restore
+  cancel-in-progress: false
+jobs:
+  dispatch-authorization:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$APPROVED_SHA" = "$GITHUB_SHA"
+          [[ "$APPROVED_SHA" =~ ^[a-f0-9]{40}$ ]]
+  preflight:
+    needs: dispatch-authorization
+    if: github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      manifest_sha: ${{ steps.audit.outputs.manifest_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -m py_compile scripts/validation/agency-p2-custody.py
+      - run: python3 scripts/validation/agency-p2-custody.py selftest
+      - id: audit
+        run: bash scripts/validation/agency-custody-audit.sh "$RUNNER_TEMP/agency-toolchain"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: agency-p2-preserved-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-toolchain/
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+  readback-existing:
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: AGENCY-B2-Readback
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: docker pull amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3
+      - env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          AWS_ACCESS_KEY_ID: ${{ vars.AGENCY_B2_READ_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_READ_KEY }}
+          AGENCY_B2_WRITE_KEY_ID: ${{ vars.AGENCY_B2_WRITE_KEY_ID }}
+          AGENCY_B2_BUCKET: ${{ vars.AGENCY_B2_BUCKET }}
+          AGENCY_B2_BUCKET_ID: ${{ vars.AGENCY_B2_BUCKET_ID }}
+          AGENCY_B2_PREFIX: ${{ vars.AGENCY_B2_PREFIX }}
+          AGENCY_B2_REGION: ${{ vars.AGENCY_B2_REGION }}
+          AGENCY_B2_ENDPOINT: ${{ vars.AGENCY_B2_ENDPOINT }}
+          BACKUP_KEY: sistema-agenciador/backups/p2/141f8c7f2985d7a9993c5d9919c4f7f4943441c5/46792755529-16/agency.tar.age
+          BACKUP_VERSION: 4_z559262fbf4512aaeaa280611_f10096d853969fca9_d20261202_m044543_c005_v0501054_t0025_u01796186743422
+          BACKUP_FINGERPRINT: 2e986628efd55e341c1d62015438ca75b3483cb4fb36838e55e79d8f5e4c9a93
+        run: python3 scripts/validation/agency-p2-custody.py readback-existing
+  restore-existing:
+    needs: [preflight, readback-existing]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: AGENCY-Restore-Validation
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: agency-p2-preserved-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-toolchain
+      - env:
+          AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.preflight.outputs.manifest_sha }}
+        run: python3 scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/agency-toolchain"
+      - run: docker pull amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3
+      - env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          AGENCY_P2_NEON_METADATA_TOKEN: ${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}
+          AGENCY_P2_CUSTODY_MIGRATION_SOURCE_SHA: ${{ vars.AGENCY_P2_CUSTODY_MIGRATION_SOURCE_SHA }}
+          AGENCY_P2_CUSTODY_SOURCE_BRANCH_ID: ${{ vars.AGENCY_P2_CUSTODY_SOURCE_BRANCH_ID }}
+          AGENCY_P2_CUSTODY_SOURCE_ENDPOINT_ID: ${{ vars.AGENCY_P2_CUSTODY_SOURCE_ENDPOINT_ID }}
+          AGENCY_P2_CUSTODY_SOURCE_DB_HOST: ${{ vars.AGENCY_P2_CUSTODY_SOURCE_DB_HOST }}
+          AGENCY_P2_CUSTODY_SOURCE_LEASE_EXPIRES_AT: ${{ vars.AGENCY_P2_CUSTODY_SOURCE_LEASE_EXPIRES_AT }}
+          AGENCY_P2_CUSTODY_RESTORE_BRANCH_ID: ${{ vars.AGENCY_P2_CUSTODY_RESTORE_BRANCH_ID }}
+          AGENCY_P2_CUSTODY_RESTORE_ENDPOINT_ID: ${{ vars.AGENCY_P2_CUSTODY_RESTORE_ENDPOINT_ID }}
+          AGENCY_P2_CUSTODY_RESTORE_DB_HOST: ${{ vars.AGENCY_P2_CUSTODY_RESTORE_DB_HOST }}
+          AGENCY_P2_CUSTODY_RESTORE_LEASE_EXPIRES_AT: ${{ vars.AGENCY_P2_CUSTODY_RESTORE_LEASE_EXPIRES_AT }}
+          AGENCY_P2_RUNTIME_BRANCH_ID: ${{ vars.AGENCY_P2_RUNTIME_BRANCH_ID }}
+          AGENCY_P2_RUNTIME_ENDPOINT_ID: ${{ vars.AGENCY_P2_RUNTIME_ENDPOINT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ vars.AGENCY_B2_RESTORE_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_RESTORE_KEY }}
+          AGENCY_B2_WRITE_KEY_ID: ${{ vars.AGENCY_B2_WRITE_KEY_ID }}
+          AGENCY_B2_READ_KEY_ID: ${{ vars.AGENCY_B2_READ_KEY_ID }}
+          AGENCY_B2_BUCKET: ${{ vars.AGENCY_B2_BUCKET }}
+          AGENCY_B2_BUCKET_ID: ${{ vars.AGENCY_B2_BUCKET_ID }}
+          AGENCY_B2_PREFIX: ${{ vars.AGENCY_B2_PREFIX }}
+          AGENCY_B2_REGION: ${{ vars.AGENCY_B2_REGION }}
+          AGENCY_B2_ENDPOINT: ${{ vars.AGENCY_B2_ENDPOINT }}
+          AGENCY_BACKUP_DECRYPTION_KEY: ${{ secrets.AGENCY_BACKUP_DECRYPTION_KEY }}
+          AGENCY_RESTORE_DATABASE_URL: ${{ secrets.AGENCY_RESTORE_DATABASE_URL }}
+          BACKUP_KEY: sistema-agenciador/backups/p2/141f8c7f2985d7a9993c5d9919c4f7f4943441c5/46792755529-16/agency.tar.age
+          BACKUP_VERSION: 4_z559262fbf4512aaeaa280611_f10096d853969fca9_d20261202_m044543_c005_v0501054_t0025_u01796186743422
+          BACKUP_FINGERPRINT: 2e986628efd55e341c1d62015438ca75b3483cb4fb36838e55e79d8f5e4c9a93
+        run: python3 scripts/validation/agency-p2-custody.py restore-existing
+      - if: always()
+        run: rm -rf "$RUNNER_TEMP/agency-toolchain"
