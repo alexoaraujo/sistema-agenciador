@@ -67,7 +67,7 @@ jobs:
           AGENCY_B2_REGION: \${{ vars.AGENCY_B2_REGION }}
           AGENCY_B2_ENDPOINT: \${{ vars.AGENCY_B2_ENDPOINT }}
           BACKUP_KEY: sistema-agenciador/backups/p2/141f8c7f2985d7a9993c5d9919c4f7f4943441c5/46792755529-16/agency.tar.age
-          BACKUP_VERSION: 4_z559262fbf4519fca9_d20261202_m044543_c005_v0501054_t0025_u01796186743422
+          BACKUP_VERSION: 4_z559262fbf4512aaeaa280611_f10096d853969fca9_d20261202_m044543_c005_v0501054_t0025_u01796186743422
           BACKUP_FINGERPRINT: 2e986628efd55e341c1d62015438ca75b3483cb4fb36838e55e79d8f5e4c9a93
         run: python3 scripts/validation/agency-p2-custody.py readback-existing
   restore-existing:
@@ -113,7 +113,7 @@ jobs:
           AGENCY_BACKUP_DECRYPTION_KEY: \${{ secrets.AGENCY_BACKUP_DECRYPTION_KEY }}
           AGENCY_RESTORE_DATABASE_URL: \${{ secrets.AGENCY_RESTORE_DATABASE_URL }}
           BACKUP_KEY: sistema-agenciador/backups/p2/141f8c7f2985d7a9993c5d9919c4f7f4943441c5/46792755529-16/agency.tar.age
-          BACKUP_VERSION: 4_z559262fbf4519fca9_d20261202_m044543_c005_v0501054_t0025_u01796186743422
+          BACKUP_VERSION: 4_z559262fbf4512aaeaa280611_f10096d853969fca9_d20261202_m044543_c005_v0501054_t0025_u01796186743422
           BACKUP_FINGERPRINT: 2e986628efd55e341c1d62015438ca75b3483cb4fb36838e55e79d8f5e4c9a93
         run: python3 scripts/validation/agency-p2-custody.py restore-existing
       - if: always()
