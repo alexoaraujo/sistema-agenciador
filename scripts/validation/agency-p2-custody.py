@@ -64,6 +64,7 @@ def sanitized_diagnostics(stderr, child_env=None):
         text = text.replace(secret, "[REDACTED]")
     text = re.sub(r"(?i)(postgres(?:ql)?://[^:\s/@]+:)[^@\s]+(@)", r"\1[REDACTED]\2", text)
     text = re.sub(r"(?i)(password\s*[=:]\s*)[^\s,;]+", r"\1[REDACTED]", text)
+    text = re.sub(r"(?i)(DETAIL:.*?\\([^)]+\\)=\\()[^)]*(\\))", r"\\1[REDACTED]\\2", text)
     text = re.sub(r"AGE-SECRET-KEY-1[A-Z0-9]+", "[REDACTED_AGE_IDENTITY]", text)
     text = re.sub(r"(?i)\b(?:AKIA|AGE-SECRET-KEY-)[A-Z0-9]+\b", "[REDACTED_KEY]", text)
     # Preserve SQL structure and identifiers, but suppress literal row values.
