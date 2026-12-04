@@ -26,6 +26,7 @@ BUCKET = "sistema-agenciador-backups"
 BUCKET_ID = "559262fbf4512aaeaa280611"
 ENDPOINT = "https://s3.us-east-005.backblazeb2.com"
 AWS_IMAGE = "amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3"
+MIGRATION_SOURCE_SHA = "935418a955b480126b80fc4d0b66b684bb00dcc0"
 TABLES = ("audit_events", "commission_receipts", "commission_reversals", "companies",
           "drivers", "freights", "loads", "owner_identity", "schema_migrations", "vehicles")
 EXPECTED_MIGRATIONS = {
@@ -36,6 +37,7 @@ EXPECTED_MIGRATIONS = {
     "0005": "4e788b862cc4b0ad8f5a9a5c319403df9983c6139bf78aad324072fd951624b2",
     "0006": "6cfc6c020c424744437c575ed26e23f43042c2d4d1f84ed05288d33cd8451563",
     "0007": "467abce310102540782b84a72a2d78f3c2566da31def033126b61af28abb9766",
+    "0008": "523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27",
 }
 
 def require(ok, reason):
@@ -101,10 +103,48 @@ def restore_fingerprint_sql():
 
 def history_guard(migration_sha):
     expected = json.dumps(EXPECTED_MIGRATIONS, sort_keys=True)
-    return ("(SELECT count(*)=7 AND count(DISTINCT source_commit)=1 "
+    return ("(SELECT count(*)=8 AND count(DISTINCT source_commit)=1 "
             "AND bool_and(source_commit='" + migration_sha + "') "
             "AND coalesce(jsonb_object_agg(version,sha256),'{}'::jsonb)='" +
             expected + "'::jsonb FROM agency.schema_migrations)")
+
+def commission_ceiling_guard():
+    # Migration 0008 adds a validated database constraint and replaces the
+    # owner-only freight routines plus the eight-version migration verifier.
+    return """(
+      EXISTS(SELECT 1 FROM pg_constraint
+        WHERE conrelid='agency.freights'::regclass
+          AND conname='freights_commission_ceiling' AND contype='c' AND convalidated
+          AND pg_get_constraintdef(oid) LIKE '%commission_cents <= freight_cents%')
+      AND (SELECT count(*)=2 AND coalesce(bool_and(
+        p.prosecdef AND p.provolatile='v'
+        AND pg_get_userbyid(p.proowner)='agenciador_owner'
+        AND p.proconfig=ARRAY['search_path=pg_catalog, pg_temp']
+        AND p.prosrc LIKE '%p_commission_cents>p_freight_cents%'
+        AND has_function_privilege('agenciador_runtime',p.oid,'EXECUTE')
+        AND NOT has_function_privilege('agenciador_audit_reader',p.oid,'EXECUTE')),false)
+        FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname='agency' AND (
+          (p.proname='create_freight' AND p.proargnames=ARRAY[
+            'p_load_id','p_driver_id','p_vehicle_id','p_freight_cents','p_commission_cents','p_commission_payer']::text[]
+            AND p.prorettype='uuid'::regtype)
+          OR
+          (p.proname='update_freight' AND p.proargnames=ARRAY[
+            'p_id','p_driver_id','p_vehicle_id','p_freight_cents','p_commission_cents','p_commission_payer']::text[]
+            AND p.prorettype='void'::regtype)))
+      AND (SELECT count(*)=1 AND coalesce(bool_and(
+        p.prosecdef AND p.provolatile='s'
+        AND pg_get_userbyid(p.proowner)='agenciador_owner'
+        AND p.proconfig=ARRAY['search_path=pg_catalog, pg_temp']
+        AND p.prosrc LIKE '%count(*)=8%'
+        AND has_function_privilege('agenciador_runtime',p.oid,'EXECUTE')
+        AND NOT has_function_privilege('agenciador_audit_reader',p.oid,'EXECUTE')),false)
+        FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname='agency' AND p.proname='migration_history_matches'
+          AND pg_get_function_identity_arguments(p.oid)='p_expected jsonb'
+          AND p.prorettype='boolean'::regtype)
+    )"""
+
 
 def source_guard(migration_sha):
     names = "ARRAY['audit_events','commission_receipts','commission_reversals','companies','drivers','freights','loads','owner_identity','schema_migrations','vehicles']::text[]"
@@ -150,7 +190,7 @@ def source_guard(migration_sha):
       AND NOT pg_has_role(current_user,'agenciador_runtime','MEMBER')
       AND NOT pg_has_role(current_user,'agenciador_audit_reader','MEMBER')
       AND NOT pg_has_role(current_user,'neon_superuser','MEMBER')
-      AND %s;""" % (names, history_guard(migration_sha))
+      AND %s AND %s;""" % (names, history_guard(migration_sha), commission_ceiling_guard())
 
 def restore_guard(migration_sha):
     return """SELECT current_setting('server_version_num')::int/10000=19
@@ -256,7 +296,7 @@ def restore_guard(migration_sha):
       AND NOT pg_has_role('agenciador_runtime_login','agenciador_audit_reader','MEMBER')
       AND NOT pg_has_role('agenciador_runtime_login','neon_superuser','MEMBER')
       AND pg_has_role('agenciador_runtime_login','agenciador_runtime','SET')
-      AND %s;""" % history_guard(migration_sha)
+      AND %s AND %s;""" % (history_guard(migration_sha), commission_ceiling_guard())
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
@@ -299,7 +339,7 @@ def verify_bindings():
                   env("APPROVED_SHA"), migration_sha,
                   (source_branch, source_endpoint), (restore_branch, restore_endpoint),
                   dt.datetime.now(dt.timezone.utc))
-    require(migration_sha == "8a7947fc7b40fe62a3191d4c67e1306a8061f7ae",
+    require(migration_sha == MIGRATION_SOURCE_SHA,
             "MIGRATION_SOURCE_NOT_APPROVED")
     return {
         "source_branch": source.branch, "source_endpoint": source.endpoint, "source_host": source.host,
@@ -595,7 +635,14 @@ def selftest():
     source, source_meta = sample("source", "br-aaaaaaaa", "ep-aaaaaaaa")
     restore, restore_meta = sample("restore", "br-bbbbbbbb", "ep-bbbbbbbb")
     validate_pair(source, restore, "br-cccccccc", "ep-cccccccc", "a" * 40, "a" * 40,
-                  "8a7947fc7b40fe62a3191d4c67e1306a8061f7ae", source_meta, restore_meta, now)
+                  MIGRATION_SOURCE_SHA, source_meta, restore_meta, now)
+    require(set(EXPECTED_MIGRATIONS) == {f"000{i}" for i in range(1, 9)}
+            and EXPECTED_MIGRATIONS["0008"] == "523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27",
+            "SELFTEST_MIGRATION_0008_MANIFEST")
+    require("count(*)=8" in history_guard(MIGRATION_SOURCE_SHA)
+            and "freights_commission_ceiling" in commission_ceiling_guard()
+            and "p_commission_cents>p_freight_cents" in commission_ceiling_guard()
+            and "count(*)=8" in commission_ceiling_guard(), "SELFTEST_MIGRATION_0008_GUARDS")
     fingerprint_sql = restore_fingerprint_sql()
     require(fingerprint_sql.startswith("SET ROLE agenciador_backup_login; "),
             "SELFTEST_RESTORE_FINGERPRINT_ROLE")
