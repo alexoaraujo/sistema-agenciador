@@ -60,6 +60,12 @@ async function get(url,token,code,github=false){
   check(r.ok,code+"_HTTP_"+r.status);
   return r.json();
 }
+function previewVariable(branchEnv,sharedEnv,key,branch,expected,allowShared=false){
+  let matches=branchEnv.filter(x=>x.key===key&&x.gitBranch===branch&&x.target?.length===1&&x.target[0]==="preview");
+  if(matches.length===0&&allowShared)matches=sharedEnv.filter(x=>x.key===key&&(x.gitBranch===undefined||x.gitBranch===null)&&x.target?.length===1&&x.target[0]==="preview");
+  check(matches.length===1&&(expected===undefined||matches[0].value===expected),"PREVIEW_ENV_REJECTED_"+key);
+  return matches[0];
+}
 async function github(e){
   inputs(e);
   const root="https://api.github.com/repos/"+repo;
@@ -79,15 +85,17 @@ async function vercel(e,phase="admission"){
   const aliases=await get("https://api.vercel.com/v2/deployments/"+e.DEPLOYMENT_ID+"/aliases"+query,e.VERCEL_READ_TOKEN,"ALIAS");
   deploymentContract(d,aliases,e);
   const data=await get("https://api.vercel.com/v9/projects/"+project+"/env"+query+"&gitBranch="+encodeURIComponent(branch)+"&decrypt=false",e.VERCEL_READ_TOKEN,"PREVIEW_ENV");
+  const sharedData=await get("https://api.vercel.com/v9/projects/"+project+"/env"+query+"&decrypt=false",e.VERCEL_READ_TOKEN,"SHARED_PREVIEW_ENV");
   const all=Array.isArray(data.envs)?data.envs:[];
-  const value=(key,expected)=>{
-    const matches=all.filter(x=>x.key===key&&x.gitBranch===branch&&x.target?.length===1&&x.target[0]==="preview");
-    check(matches.length===1 && (expected===undefined||matches[0].value===expected),"PREVIEW_ENV_REJECTED_"+key);
-    return matches[0];
-  };
+  const shared=Array.isArray(sharedData.envs)?sharedData.envs:[];
+  const value=(key,expected,allowShared=false)=>previewVariable(all,shared,key,branch,expected,allowShared);
   for(const [k,v] of Object.entries({APP_BASE_URL:base,AGENCY_OPERATIONAL_API_ENABLED:"true",AGENCY_OPERATIONAL_APPROVED_SHA:e.CANDIDATE_HEAD_SHA,AGENCY_OPERATIONAL_BRANCH_ID:e.AGENCY_P2_BRANCH_ID,AGENCY_OPERATIONAL_ENDPOINT_ID:e.AGENCY_P2_ENDPOINT_ID,AGENCY_OPERATIONAL_DB_HOST:e.AGENCY_P2_DB_HOST,AGENCY_DB_HOST:e.AGENCY_P2_DB_HOST,AGENCY_OPERATIONAL_LEASE_EXPIRES_AT:e.AGENCY_P2_LEASE_EXPIRES_AT}))value(k,v);
-  for(const k of ["AUTH0_DOMAIN","AUTH0_ISSUER","AUTH0_CLIENT_ID","AGENCY_OWNER_SUB"])value(k);
-  for(const k of ["AUTH0_CLIENT_SECRET","AUTH0_SECRET","DATABASE_URL"])check(["encrypted","sensitive"].includes(value(k).type),"PREVIEW_SECRET_TYPE_REJECTED_"+k);
+  for(const k of ["AUTH0_DOMAIN","AUTH0_ISSUER","AGENCY_OWNER_SUB"])value(k);
+  // The Auth0 web client is shared by Vercel Preview deployments; only these two
+  // Auth0 app credentials may inherit an unscoped Preview variable. Database,
+  // owner identity, API enablement and lease bindings remain branch-scoped.
+  check(["encrypted","sensitive"].includes(value("AUTH0_CLIENT_ID",undefined,true).type),"PREVIEW_SECRET_TYPE_REJECTED_AUTH0_CLIENT_ID");
+  for(const k of ["AUTH0_CLIENT_SECRET","AUTH0_SECRET","DATABASE_URL"])check(["encrypted","sensitive"].includes(value(k,undefined,k==="AUTH0_CLIENT_SECRET").type),"PREVIEW_SECRET_TYPE_REJECTED_"+k);
   console.log("PASS_COMBINED_EXACT_READY_DEPLOYMENT_ALIAS_AND_PREVIEW_BINDING");
 }
 async function selftest(){
@@ -120,6 +128,14 @@ async function selftest(){
   assert.throws(()=>deploymentContract(d,{aliases:[]},e));
   const binding={...e,APP_BASE_URL:base,ENV_HEAD_SHA:e.CANDIDATE_HEAD_SHA,ENV_MERGE_SHA:e.CANDIDATE_MERGE_SHA,ENV_DEPLOYMENT_ID:e.DEPLOYMENT_ID,AGENCY_P2_BRANCH_ID:"br-synthetic-123",AGENCY_P2_ENDPOINT_ID:"ep-synthetic-123",AGENCY_P2_DB_HOST:"ep-synthetic-123.c-2.sa-east-1.aws.neon.tech",AGENCY_P2_LEASE_EXPIRES_AT:new Date(Date.now()+3600000).toISOString()};
   configured(binding);
+  const branchEnv=[{key:"DATABASE_URL",gitBranch:branch,target:["preview"],type:"sensitive"}];
+  const sharedEnv=[{key:"AUTH0_CLIENT_ID",target:["preview"],type:"sensitive"},{key:"AUTH0_CLIENT_SECRET",gitBranch:null,target:["preview"],type:"sensitive"}];
+  assert.equal(previewVariable(branchEnv,sharedEnv,"DATABASE_URL",branch).key,"DATABASE_URL");
+  assert.equal(previewVariable(branchEnv,sharedEnv,"AUTH0_CLIENT_ID",branch,undefined,true).key,"AUTH0_CLIENT_ID");
+  assert.equal(previewVariable(branchEnv,sharedEnv,"AUTH0_CLIENT_SECRET",branch,undefined,true).key,"AUTH0_CLIENT_SECRET");
+  assert.throws(()=>previewVariable(branchEnv,sharedEnv,"AUTH0_CLIENT_ID",branch));
+  assert.throws(()=>previewVariable([],sharedEnv,"DATABASE_URL",branch,undefined,true));
+  assert.throws(()=>previewVariable([],[], "AUTH0_CLIENT_SECRET",branch,undefined,true));
   assert.throws(()=>configured({...binding,APP_BASE_URL:"https://unreviewed.example"}));
   const now=Date.now();
   const nearlyExpired={...binding,AGENCY_P2_LEASE_EXPIRES_AT:new Date(now+60_000).toISOString()};
