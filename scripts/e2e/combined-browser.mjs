@@ -245,6 +245,7 @@ async function runP2OperationalCrud(context) {
   const label = "PEOS P2 E2E " + suffix;
   const ids = { company: null, driver: null, vehicle: null, load: null, freight: null };
   const archived = { freight: false, load: false, vehicle: false, driver: false, company: false };
+  let primaryError;
   const makePlate = () => {
     const bytes = randomBytes(2);
     const letter = "ABCDEFGHJKLMNPQRSTUVWXYZ"[bytes[1] % 24];
@@ -284,7 +285,6 @@ async function runP2OperationalCrud(context) {
     for (const [key, resource] of actions) {
       const id = ids[key];
       if (!id || archived[key]) continue;
-      let primaryError;
   try {
         const response = await rawOperationalRequest(
           context, "DELETE", "/api/private/operations/" + resource + "/" + id,
@@ -434,11 +434,13 @@ async function runP2OperationalCrud(context) {
   }
 }
 
-async function login(context, username, password) {
+async function login(context, username, password, label) {
   const page = await context.newPage();
   await attachTrustedSourceToPage(page);
+  console.log("E2E_PHASE " + label + "_LOGIN_ROUTE");
   await page.goto(new URL("/auth/login", base).href, { waitUntil: "domcontentloaded" });
   await page.waitForURL((url) => url.hostname === auth0Domain, { timeout: 30_000 });
+  console.log("E2E_PHASE " + label + "_AUTH0_PAGE");
   const auth0Url = new URL(page.url());
   if (auth0Url.protocol !== "https:" || auth0Url.hostname !== auth0Domain) {
     throw new Error("AUTH0_LOGIN_ORIGIN_REJECTED");
@@ -449,6 +451,7 @@ async function login(context, username, password) {
   ).first();
   await identifier.waitFor({ state: "visible", timeout: 30_000 });
   await identifier.fill(username);
+  console.log("E2E_PHASE " + label + "_IDENTIFIER_ENTERED");
 
   const passwordInput = page.locator('input[name="password"]:visible').first();
   if (!(await passwordInput.isVisible().catch(() => false))) {
@@ -456,6 +459,7 @@ async function login(context, username, password) {
   }
   await passwordInput.waitFor({ state: "visible", timeout: 30_000 });
   await passwordInput.fill(password);
+  console.log("E2E_PHASE " + label + "_PASSWORD_ENTERED");
 
   // Intercept the browser callback before it reaches the server. The only
   // network submission is the context.request call below, using the shared cookies.
@@ -464,6 +468,7 @@ async function login(context, username, password) {
   );
 
   console.log(`PASS_AUTH0_CALLBACK_REQUEST_CAPTURED_${callbackRequest.method}`);
+  console.log("E2E_PHASE " + label + "_CALLBACK_CAPTURED");
 
   await ensureVercelOidcToken();
   const callbackHeaders = {
@@ -491,6 +496,7 @@ async function login(context, username, password) {
   if (callbackResponse.status() >= 400) {
     throw new Error(`AUTH0_CALLBACK_HTTP_FAILED_${callbackResponse.status()}`);
   }
+  console.log("E2E_PHASE " + label + "_CALLBACK_ACCEPTED");
 
   const callbackLocation = callbackResponse.headers().location;
   const destination = callbackLocation
@@ -502,11 +508,13 @@ async function login(context, username, password) {
 
   await page.goto(destination.href, { waitUntil: "domcontentloaded" });
   await page.waitForURL((url) => url.origin === base.origin, { timeout: 30_000 });
+  console.log("E2E_PHASE " + label + "_SESSION_ESTABLISHED");
   console.log("PASS_AUTH0_CALLBACK_COMPLETED_WITH_TRUSTED_OIDC");
   return page;
 }
 
 async function logoutAndAssert401(context, page, label) {
+  console.log("E2E_PHASE " + label.replaceAll(" ", "_") + "_LOGOUT");
   await page.goto(new URL("/auth/logout", base).href, { waitUntil: "domcontentloaded" });
   await page.waitForURL((url) => url.origin === base.origin, { timeout: 45_000 });
   await assertApiStatus(context, 401, label);
@@ -514,22 +522,27 @@ async function logoutAndAssert401(context, page, label) {
 }
 
 try {
+  console.log("E2E_PHASE ANONYMOUS_CHECKS");
   const anonymousContext = await browser.newContext({ serviceWorkers: "block" });
   await establishVercelAccess(anonymousContext);
   await assertApiStatus(anonymousContext, 401, "anonymous");
   await assertDeniedOperationalRoutes(anonymousContext,401,"ANONYMOUS");
   await anonymousContext.close();
+  console.log("PASS_ANONYMOUS_401_AND_403");
 
   const token = await managementToken();
   await createNonOwner(token);
+  console.log("PASS_TEMPORARY_NONOWNER_CREATED");
 
   const nonOwnerContext = await browser.newContext({ serviceWorkers: "block" });
   await establishVercelAccess(nonOwnerContext);
-  const nonOwnerPage = await login(nonOwnerContext, tempEmail, tempPassword);
+  const nonOwnerPage = await login(nonOwnerContext, tempEmail, tempPassword, "NONOWNER");
   await assertApiStatus(nonOwnerContext, 403, "temporary non-owner");
   await assertDeniedOperationalRoutes(nonOwnerContext,403,"NON_OWNER");
+  console.log("PASS_NONOWNER_403_AND_OPERATIONAL_DENIALS");
   await logoutAndAssert401(nonOwnerContext, nonOwnerPage, "non-owner after logout");
   await nonOwnerContext.close();
+  console.log("PASS_NONOWNER_LOGOUT");
 
   const ownerContext = await browser.newContext({ serviceWorkers: "block" });
   await establishVercelAccess(ownerContext);
@@ -537,9 +550,13 @@ try {
     ownerContext,
     process.env.AUTH0_OWNER_USERNAME,
     process.env.AUTH0_OWNER_PASSWORD,
+    "OWNER",
   );
   await assertApiStatus(ownerContext, 200, "configured owner");
+  console.log("PASS_OWNER_200");
+  console.log("E2E_PHASE OWNER_OPERATIONAL_CRUD");
   await runP2OperationalCrud(ownerContext);
+  console.log("PASS_OWNER_OPERATIONAL_CRUD");
   await logoutAndAssert401(ownerContext, ownerPage, "owner after logout");
   await ownerContext.close();
 
@@ -547,8 +564,9 @@ try {
   // requests during the wait. The Preview SDK enforces 60 s absolute lifetime.
   const expiryContext = await browser.newContext({ serviceWorkers: "block" });
   await establishVercelAccess(expiryContext);
-  const expiryPage = await login(expiryContext, process.env.AUTH0_OWNER_USERNAME, process.env.AUTH0_OWNER_PASSWORD);
+  const expiryPage = await login(expiryContext, process.env.AUTH0_OWNER_USERNAME, process.env.AUTH0_OWNER_PASSWORD, "EXPIRY_OWNER");
   await assertApiStatus(expiryContext, 200, "owner before natural expiration");
+  console.log("PASS_OWNER_BEFORE_NATURAL_EXPIRATION");
   await new Promise(resolve => setTimeout(resolve, 70_000));
   await assertApiStatus(expiryContext, 401, "owner after natural expiration");
   // Natural expiration is an application-session property. The two preceding
@@ -560,6 +578,18 @@ try {
   await expiryContext.close();
   console.log("PASS_PREVIEW_P2_SCHEMA_0007_AND_NATURAL_SESSION_EXPIRATION");
   console.log("PASS_AUTH0_NEON_E2E_401_403_200_AND_LOGOUT");
+} catch (error) {
+  const name = typeof error?.name === "string" && /^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(error.name)
+    ? error.name : "Error";
+  const message = typeof error?.message === "string" ? error.message : "";
+  let code = /^[A-Z0-9_:-]{1,120}$/.test(message) ? message : "UNCLASSIFIED_FAILURE";
+  if (error?.name === "TimeoutError") code = "PLAYWRIGHT_TIMEOUT";
+  else if (error?.code === "ERR_ASSERTION") code = "ASSERTION_FAILED";
+  const diagnostic = {name, code};
+  if (Number.isInteger(error?.actual)) diagnostic.actual = error.actual;
+  if (Number.isInteger(error?.expected)) diagnostic.expected = error.expected;
+  console.error("E2E_DIAGNOSTIC " + JSON.stringify(diagnostic));
+  throw error;
 } finally {
   await browser.close();
 }
