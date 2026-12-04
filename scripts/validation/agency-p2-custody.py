@@ -118,7 +118,7 @@ def psql(config, sql):
 def baseline_sql():
     rows = [
         "SELECT '%s' AS name,count(*) AS n,encode(sha256(convert_to(coalesce("
-        "string_agg(to_jsonb(t)::text,E'\\n' ORDER BY to_jsonb(t)::text COLLATE \"C\"),''),"
+        "string_agg(to_jsonb(t)::text,E'\n' ORDER BY to_jsonb(t)::text COLLATE \"C\"),''),"
         "'UTF8')),'hex') AS digest FROM agency.%s t" % (table, table)
         for table in TABLES
     ]
@@ -710,11 +710,11 @@ def selftest():
             raise AssertionError("unsafe archive accepted")
     diagnostic_sample = (
         "pg_restore: error: could not execute query: ERROR: duplicate key value "
-        "violates unique constraint 'private_constraint'\\n"
-        "DETAIL: Key (email)=(person@example.invalid) already exists.\\n"
+        "violates unique constraint 'private_constraint'\n"
+        "DETAIL: Key (email)=(person@example.invalid) already exists.\n"
         "Command was: INSERT INTO agency.companies (name) VALUES ('sensitive customer');"
     )
-    safe = "\\n".join(sanitized_diagnostics(diagnostic_sample, {
+    safe = "\n".join(sanitized_diagnostics(diagnostic_sample, {
         "PGPASSWORD": "synthetic-password", "DATABASE_URL": "postgresql://user:synthetic-password@host/db"
     }))
     require("duplicate key value" in safe and "INSERT INTO agency.companies" in safe
