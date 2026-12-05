@@ -269,6 +269,12 @@ def restore_login_roles_guard():
       AND (SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole
         AND NOT rolcreatedb AND NOT rolreplication AND NOT rolinherit
         FROM pg_roles WHERE rolname='agenciador_restore_login')
+      AND (SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole
+        AND NOT rolcreatedb AND NOT rolreplication AND NOT rolinherit
+        FROM pg_roles WHERE rolname='agenciador_backup_login')
+      AND NOT EXISTS(SELECT 1 FROM pg_auth_members m
+        JOIN pg_roles member ON member.oid=m.member
+        WHERE member.rolname='agenciador_backup_login')
       AND (SELECT count(*)=2 AND coalesce(bool_and(NOT m.admin_option
         AND NOT m.inherit_option AND m.set_option
         AND parent.rolname IN ('agenciador_owner','agenciador_backup_login')),false)
@@ -815,7 +821,8 @@ def selftest():
             and "inherit_option" in login_guard and "set_option" in login_guard
             and "agenciador_audit_reader" in login_guard
             and "agenciador_restore_login" in login_guard
-            and "agenciador_backup_login" in login_guard,
+            and "agenciador_backup_login" in login_guard
+            and "rolbypassrls" in login_guard and "NOT EXISTS" in login_guard,
             "SELFTEST_RESTORE_LOGIN_ROLE_GUARD")
     expires = (now + dt.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
     def sample(purpose, branch_id, endpoint_id):
