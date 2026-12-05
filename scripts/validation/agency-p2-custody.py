@@ -39,6 +39,16 @@ EXPECTED_MIGRATIONS = {
     "0007": "467abce310102540782b84a72a2d78f3c2566da31def033126b61af28abb9766",
     "0008": "523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27",
 }
+PRESERVED_MIGRATION_SOURCE_SHA = "8a7947fc7b40fe62a3191d4c67e1306a8061f7ae"
+PRESERVED_EXPECTED_MIGRATIONS = {
+    "0001": "1667fd31ba9bbb1a556c52a7892e99f25cd7f9503df9566471dcfc385bc1ef25",
+    "0002": "a1be30ccda5361cdf133d500272c7458490a224a495152ea0ca7b7378d04d6c9",
+    "0003": "6b727f05e00b1ab5334016ef4ceb43a64686f1b04482ca6143f1e599c2a58d43",
+    "0004": "677a9436cd6d83568d822d52004e24582d2a98b2e3209f7309039aff66b9a8b0",
+    "0005": "4e788b862cc4b0ad8f5a9a5c319403df9983c6139bf78aad324072fd951624b2",
+    "0006": "6cfc6c020c424744437c575ed26e23f43042c2d4d1f84ed05288d33cd8451563",
+    "0007": "467abce310102540782b84a72a2d78f3c2566da31def033126b61af28abb9766",
+}
 
 PRESERVED_BACKUP_KEY = "sistema-agenciador/backups/p2/141f8c7f2985d7a9993c5d9919c4f7f4943441c5/46792755529-16/agency.tar.age"
 PRESERVED_BACKUP_VERSION = "4_z559262fbf4512aaeaa280611_f10096d853969fca9_d20261202_m044543_c005_v0501054_t0025_u01796186743422"
@@ -46,13 +56,15 @@ PRESERVED_BACKUP_FINGERPRINT = "2e986628efd55e341c1d62015438ca75b3483cb4fb36838e
 PRESERVED_WRITER_ID_SHA256 = "3d982b15651a841533c8e5de3f106ef6f05b536c27f54b92d4066a64b37c1a4d"
 PRESERVED_MANIFEST = {
     "executor_sha": "141f8c7f2985d7a9993c5d9919c4f7f4943441c5",
-    "migration_source_sha": "935418a955b480126b80fc4d0b66b684bb00dcc0",
+    "migration_source_sha": PRESERVED_MIGRATION_SOURCE_SHA,
+    "source_expires": "2026-12-03T00:00:00Z",
     "source_branch": "br-polished-tooth-b6ke4bjm",
     "source_endpoint": "ep-bold-pond-b6r2oaid",
     "source_host": "ep-bold-pond-b6r2oaid.c-2.sa-east-1.aws.neon.tech",
     "restore_branch": "br-quiet-dust-b6udb4oq",
     "restore_endpoint": "ep-frosty-star-b601os19",
     "restore_host": "ep-frosty-star-b601os19.c-2.sa-east-1.aws.neon.tech",
+    "restore_expires": "2026-12-03T00:00:00Z",
 }
 
 def require(ok, reason):
@@ -163,12 +175,14 @@ def restore_fingerprint_sql():
     # has no SELECT policy on agency.audit_events.
     return "SET ROLE agenciador_backup_login; " + baseline_sql()
 
-def history_guard(migration_sha):
-    expected = json.dumps(EXPECTED_MIGRATIONS, sort_keys=True)
-    return ("(SELECT count(*)=8 AND count(DISTINCT source_commit)=1 "
-            "AND bool_and(source_commit='" + migration_sha + "') "
-            "AND coalesce(jsonb_object_agg(version,sha256),'{}'::jsonb)='" +
-            expected + "'::jsonb FROM agency.schema_migrations)")
+def history_guard(migration_sha, expected_migrations=None):
+    expected_migrations = EXPECTED_MIGRATIONS if expected_migrations is None else expected_migrations
+    expected = json.dumps(expected_migrations, sort_keys=True)
+    return ("(SELECT count(*)=%d AND count(DISTINCT source_commit)=1 "
+            "AND bool_and(source_commit='%s') "
+            "AND coalesce(jsonb_object_agg(version,sha256),'{}'::jsonb)='%s'::jsonb "
+            "FROM agency.schema_migrations)" %
+            (len(expected_migrations), migration_sha, expected))
 
 def commission_ceiling_guard():
     # Migration 0008 adds a validated database constraint and replaces the
@@ -349,7 +363,8 @@ def restore_login_roles_guard():
         WHERE m.rolname='agenciador_audit_login') IS TRUE"""
 
 
-def restore_guard(migration_sha):
+def restore_guard(migration_sha, expected_migrations=None, include_commission_ceiling=True):
+    commission_guard = commission_ceiling_guard() if include_commission_ceiling else "TRUE"
     return """SELECT current_setting('server_version_num')::int/10000=19
       AND current_database()='agenciador_restore_db'
       AND (SELECT pg_get_userbyid(nspowner)='agenciador_owner'
@@ -453,7 +468,7 @@ def restore_guard(migration_sha):
       AND NOT pg_has_role('agenciador_runtime_login','agenciador_audit_reader','MEMBER')
       AND NOT pg_has_role('agenciador_runtime_login','neon_superuser','MEMBER')
       AND pg_has_role('agenciador_runtime_login','agenciador_runtime','SET')
-      AND %s AND %s AND %s;""" % (history_guard(migration_sha), commission_ceiling_guard(), restore_login_roles_guard())
+      AND %s AND %s AND %s;""" % (history_guard(migration_sha, expected_migrations), commission_guard, restore_login_roles_guard())
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
@@ -801,7 +816,12 @@ def restore(tmp, existing=False):
     call(args, data=(tmp / "agency.dump").read_bytes(), child_env=child, timeout=900)
     restored = json.loads(psql(config, restore_fingerprint_sql()))
     require(compare_fingerprints(manifest["tables"], restored), "RESTORED_DATA_FINGERPRINT_MISMATCH")
-    require(psql(config, "SET ROLE agenciador_owner; " + restore_guard(binding["migration_sha"])) == "t",
+    restored_guard = (restore_guard(
+        PRESERVED_MIGRATION_SOURCE_SHA,
+        expected_migrations=PRESERVED_EXPECTED_MIGRATIONS,
+        include_commission_ceiling=False,
+    ) if existing else restore_guard(binding["migration_sha"]))
+    require(psql(config, "SET ROLE agenciador_owner; " + restored_guard) == "t",
             "RESTORED_PG19_RLS_ACL_LEDGER_DELIVERY_GUARD")
     require(psql(config, "SET ROLE agenciador_owner; SELECT count(*)=1 FROM agency.companies WHERE name='PEOS P2 SYNTHETIC';") == "t",
             "RESTORED_SYNTHETIC_FIXTURE_MISSING")
@@ -840,6 +860,21 @@ def selftest():
     require(set(EXPECTED_MIGRATIONS) == {f"000{i}" for i in range(1, 9)}
             and EXPECTED_MIGRATIONS["0008"] == "523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27",
             "SELFTEST_MIGRATION_0008_MANIFEST")
+    require(PRESERVED_MANIFEST["migration_source_sha"] == PRESERVED_MIGRATION_SOURCE_SHA
+            and set(PRESERVED_EXPECTED_MIGRATIONS) == {f"000{i}" for i in range(1, 8)}
+            and all(PRESERVED_EXPECTED_MIGRATIONS[k] == EXPECTED_MIGRATIONS[k]
+                    for k in PRESERVED_EXPECTED_MIGRATIONS),
+            "SELFTEST_PRESERVED_MIGRATION_0007_MANIFEST")
+    preserved_guard = restore_guard(
+        PRESERVED_MIGRATION_SOURCE_SHA,
+        expected_migrations=PRESERVED_EXPECTED_MIGRATIONS,
+        include_commission_ceiling=False,
+    )
+    current_guard = restore_guard(MIGRATION_SOURCE_SHA)
+    require("count(*)=7" in preserved_guard and "freights_commission_ceiling" not in preserved_guard
+            and "p_commission_cents>p_freight_cents" not in preserved_guard
+            and "count(*)=8" in current_guard and "freights_commission_ceiling" in current_guard,
+            "SELFTEST_PRESERVED_VS_CURRENT_RESTORE_GUARDS")
     require("count(*)=8" in history_guard(MIGRATION_SOURCE_SHA)
             and "freights_commission_ceiling" in commission_ceiling_guard()
             and "p_commission_cents>p_freight_cents" in commission_ceiling_guard()
