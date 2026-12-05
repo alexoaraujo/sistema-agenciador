@@ -227,10 +227,33 @@ async function runP2OperationalCrud(context) {
   const ids = { company: null, driver: null, vehicle: null, load: null, freight: null };
   const archived = { freight: false, load: false, vehicle: false, driver: false, company: false };
   let primaryError;
+  const plateAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const plateAlphaNumeric = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const runId = Number(process.env.GITHUB_RUN_ID);
+  const runAttempt = Number(process.env.GITHUB_RUN_ATTEMPT || "1");
+  assert.ok(Number.isSafeInteger(runId) && runId > 0, "GITHUB_RUN_ID is required for unique vehicle fixtures");
+  assert.ok(Number.isSafeInteger(runAttempt) && runAttempt > 0, "GITHUB_RUN_ATTEMPT is required for unique vehicle fixtures");
+  const platePrefixSpace = 26 ** 3;
+  const reservedLegacyPrefix = 15 * 26 ** 2 + 4 * 26 + 14; // PEO
+  let platePrefixIndex = runId % (platePrefixSpace - 1);
+  if (platePrefixIndex >= reservedLegacyPrefix) platePrefixIndex += 1;
+  const runPlatePrefix = (() => {
+    let value = platePrefixIndex;
+    let prefix = "";
+    for (let index = 0; index < 3; index += 1) {
+      prefix = plateAlphabet[value % 26] + prefix;
+      value = Math.floor(value / 26);
+    }
+    return prefix;
+  })();
+  let plateSequence = (runAttempt - 1) * 10;
   const makePlate = () => {
-    const bytes = randomBytes(2);
-    const letter = "ABCDEFGHJKLMNPQRSTUVWXYZ"[bytes[1] % 24];
-    return "PEO" + (bytes[0] % 10) + letter + String(bytes[0] % 100).padStart(2, "0");
+    if (plateSequence >= 36_000) throw new Error("P2_E2E_VEHICLE_PLATE_FIXTURE_SEQUENCE_EXHAUSTED");
+    const sequence = plateSequence++;
+    return runPlatePrefix
+      + String(Math.floor(sequence / 3_600))
+      + plateAlphaNumeric[Math.floor(sequence / 100) % 36]
+      + String(sequence % 100).padStart(2, "0");
   };
   const pickup = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const due = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString();
