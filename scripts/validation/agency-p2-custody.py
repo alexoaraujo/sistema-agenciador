@@ -261,6 +261,22 @@ def restore_login_roles_guard():
         AND NOT rolreplication AND NOT rolinherit),false)
         FROM pg_roles WHERE rolname IN
         ('agenciador_runtime_login','agenciador_migrator_login','agenciador_audit_login'))
+      AND (SELECT count(*)=4 AND coalesce(bool_and(NOT rolcanlogin AND NOT rolsuper
+        AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb
+        AND NOT rolreplication AND NOT rolinherit),false)
+        FROM pg_roles WHERE rolname IN
+        ('agenciador_owner','agenciador_migrator','agenciador_runtime','agenciador_audit_reader'))
+      AND (SELECT count(*)=4 AND coalesce(bool_and(NOT m.admin_option
+        AND NOT m.inherit_option AND m.set_option
+        AND ((member.rolname='agenciador_runtime_login' AND parent.rolname='agenciador_runtime')
+          OR (member.rolname='agenciador_migrator_login' AND parent.rolname='agenciador_migrator')
+          OR (member.rolname='agenciador_audit_login' AND parent.rolname='agenciador_audit_reader')
+          OR (member.rolname='agenciador_migrator' AND parent.rolname='agenciador_owner'))),false)
+        FROM pg_auth_members m
+        JOIN pg_roles member ON member.oid=m.member
+        JOIN pg_roles parent ON parent.oid=m.roleid
+        WHERE member.rolname IN
+        ('agenciador_runtime_login','agenciador_migrator_login','agenciador_audit_login','agenciador_migrator'))
       AND (SELECT pg_has_role(m.oid,g.oid,'SET') FROM pg_roles m
         JOIN pg_roles g ON g.rolname='agenciador_runtime'
         WHERE m.rolname='agenciador_runtime_login') IS TRUE
@@ -784,7 +800,10 @@ def selftest():
     login_guard = restore_login_roles_guard()
     require(all(name in login_guard for name in
                 ("agenciador_runtime_login", "agenciador_migrator_login", "agenciador_audit_login"))
-            and "'SET'" in login_guard and "'MEMBER'" in login_guard,
+            and "'SET'" in login_guard and "'MEMBER'" in login_guard
+            and "pg_auth_members" in login_guard and "admin_option" in login_guard
+            and "inherit_option" in login_guard and "set_option" in login_guard
+            and "agenciador_audit_reader" in login_guard,
             "SELFTEST_RESTORE_LOGIN_ROLE_GUARD")
     expires = (now + dt.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
     def sample(purpose, branch_id, endpoint_id):
