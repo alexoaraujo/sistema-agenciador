@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       migration_source_sha:
-        description: Exact commit containing migrations 0001-0007
+        description: Exact commit containing migrations 0001-0008
         required: true
         type: string
 permissions:
@@ -29,7 +29,7 @@ jobs:
           test "$GITHUB_REF" = refs/heads/main
           test "$APPROVED_SHA" = "$GITHUB_SHA"
           [[ "$APPROVED_SHA" =~ ^[a-f0-9]{40}$ ]]
-          test "$MIGRATION_SOURCE_SHA" = 8a7947fc7b40fe62a3191d4c67e1306a8061f7ae
+          test "$MIGRATION_SOURCE_SHA" = 935418a955b480126b80fc4d0b66b684bb00dcc0
   preflight:
     needs: dispatch-authorization
     if: github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha

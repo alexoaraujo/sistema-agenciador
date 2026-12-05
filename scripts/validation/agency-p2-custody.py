@@ -26,6 +26,7 @@ BUCKET = "sistema-agenciador-backups"
 BUCKET_ID = "559262fbf4512aaeaa280611"
 ENDPOINT = "https://s3.us-east-005.backblazeb2.com"
 AWS_IMAGE = "amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3"
+MIGRATION_SOURCE_SHA = "935418a955b480126b80fc4d0b66b684bb00dcc0"
 TABLES = ("audit_events", "commission_receipts", "commission_reversals", "companies",
           "drivers", "freights", "loads", "owner_identity", "schema_migrations", "vehicles")
 EXPECTED_MIGRATIONS = {
@@ -36,6 +37,34 @@ EXPECTED_MIGRATIONS = {
     "0005": "4e788b862cc4b0ad8f5a9a5c319403df9983c6139bf78aad324072fd951624b2",
     "0006": "6cfc6c020c424744437c575ed26e23f43042c2d4d1f84ed05288d33cd8451563",
     "0007": "467abce310102540782b84a72a2d78f3c2566da31def033126b61af28abb9766",
+    "0008": "523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27",
+}
+PRESERVED_MIGRATION_SOURCE_SHA = "8a7947fc7b40fe62a3191d4c67e1306a8061f7ae"
+PRESERVED_EXPECTED_MIGRATIONS = {
+    "0001": "1667fd31ba9bbb1a556c52a7892e99f25cd7f9503df9566471dcfc385bc1ef25",
+    "0002": "a1be30ccda5361cdf133d500272c7458490a224a495152ea0ca7b7378d04d6c9",
+    "0003": "6b727f05e00b1ab5334016ef4ceb43a64686f1b04482ca6143f1e599c2a58d43",
+    "0004": "677a9436cd6d83568d822d52004e24582d2a98b2e3209f7309039aff66b9a8b0",
+    "0005": "4e788b862cc4b0ad8f5a9a5c319403df9983c6139bf78aad324072fd951624b2",
+    "0006": "6cfc6c020c424744437c575ed26e23f43042c2d4d1f84ed05288d33cd8451563",
+    "0007": "467abce310102540782b84a72a2d78f3c2566da31def033126b61af28abb9766",
+}
+
+PRESERVED_BACKUP_KEY = "sistema-agenciador/backups/p2/141f8c7f2985d7a9993c5d9919c4f7f4943441c5/46792755529-16/agency.tar.age"
+PRESERVED_BACKUP_VERSION = "4_z559262fbf4512aaeaa280611_f10096d853969fca9_d20261202_m044543_c005_v0501054_t0025_u01796186743422"
+PRESERVED_BACKUP_FINGERPRINT = "2e986628efd55e341c1d62015438ca75b3483cb4fb36838e55e79d8f5e4c9a93"
+PRESERVED_WRITER_ID_SHA256 = "3d982b15651a841533c8e5de3f106ef6f05b536c27f54b92d4066a64b37c1a4d"
+PRESERVED_MANIFEST = {
+    "executor_sha": "141f8c7f2985d7a9993c5d9919c4f7f4943441c5",
+    "migration_source_sha": PRESERVED_MIGRATION_SOURCE_SHA,
+    "source_expires": "2026-12-03T00:00:00Z",
+    "source_branch": "br-polished-tooth-b6ke4bjm",
+    "source_endpoint": "ep-bold-pond-b6r2oaid",
+    "source_host": "ep-bold-pond-b6r2oaid.c-2.sa-east-1.aws.neon.tech",
+    "restore_branch": "br-quiet-dust-b6udb4oq",
+    "restore_endpoint": "ep-frosty-star-b601os19",
+    "restore_host": "ep-frosty-star-b601os19.c-2.sa-east-1.aws.neon.tech",
+    "restore_expires": "2026-12-03T00:00:00Z",
 }
 
 def require(ok, reason):
@@ -51,9 +80,37 @@ def sha(path):
     with open(path, "rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
+def sanitized_diagnostics(stderr, child_env=None):
+    """Emit bounded PostgreSQL diagnostics without connection or row secrets."""
+    text = stderr.decode("utf-8", errors="replace") if isinstance(stderr, bytes) else str(stderr or "")
+    secrets = []
+    for key, value in (child_env or {}).items():
+        if value and re.search(r"(PASSWORD|SECRET|TOKEN|PRIVATE|KEY|DATABASE_URL|IDENTITY)", key):
+            secrets.append(value)
+    for secret in sorted(secrets, key=len, reverse=True):
+        text = text.replace(secret, "[REDACTED]")
+    text = re.sub(r"(?i)(postgres(?:ql)?://[^:\s/@]+:)[^@\s]+(@)", r"\1[REDACTED]\2", text)
+    text = re.sub(r"(?i)(password\s*[=:]\s*)[^\s,;]+", r"\1[REDACTED]", text)
+    text = re.sub(r"(?im)^\s*(DETAIL|CONTEXT):.*$", r"\1: [REDACTED]", text)
+    text = re.sub(r"AGE-SECRET-KEY-1[A-Z0-9]+", "[REDACTED_AGE_IDENTITY]", text)
+    text = re.sub(r"(?i)\b(?:AKIA|AGE-SECRET-KEY-)[A-Z0-9]+\b", "[REDACTED_KEY]", text)
+    # Preserve SQL structure and identifiers, but suppress literal row values.
+    text = re.sub(r"'(?:''|[^'])*'", "'[REDACTED_LITERAL]'", text)
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    selected = []
+    for line in lines:
+        if re.search(r"(?i)(pg_restore: error:|error:|SQLSTATE|DETAIL:|HINT:|CONTEXT:|Command was:)", line):
+            selected.append(line[:500])
+        if len(selected) >= 8:
+            break
+    return selected
+
 def call(args, *, data=None, output=None, child_env=None, timeout=300):
     result = subprocess.run(args, input=data, stdout=output or subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, env=child_env, timeout=timeout)
+                            stderr=subprocess.PIPE, env=child_env, timeout=timeout)
+    if result.returncode != 0:
+        for line in sanitized_diagnostics(result.stderr, child_env):
+            print("SAFE_DIAGNOSTIC " + line, file=sys.stderr)
     require(result.returncode == 0, "COMMAND_FAILED")
     return result.stdout
 
@@ -94,17 +151,76 @@ def baseline_sql():
     ]
     return "SELECT jsonb_object_agg(name,jsonb_build_array(n,digest)) FROM (" + " UNION ALL ".join(rows) + ") q;"
 
+def fingerprint_differences(expected, actual):
+    differences = []
+    for table in sorted(set(expected) | set(actual)):
+        before, after = expected.get(table), actual.get(table)
+        if before != after:
+            before = before if isinstance(before, list) and len(before) == 2 else [None, None]
+            after = after if isinstance(after, list) and len(after) == 2 else [None, None]
+            differences.append(
+                "table=" + table
+                + " expected_rows=" + str(before[0]) + " actual_rows=" + str(after[0])
+                + " expected_sha256=" + str(before[1]) + " actual_sha256=" + str(after[1]))
+    return differences
+
+def compare_fingerprints(expected, actual):
+    differences = fingerprint_differences(expected, actual)
+    for difference in differences:
+        print("SAFE_FINGERPRINT_MISMATCH " + difference, file=sys.stderr)
+    return not differences
+
 def restore_fingerprint_sql():
     # Match the source manifest's RLS principal. agenciador_owner intentionally
     # has no SELECT policy on agency.audit_events.
     return "SET ROLE agenciador_backup_login; " + baseline_sql()
 
-def history_guard(migration_sha):
-    expected = json.dumps(EXPECTED_MIGRATIONS, sort_keys=True)
-    return ("(SELECT count(*)=7 AND count(DISTINCT source_commit)=1 "
-            "AND bool_and(source_commit='" + migration_sha + "') "
-            "AND coalesce(jsonb_object_agg(version,sha256),'{}'::jsonb)='" +
-            expected + "'::jsonb FROM agency.schema_migrations)")
+def history_guard(migration_sha, expected_migrations=None):
+    expected_migrations = EXPECTED_MIGRATIONS if expected_migrations is None else expected_migrations
+    expected = json.dumps(expected_migrations, sort_keys=True)
+    return ("(SELECT count(*)=%d AND count(DISTINCT source_commit)=1 "
+            "AND bool_and(source_commit='%s') "
+            "AND coalesce(jsonb_object_agg(version,sha256),'{}'::jsonb)='%s'::jsonb "
+            "FROM agency.schema_migrations)" %
+            (len(expected_migrations), migration_sha, expected))
+
+def commission_ceiling_guard():
+    # Migration 0008 adds a validated database constraint and replaces the
+    # owner-only freight routines plus the eight-version migration verifier.
+    return """(
+      EXISTS(SELECT 1 FROM pg_constraint
+        WHERE conrelid='agency.freights'::regclass
+          AND conname='freights_commission_ceiling' AND contype='c' AND convalidated
+          AND pg_get_constraintdef(oid) LIKE '%commission_cents <= freight_cents%')
+      AND (SELECT count(*)=2 AND coalesce(bool_and(
+        p.prosecdef AND p.provolatile='v'
+        AND pg_get_userbyid(p.proowner)='agenciador_owner'
+        AND p.proconfig=ARRAY['search_path=pg_catalog, pg_temp']
+        AND p.prosrc LIKE '%p_commission_cents>p_freight_cents%'
+        AND has_function_privilege('agenciador_runtime',p.oid,'EXECUTE')
+        AND NOT has_function_privilege('agenciador_audit_reader',p.oid,'EXECUTE')),false)
+        FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname='agency' AND (
+          (p.proname='create_freight' AND p.proargnames=ARRAY[
+            'p_load_id','p_driver_id','p_vehicle_id','p_freight_cents','p_commission_cents','p_commission_payer']::text[]
+            AND p.prorettype='uuid'::regtype)
+          OR
+          (p.proname='update_freight' AND p.proargnames=ARRAY[
+            'p_id','p_driver_id','p_vehicle_id','p_freight_cents','p_commission_cents','p_commission_payer']::text[]
+            AND p.prorettype='void'::regtype)))
+      AND (SELECT count(*)=1 AND coalesce(bool_and(
+        p.prosecdef AND p.provolatile='s'
+        AND pg_get_userbyid(p.proowner)='agenciador_owner'
+        AND p.proconfig=ARRAY['search_path=pg_catalog, pg_temp']
+        AND p.prosrc LIKE '%count(*)=8%'
+        AND has_function_privilege('agenciador_runtime',p.oid,'EXECUTE')
+        AND NOT has_function_privilege('agenciador_audit_reader',p.oid,'EXECUTE')),false)
+        FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname='agency' AND p.proname='migration_history_matches'
+          AND pg_get_function_identity_arguments(p.oid)='p_expected jsonb'
+          AND p.prorettype='boolean'::regtype)
+    )"""
+
 
 def source_guard(migration_sha):
     names = "ARRAY['audit_events','commission_receipts','commission_reversals','companies','drivers','freights','loads','owner_identity','schema_migrations','vehicles']::text[]"
@@ -150,9 +266,105 @@ def source_guard(migration_sha):
       AND NOT pg_has_role(current_user,'agenciador_runtime','MEMBER')
       AND NOT pg_has_role(current_user,'agenciador_audit_reader','MEMBER')
       AND NOT pg_has_role(current_user,'neon_superuser','MEMBER')
-      AND %s;""" % (names, history_guard(migration_sha))
+      AND %s AND %s;""" % (names, history_guard(migration_sha), commission_ceiling_guard())
 
-def restore_guard(migration_sha):
+def restore_login_roles_guard():
+    """Require the three non-privileged login roles and their SET-only group bindings."""
+    return """(SELECT count(*)=3 AND coalesce(bool_and(rolcanlogin AND NOT rolsuper
+        AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb
+        AND NOT rolreplication AND NOT rolinherit),false)
+        FROM pg_roles WHERE rolname IN
+        ('agenciador_runtime_login','agenciador_migrator_login','agenciador_audit_login'))
+      AND (SELECT count(*)=4 AND coalesce(bool_and(NOT rolcanlogin AND NOT rolsuper
+        AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb
+        AND NOT rolreplication AND NOT rolinherit),false)
+        FROM pg_roles WHERE rolname IN
+        ('agenciador_owner','agenciador_migrator','agenciador_runtime','agenciador_audit_reader'))
+      AND (SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole
+        AND NOT rolcreatedb AND NOT rolreplication AND NOT rolinherit
+        FROM pg_roles WHERE rolname='agenciador_restore_login')
+      AND (SELECT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole
+        AND NOT rolcreatedb AND NOT rolreplication AND NOT rolinherit
+        FROM pg_roles WHERE rolname='agenciador_backup_login')
+      AND NOT EXISTS(SELECT 1 FROM pg_auth_members m
+        JOIN pg_roles member ON member.oid=m.member
+        WHERE member.rolname='agenciador_backup_login')
+      AND (SELECT count(*)=2 AND coalesce(bool_and(NOT m.admin_option
+        AND NOT m.inherit_option AND m.set_option
+        AND parent.rolname IN ('agenciador_owner','agenciador_backup_login')),false)
+        FROM pg_auth_members m
+        JOIN pg_roles member ON member.oid=m.member
+        JOIN pg_roles parent ON parent.oid=m.roleid
+        WHERE member.rolname='agenciador_restore_login')
+      AND (SELECT count(*)=4 AND coalesce(bool_and(NOT m.admin_option
+        AND NOT m.inherit_option AND m.set_option
+        AND ((member.rolname='agenciador_runtime_login' AND parent.rolname='agenciador_runtime')
+          OR (member.rolname='agenciador_migrator_login' AND parent.rolname='agenciador_migrator')
+          OR (member.rolname='agenciador_audit_login' AND parent.rolname='agenciador_audit_reader')
+          OR (member.rolname='agenciador_migrator' AND parent.rolname='agenciador_owner'))),false)
+        FROM pg_auth_members m
+        JOIN pg_roles member ON member.oid=m.member
+        JOIN pg_roles parent ON parent.oid=m.roleid
+        WHERE member.rolname IN
+        ('agenciador_runtime_login','agenciador_migrator_login','agenciador_audit_login','agenciador_migrator'))
+      AND (SELECT pg_has_role(m.oid,g.oid,'SET') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_runtime'
+        WHERE m.rolname='agenciador_runtime_login') IS TRUE
+      AND (SELECT pg_has_role(m.oid,g.oid,'SET') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_migrator'
+        WHERE m.rolname='agenciador_migrator_login') IS TRUE
+      AND (SELECT pg_has_role(m.oid,g.oid,'SET') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_owner'
+        WHERE m.rolname='agenciador_migrator') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_runtime'
+        WHERE m.rolname='agenciador_migrator') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_audit_reader'
+        WHERE m.rolname='agenciador_migrator') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='neon_superuser'
+        WHERE m.rolname='agenciador_migrator') IS TRUE
+      AND (SELECT pg_has_role(m.oid,g.oid,'SET') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_audit_reader'
+        WHERE m.rolname='agenciador_audit_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_owner'
+        WHERE m.rolname='agenciador_runtime_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_migrator'
+        WHERE m.rolname='agenciador_runtime_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_audit_reader'
+        WHERE m.rolname='agenciador_runtime_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='neon_superuser'
+        WHERE m.rolname='agenciador_runtime_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_runtime'
+        WHERE m.rolname='agenciador_migrator_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_audit_reader'
+        WHERE m.rolname='agenciador_migrator_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='neon_superuser'
+        WHERE m.rolname='agenciador_migrator_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_owner'
+        WHERE m.rolname='agenciador_audit_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_runtime'
+        WHERE m.rolname='agenciador_audit_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='agenciador_migrator'
+        WHERE m.rolname='agenciador_audit_login') IS TRUE
+      AND (SELECT NOT pg_has_role(m.oid,g.oid,'MEMBER') FROM pg_roles m
+        JOIN pg_roles g ON g.rolname='neon_superuser'
+        WHERE m.rolname='agenciador_audit_login') IS TRUE"""
+
+
+def restore_guard(migration_sha, expected_migrations=None, include_commission_ceiling=True):
+    commission_guard = commission_ceiling_guard() if include_commission_ceiling else "TRUE"
     return """SELECT current_setting('server_version_num')::int/10000=19
       AND current_database()='agenciador_restore_db'
       AND (SELECT pg_get_userbyid(nspowner)='agenciador_owner'
@@ -256,7 +468,7 @@ def restore_guard(migration_sha):
       AND NOT pg_has_role('agenciador_runtime_login','agenciador_audit_reader','MEMBER')
       AND NOT pg_has_role('agenciador_runtime_login','neon_superuser','MEMBER')
       AND pg_has_role('agenciador_runtime_login','agenciador_runtime','SET')
-      AND %s;""" % history_guard(migration_sha)
+      AND %s AND %s AND %s;""" % (history_guard(migration_sha, expected_migrations), commission_guard, restore_login_roles_guard())
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
@@ -299,7 +511,7 @@ def verify_bindings():
                   env("APPROVED_SHA"), migration_sha,
                   (source_branch, source_endpoint), (restore_branch, restore_endpoint),
                   dt.datetime.now(dt.timezone.utc))
-    require(migration_sha == "8a7947fc7b40fe62a3191d4c67e1306a8061f7ae",
+    require(migration_sha == MIGRATION_SOURCE_SHA,
             "MIGRATION_SOURCE_NOT_APPROVED")
     return {
         "source_branch": source.branch, "source_endpoint": source.endpoint, "source_host": source.host,
@@ -480,8 +692,8 @@ def backup(tmp):
            writer_id_hash=hashlib.sha256(env("AWS_ACCESS_KEY_ID").encode()).hexdigest())
     print("PASS_P2_ENCRYPTED_B2_UPLOAD_VERSIONED", fingerprint)
 
-def verify_object(key, version, fingerprint, tmp):
-    require(key == object_key() and re.fullmatch(r"[0-9a-f]{64}", fingerprint),
+def verify_object(key, version, fingerprint, tmp, expected_key=None):
+    require(key == (expected_key or object_key()) and re.fullmatch(r"[0-9a-f]{64}", fingerprint),
             "INVALID_BACKUP_REFERENCE")
     ref = ["--bucket", BUCKET, "--key", key, "--version-id", version]
     cipher = tmp / "agency.tar.age"
@@ -503,6 +715,22 @@ def readback(tmp):
     output(reader_id_hash=reader_hash)
     print("PASS_P2_INDEPENDENT_B2_READBACK_SHA256_COMPLIANCE", env("BACKUP_FINGERPRINT"))
 
+def readback_existing(tmp):
+    verify_context()
+    attest_b2("readback")
+    writer_hash = hashlib.sha256(env("AGENCY_B2_WRITE_KEY_ID").encode()).hexdigest()
+    require(writer_hash == PRESERVED_WRITER_ID_SHA256, "B2_WRITER_ID_MISMATCH")
+    reader_hash = hashlib.sha256(env("AWS_ACCESS_KEY_ID").encode()).hexdigest()
+    require(reader_hash != writer_hash, "B2_CREDENTIAL_REUSE")
+    require(env("BACKUP_KEY") == PRESERVED_BACKUP_KEY
+            and env("BACKUP_VERSION") == PRESERVED_BACKUP_VERSION
+            and env("BACKUP_FINGERPRINT") == PRESERVED_BACKUP_FINGERPRINT,
+            "PRESERVED_BACKUP_REFERENCE_REJECTED")
+    verify_object(PRESERVED_BACKUP_KEY, PRESERVED_BACKUP_VERSION,
+                  PRESERVED_BACKUP_FINGERPRINT, tmp, expected_key=PRESERVED_BACKUP_KEY)
+    output(reader_id_hash=reader_hash)
+    print("PASS_P2_PRESERVED_B2_READBACK_SHA256_COMPLIANCE", PRESERVED_BACKUP_FINGERPRINT)
+
 def unpack(bundle, directory):
     with tarfile.open(bundle, "r:") as archive:
         members = archive.getmembers()
@@ -515,15 +743,27 @@ def unpack(bundle, directory):
             with source, (directory / member.name).open("wb") as target:
                 shutil.copyfileobj(source, target)
 
-def restore(tmp):
+def restore(tmp, existing=False):
     verify_context()
     binding = verify_bindings()
     require_audited_toolchain()
     attest_b2("restore")
     restore_hash = hashlib.sha256(env("AWS_ACCESS_KEY_ID").encode()).hexdigest()
-    require(restore_hash not in (env("WRITER_ID_HASH"), env("READER_ID_HASH")),
-            "B2_RESTORE_CREDENTIAL_REUSE")
-    cipher = verify_object(env("BACKUP_KEY"), env("BACKUP_VERSION"), env("BACKUP_FINGERPRINT"), tmp)
+    if existing:
+        writer_hash = hashlib.sha256(env("AGENCY_B2_WRITE_KEY_ID").encode()).hexdigest()
+        require(writer_hash == PRESERVED_WRITER_ID_SHA256, "B2_WRITER_ID_MISMATCH")
+        reader_hash = env("AGENCY_B2_READ_KEY_ID_HASH")
+        require(re.fullmatch(r"[0-9a-f]{64}", reader_hash), "B2_READBACK_ID_HASH_INVALID")
+        require(restore_hash not in (writer_hash, reader_hash), "B2_RESTORE_CREDENTIAL_REUSE")
+        require(env("BACKUP_KEY") == PRESERVED_BACKUP_KEY
+                and env("BACKUP_VERSION") == PRESERVED_BACKUP_VERSION
+                and env("BACKUP_FINGERPRINT") == PRESERVED_BACKUP_FINGERPRINT,
+                "PRESERVED_BACKUP_REFERENCE_REJECTED")
+    else:
+        require(restore_hash not in (env("WRITER_ID_HASH"), env("READER_ID_HASH")),
+                "B2_RESTORE_CREDENTIAL_REUSE")
+    cipher = verify_object(env("BACKUP_KEY"), env("BACKUP_VERSION"), env("BACKUP_FINGERPRINT"), tmp,
+                           expected_key=PRESERVED_BACKUP_KEY if existing else None)
     identity = tmp / "identity.txt"
     identity.write_text(env("AGENCY_BACKUP_DECRYPTION_KEY").strip() + "\n", encoding="utf-8")
     require(re.fullmatch(r"AGE-SECRET-KEY-1[0-9A-Z]+\n", identity.read_text(encoding="utf-8")),
@@ -532,18 +772,21 @@ def restore(tmp):
     call(["age", "-d", "-i", str(identity), "-o", str(bundle), str(cipher)])
     unpack(bundle, tmp)
     manifest = json.loads((tmp / "manifest.json").read_text(encoding="utf-8"))
-    require(manifest.get("schema") == 2 and manifest.get("executor_sha") == env("GITHUB_SHA")
-            and manifest.get("migration_source_sha") == binding["migration_sha"]
-            and manifest.get("source_branch") == binding["source_branch"]
-            and manifest.get("source_endpoint") == binding["source_endpoint"]
-            and manifest.get("source_host") == binding["source_host"]
-            and manifest.get("restore_branch") == binding["restore_branch"]
-            and manifest.get("restore_endpoint") == binding["restore_endpoint"]
-            and manifest.get("restore_host") == binding["restore_host"]
+    expected_binding = PRESERVED_MANIFEST if existing else {
+        "executor_sha": env("GITHUB_SHA"),
+        "migration_source_sha": binding["migration_sha"],
+        "source_branch": binding["source_branch"], "source_endpoint": binding["source_endpoint"],
+        "source_host": binding["source_host"], "restore_branch": binding["restore_branch"],
+        "restore_endpoint": binding["restore_endpoint"], "restore_host": binding["restore_host"],
+    }
+    require(manifest.get("schema") == 2
+            and all(manifest.get(key) == value for key, value in expected_binding.items())
             and manifest.get("dump_sha256") == sha(tmp / "agency.dump")
             and set(manifest.get("tables", {})) == set(TABLES), "RESTORE_MANIFEST_MISMATCH")
     config = pg_env(env("AGENCY_RESTORE_DATABASE_URL"), binding["restore_host"],
                     "agenciador_restore_db", "agenciador_restore_login")
+    require(psql(config, "SELECT " + restore_login_roles_guard()) == "t",
+            "NEON_RESTORE_LOGIN_ROLES_MISSING")
     empty = """SELECT current_setting('server_version_num')::int/10000=19
       AND current_database()='agenciador_restore_db'
       AND session_user='agenciador_restore_login' AND current_user='agenciador_restore_login'
@@ -572,8 +815,13 @@ def restore(tmp):
                                        "--dbname=agenciador_restore_db"])
     call(args, data=(tmp / "agency.dump").read_bytes(), child_env=child, timeout=900)
     restored = json.loads(psql(config, restore_fingerprint_sql()))
-    require(restored == manifest["tables"], "RESTORED_DATA_FINGERPRINT_MISMATCH")
-    require(psql(config, "SET ROLE agenciador_owner; " + restore_guard(binding["migration_sha"])) == "t",
+    require(compare_fingerprints(manifest["tables"], restored), "RESTORED_DATA_FINGERPRINT_MISMATCH")
+    restored_guard = (restore_guard(
+        PRESERVED_MIGRATION_SOURCE_SHA,
+        expected_migrations=PRESERVED_EXPECTED_MIGRATIONS,
+        include_commission_ceiling=False,
+    ) if existing else restore_guard(binding["migration_sha"]))
+    require(psql(config, "SET ROLE agenciador_owner; " + restored_guard) == "t",
             "RESTORED_PG19_RLS_ACL_LEDGER_DELIVERY_GUARD")
     require(psql(config, "SET ROLE agenciador_owner; SELECT count(*)=1 FROM agency.companies WHERE name='PEOS P2 SYNTHETIC';") == "t",
             "RESTORED_SYNTHETIC_FIXTURE_MISSING")
@@ -583,6 +831,19 @@ def restore(tmp):
 
 def selftest():
     now = dt.datetime.now(dt.timezone.utc)
+    require(re.fullmatch(r"[0-9a-f]{64}", PRESERVED_WRITER_ID_SHA256) is not None,
+            "SELFTEST_PRESERVED_WRITER_ID_HASH")
+    login_guard = restore_login_roles_guard()
+    require(all(name in login_guard for name in
+                ("agenciador_runtime_login", "agenciador_migrator_login", "agenciador_audit_login"))
+            and "'SET'" in login_guard and "'MEMBER'" in login_guard
+            and "pg_auth_members" in login_guard and "admin_option" in login_guard
+            and "inherit_option" in login_guard and "set_option" in login_guard
+            and "agenciador_audit_reader" in login_guard
+            and "agenciador_restore_login" in login_guard
+            and "agenciador_backup_login" in login_guard
+            and "rolbypassrls" in login_guard and "NOT EXISTS" in login_guard,
+            "SELFTEST_RESTORE_LOGIN_ROLE_GUARD")
     expires = (now + dt.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
     def sample(purpose, branch_id, endpoint_id):
         binding = Binding(branch_id, endpoint_id, endpoint_id + ".c-2.sa-east-1.aws.neon.tech", expires)
@@ -595,7 +856,29 @@ def selftest():
     source, source_meta = sample("source", "br-aaaaaaaa", "ep-aaaaaaaa")
     restore, restore_meta = sample("restore", "br-bbbbbbbb", "ep-bbbbbbbb")
     validate_pair(source, restore, "br-cccccccc", "ep-cccccccc", "a" * 40, "a" * 40,
-                  "8a7947fc7b40fe62a3191d4c67e1306a8061f7ae", source_meta, restore_meta, now)
+                  MIGRATION_SOURCE_SHA, source_meta, restore_meta, now)
+    require(set(EXPECTED_MIGRATIONS) == {f"000{i}" for i in range(1, 9)}
+            and EXPECTED_MIGRATIONS["0008"] == "523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27",
+            "SELFTEST_MIGRATION_0008_MANIFEST")
+    require(PRESERVED_MANIFEST["migration_source_sha"] == PRESERVED_MIGRATION_SOURCE_SHA
+            and set(PRESERVED_EXPECTED_MIGRATIONS) == {f"000{i}" for i in range(1, 8)}
+            and all(PRESERVED_EXPECTED_MIGRATIONS[k] == EXPECTED_MIGRATIONS[k]
+                    for k in PRESERVED_EXPECTED_MIGRATIONS),
+            "SELFTEST_PRESERVED_MIGRATION_0007_MANIFEST")
+    preserved_guard = restore_guard(
+        PRESERVED_MIGRATION_SOURCE_SHA,
+        expected_migrations=PRESERVED_EXPECTED_MIGRATIONS,
+        include_commission_ceiling=False,
+    )
+    current_guard = restore_guard(MIGRATION_SOURCE_SHA)
+    require("count(*)=7" in preserved_guard and "freights_commission_ceiling" not in preserved_guard
+            and "p_commission_cents>p_freight_cents" not in preserved_guard
+            and "count(*)=8" in current_guard and "freights_commission_ceiling" in current_guard,
+            "SELFTEST_PRESERVED_VS_CURRENT_RESTORE_GUARDS")
+    require("count(*)=8" in history_guard(MIGRATION_SOURCE_SHA)
+            and "freights_commission_ceiling" in commission_ceiling_guard()
+            and "p_commission_cents>p_freight_cents" in commission_ceiling_guard()
+            and "count(*)=8" in commission_ceiling_guard(), "SELFTEST_MIGRATION_0008_GUARDS")
     fingerprint_sql = restore_fingerprint_sql()
     require(fingerprint_sql.startswith("SET ROLE agenciador_backup_login; "),
             "SELFTEST_RESTORE_FINGERPRINT_ROLE")
@@ -633,6 +916,28 @@ def selftest():
             pass
         else:
             raise AssertionError("unsafe archive accepted")
+    diagnostic_sample = (
+        "pg_restore: error: could not execute query: ERROR: duplicate key value "
+        "violates unique constraint 'private_constraint'\n"
+        "DETAIL: Key (email)=(person@example.invalid) already exists.\n"
+        "DETAIL: Failing row contains (sensitive-row-value).\n"
+        "Command was: INSERT INTO agency.companies (name) VALUES ('sensitive customer');"
+    )
+    safe = "\n".join(sanitized_diagnostics(diagnostic_sample, {
+        "PGPASSWORD": "synthetic-password", "DATABASE_URL": "postgresql://user:synthetic-password@host/db"
+    }))
+    require("duplicate key value" in safe and "INSERT INTO agency.companies" in safe
+            and "sensitive customer" not in safe and "person@example.invalid" not in safe
+            and "synthetic-password" not in safe and "sensitive-row-value" not in safe
+            and "DETAIL: [REDACTED]" in safe, "SELFTEST_DIAGNOSTIC_REDACTION")
+    require(not fingerprint_differences({"companies": [1, "a" * 64]}, {"companies": [1, "a" * 64]}),
+            "SELFTEST_FINGERPRINT_EQUAL")
+    differences = fingerprint_differences({"companies": [2, "a" * 64]}, {"companies": [1, "b" * 64]})
+    require(len(differences) == 1 and "table=companies" in differences[0]
+            and "expected_rows=2" in differences[0] and "actual_rows=1" in differences[0],
+            "SELFTEST_FINGERPRINT_DIFF")
+    print("PASS_P2_CUSTODY_FINGERPRINT_DIAGNOSTICS")
+    print("PASS_P2_CUSTODY_SANITIZED_DIAGNOSTICS")
     print("PASS_P2_CUSTODY_EXECUTOR_SELFTEST")
 
 def main():
@@ -645,7 +950,7 @@ def main():
         verify_context()
         with tempfile.TemporaryDirectory(prefix="agency-p2-custody-") as directory:
             root = pathlib.Path(directory)
-            {"backup": backup, "readback": readback, "restore": restore}[mode](root)
+            {"backup": backup, "readback": readback, "readback-existing": readback_existing, "restore": restore, "restore-existing": lambda path: restore(path, existing=True)}[mode](root)
         print("PASS_P2_LOCAL_TEMPORARY_CLEANUP")
     except Exception as error:
         safe = str(error) if isinstance(error, ValueError) and re.fullmatch(r"[A-Z0-9_ -]+", str(error)) else type(error).__name__
