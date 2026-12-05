@@ -51,6 +51,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: AGENCY-B2-Readback
+    outputs:
+      reader_id_hash: ${{ steps.readback.outputs.reader_id_hash }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -60,7 +62,7 @@ jobs:
           APPROVED_SHA: ${{ inputs.approved_sha }}
           AWS_ACCESS_KEY_ID: ${{ vars.AGENCY_B2_READ_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_READ_KEY }}
-          AGENCY_B2_WRITE_KEY_ID: ${{ vars.AGENCY_B2_WRITE_KEY_ID }}
+          AGENCY_B2_WRITE_KEY_ID: ${{ secrets.AGENCY_B2_WRITE_KEY_ID }}
           AGENCY_B2_BUCKET: ${{ vars.AGENCY_B2_BUCKET }}
           AGENCY_B2_BUCKET_ID: ${{ vars.AGENCY_B2_BUCKET_ID }}
           AGENCY_B2_PREFIX: ${{ vars.AGENCY_B2_PREFIX }}
@@ -69,6 +71,7 @@ jobs:
           BACKUP_KEY: sistema-agenciador/backups/p2/141f8c7f2985d7a9993c5d9919c4f7f4943441c5/46792755529-16/agency.tar.age
           BACKUP_VERSION: 4_z559262fbf4512aaeaa280611_f10096d853969fca9_d20261202_m044543_c005_v0501054_t0025_u01796186743422
           BACKUP_FINGERPRINT: 2e986628efd55e341c1d62015438ca75b3483cb4fb36838e55e79d8f5e4c9a93
+        id: readback
         run: python3 scripts/validation/agency-p2-custody.py readback-existing
   restore-existing:
     needs: [preflight, readback-existing]
@@ -103,8 +106,8 @@ jobs:
           AGENCY_P2_RUNTIME_ENDPOINT_ID: ${{ vars.AGENCY_P2_RUNTIME_ENDPOINT_ID }}
           AWS_ACCESS_KEY_ID: ${{ vars.AGENCY_B2_RESTORE_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AGENCY_B2_RESTORE_KEY }}
-          AGENCY_B2_WRITE_KEY_ID: ${{ vars.AGENCY_B2_WRITE_KEY_ID }}
-          AGENCY_B2_READ_KEY_ID: ${{ vars.AGENCY_B2_READ_KEY_ID }}
+          AGENCY_B2_WRITE_KEY_ID: ${{ secrets.AGENCY_B2_WRITE_KEY_ID }}
+          AGENCY_B2_READ_KEY_ID_HASH: ${{ needs.readback-existing.outputs.reader_id_hash }}
           AGENCY_B2_BUCKET: ${{ vars.AGENCY_B2_BUCKET }}
           AGENCY_B2_BUCKET_ID: ${{ vars.AGENCY_B2_BUCKET_ID }}
           AGENCY_B2_PREFIX: ${{ vars.AGENCY_B2_PREFIX }}

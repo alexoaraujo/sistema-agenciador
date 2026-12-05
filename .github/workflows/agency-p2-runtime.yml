@@ -2,7 +2,7 @@ name: Agency P2 direct runtime preflight
 on:
   pull_request:
   push:
-    branches: [main, feat/p0-domain-foundation]
+    branches: [main, feat/p0-domain-foundation, fix/p2-b2-writer-id-environment-secret]
   workflow_dispatch:
     inputs:
       approved_sha:
@@ -97,7 +97,7 @@ jobs:
           bash -n scripts/validation/agency-custody-audit.sh scripts/validation/agency-install-tool.sh scripts/validation/agency-pg19-candidate.sh
           git diff --check
   infrastructure-tooling:
-    if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-source-integrity-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-check-binding-contract-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-concurrency-20261202' || github.event.pull_request.head.ref == 'fix/neon-concurrency-probe-diagnostics-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-environment-wiring-20261202' || github.event.pull_request.head.ref == 'infra/p2-allowlisted-candidate-20261203' || github.event.pull_request.head.ref == 'infra/p2-combined-auth0-executor-20261203' || github.event.pull_request.head.ref == 'infra/p2-consolidated-candidate-admission-20261204' || github.event.pull_request.head.ref == 'infra/p2-custody-migration-0008-20261204' || github.event.pull_request.head.ref == 'fix/p2-preserved-backup-fingerprint-diagnostics-20261204')
+    if: (github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'infra/agency-p2-runtime-executor-20261201' || github.event.pull_request.head.ref == 'fix/p2-runtime-safe-diagnostics-20261201' || github.event.pull_request.head.ref == 'fix/p2-pg19-openssl-20261201' || github.event.pull_request.head.ref == 'fix/p2-neon-parent-attestation-20261201' || github.event.pull_request.head.ref == 'infra/p2-custody-main-dispatch-20261202' || github.event.pull_request.head.ref == 'docs/p2-custody-lease-refresh-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-source-integrity-20261202' || github.event.pull_request.head.ref == 'fix/p2-runtime-migration-check-binding-contract-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-concurrency-20261202' || github.event.pull_request.head.ref == 'fix/neon-concurrency-probe-diagnostics-20261202' || github.event.pull_request.head.ref == 'infra/p2-premerge-environment-wiring-20261202' || github.event.pull_request.head.ref == 'infra/p2-allowlisted-candidate-20261203' || github.event.pull_request.head.ref == 'infra/p2-combined-auth0-executor-20261203' || github.event.pull_request.head.ref == 'infra/p2-consolidated-candidate-admission-20261204' || github.event.pull_request.head.ref == 'infra/p2-custody-migration-0008-20261204' || github.event.pull_request.head.ref == 'fix/p2-preserved-backup-fingerprint-diagnostics-20261204' || github.event.pull_request.head.ref == 'fix/p2-b2-writer-id-environment-secret')) || (github.event_name == 'push' && github.ref == 'refs/heads/fix/p2-b2-writer-id-environment-secret')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -164,12 +164,38 @@ jobs:
           assert "secrets.AGENCY_B2_READ_KEY" in preserved
           assert "secrets.AGENCY_B2_RESTORE_KEY" in preserved
           assert "secrets.AGENCY_BACKUP_DECRYPTION_KEY" in preserved
+          def gh_expr(name):
+              return "$" + "{{ " + name + " }}"
+          writer_id_expr = gh_expr("secrets.AGENCY_B2_WRITE_KEY_ID")
+          read_id_expr = gh_expr("vars.AGENCY_B2_READ_KEY_ID")
+          read_secret_expr = gh_expr("secrets.AGENCY_B2_READ_KEY")
+          restore_id_expr = gh_expr("vars.AGENCY_B2_RESTORE_KEY_ID")
+          restore_secret_expr = gh_expr("secrets.AGENCY_B2_RESTORE_KEY")
+          assert preserved.count("AGENCY_B2_WRITE_KEY_ID: " + writer_id_expr) == 2
+          assert "vars.AGENCY_B2_WRITE_KEY_ID" not in preserved
+          assert "AWS_ACCESS_KEY_ID: " + read_id_expr in preserved
+          assert "AWS_SECRET_ACCESS_KEY: " + read_secret_expr in preserved
+          assert "AWS_ACCESS_KEY_ID: " + restore_id_expr in preserved
+          assert "AWS_SECRET_ACCESS_KEY: " + restore_secret_expr in preserved
+          assert "reader_id_hash: " + gh_expr("steps.readback.outputs.reader_id_hash") in preserved
+          assert "id: readback" in preserved
+          assert "AGENCY_B2_READ_KEY_ID_HASH: " + gh_expr("needs.readback-existing.outputs.reader_id_hash") in preserved
+          assert "AGENCY_B2_READ_KEY_ID: " + gh_expr("vars.AGENCY_B2_READ_KEY_ID") not in preserved
+          assert "PRESERVED_WRITER_ID_SHA256" in custody_script
+          assert "AGENCY_B2_READ_KEY_ID_HASH" in custody_script
+          assert "NEON_RESTORE_LOGIN_ROLES_MISSING" in custody_script
+          assert "AWS_ACCESS_KEY_ID: " + writer_id_expr not in preserved
+          assert "AWS_SECRET_ACCESS_KEY: " + gh_expr("secrets.AGENCY_B2_WRITE_KEY") not in preserved
           assert "secrets.AGENCY_BACKUP_DATABASE_URL" not in preserved
           assert "BACKUP_KEY:" in preserved and "BACKUP_VERSION:" in preserved and "BACKUP_FINGERPRINT:" in preserved
           assert "restore-existing" in preserved and "readback-existing" in preserved
           print("PASS_PRESERVED_BACKUP_NO_WRITE_BOUNDARY")
           print("PASS_PROTECTED_SECRET_BOUNDARY")
           PY
+      - name: Compile and run offline preserved-custody regression
+        run: |
+          python3 -m py_compile scripts/validation/agency-p2-custody.py
+          python3 scripts/validation/agency-p2-custody.py selftest
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         if: github.event.pull_request.head.ref == 'infra/p2-combined-auth0-executor-20261203' || github.event.pull_request.head.ref == 'infra/p2-consolidated-candidate-admission-20261204'
         with:
