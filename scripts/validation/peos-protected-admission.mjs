@@ -38,6 +38,7 @@ function selectRequiredCheck(checks,name,head,branch){
   need(checks&&Array.isArray(checks.check_runs)&&checks.total_count===checks.check_runs.length,"CHECK_RUN_INVENTORY_INCOMPLETE");
   const matches=checks.check_runs.filter(c=>c.name===name&&c.app?.id===15368&&c.head_sha===head);
   need(matches.length>0,"REQUIRED_CHECK_MISSING");
+  need(matches.every(c=>Number.isFinite(Date.parse(c.started_at))),"CHECK_RUN_TIMESTAMP_MISSING");
   matches.sort((a,b)=>Date.parse(b.started_at||b.completed_at||0)-Date.parse(a.started_at||a.completed_at||0));
   const c=matches[0];
   need(c.status==="completed"&&c.conclusion==="success"&&c.head_sha===head,"REQUIRED_CHECK_NOT_SUCCESS");
@@ -63,6 +64,7 @@ function selftest(){
     ["wrong-head",x=>x.checks.check_runs[0].head_sha="b".repeat(40)],
     ["wrong-app",x=>x.checks.check_runs[0].app.id=999],
     ["missing-url",x=>delete x.checks.check_runs[0].details_url],
+    ["missing-timestamp",x=>delete x.checks.check_runs[0].started_at],
     ["wrong-job-id",x=>x.checks.check_runs[0].id=999],
     ["latest-skipped",x=>{x.checks.total_count=2;x.checks.check_runs.push({...x.checks.check_runs[0],id:457,conclusion:"skipped",started_at:"2026-12-06T10:01:00Z",details_url:"https://github.com/"+repo+"/actions/runs/"+runId+"/job/457"})}],
     ["wrong-run-path",x=>x.run.path=".github/workflows/attacker.yml"],
