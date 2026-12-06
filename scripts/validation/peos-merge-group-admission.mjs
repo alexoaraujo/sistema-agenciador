@@ -16,7 +16,7 @@ function validateEnvelope(event,env,profile){
   const pr=Number(m[1]),head=m[2];
   need(positive(pr)&&sha(head),"MERGE_GROUP_CANDIDATE_INVALID");
   need(profile&&profile.pr===pr&&profile.main===g.base_sha&&profile.head===head&&[profile.main,profile.head,profile.merge,profile.source].every(sha)&&[profile.e2e,profile.custody].every(positive)&&profile.e2e!==profile.custody,"PROFILE_BINDING_REJECTED");
-  need(env.GITHUB_WORKFLOW_SHA===g.base_sha,"UNTRUSTED_WORKFLOW_REVISION");
+  need(sha(env.GITHUB_WORKFLOW_SHA)&&env.GITHUB_WORKFLOW_REF===repo+"/.github/workflows/peos-protected-admission-merge-group.yml@refs/heads/main","UNTRUSTED_WORKFLOW_REVISION");
   return {pr,main:g.base_sha,head,group:g.head_sha,ref:g.head_ref};
 }
 function validateParents(commit,group,base,head){
@@ -27,7 +27,7 @@ function selftest(){
   const ref="refs/heads/gh-readonly-queue/main/pr-"+pr+"-"+head;
   const profile={pr,main:base,head,merge,source,e2e:11,custody:12};
   const event={action:"checks_requested",repository:{full_name:repo},merge_group:{base_ref:"refs/heads/main",base_sha:base,head_sha:group,head_ref:ref}};
-  const env={GITHUB_REPOSITORY:repo,GITHUB_EVENT_NAME:"merge_group",GITHUB_SHA:group,GITHUB_REF:ref,GITHUB_WORKFLOW_SHA:base};
+  const env={GITHUB_REPOSITORY:repo,GITHUB_EVENT_NAME:"merge_group",GITHUB_SHA:group,GITHUB_REF:ref,GITHUB_WORKFLOW_SHA:base,GITHUB_WORKFLOW_REF:repo+"/.github/workflows/peos-protected-admission-merge-group.yml@refs/heads/main"};
   const commit={sha:group,parents:[{sha:base},{sha:head}]};
   const result=validateEnvelope(event,env,profile);
   validateParents(commit,result.group,result.main,result.head);
@@ -42,7 +42,8 @@ function selftest(){
     ["wrong-env-sha",x=>x.env.GITHUB_SHA="f".repeat(40)],
     ["wrong-env-ref",x=>x.env.GITHUB_REF="refs/heads/main"],
     ["malformed-queue-ref",x=>x.event.merge_group.head_ref="refs/heads/gh-readonly-queue/main/pr-52"],
-    ["wrong-workflow-sha",x=>x.env.GITHUB_WORKFLOW_SHA="f".repeat(40)],
+    ["wrong-workflow-sha",x=>x.env.GITHUB_WORKFLOW_SHA="not-a-sha"],
+    ["wrong-workflow-ref",x=>x.env.GITHUB_WORKFLOW_REF="attacker/repo/.github/workflows/gate.yml@refs/heads/main"],
     ["missing-profile",x=>x.profile=null],
     ["wrong-profile-pr",x=>x.profile.pr=53],
     ["wrong-profile-base",x=>x.profile.main="f".repeat(40)],
@@ -73,6 +74,8 @@ function run(){
   const event=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,"utf8"));
   const profile=JSON.parse(process.env.PEOS_PROFILE_JSON||"null");
   const binding=validateEnvelope(event,process.env,profile);
+  const workflowAncestry=gh("/compare/"+process.env.GITHUB_WORKFLOW_SHA+"..."+binding.main);
+  need(workflowAncestry.status==="ahead"||workflowAncestry.status==="identical","UNTRUSTED_WORKFLOW_REVISION");
   const pr=gh("/pulls/"+binding.pr);
   const main=gh("/commits/main");
   const group=gh("/commits/"+binding.group);
