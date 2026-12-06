@@ -37,7 +37,7 @@ jobs:
           python3 scripts/validation/agency-p2-manifest-admission.py selftest
   peos-governance-infrastructure-scope:
     name: peos-governance-infrastructure-scope
-    if: github.event.pull_request.head.ref == 'audit/peos-evidence-governance-20261206'
+    if: github.event.pull_request.head.ref == 'audit/peos-evidence-governance-20261206' || github.event.pull_request.head.ref == 'audit/peos-protected-admission-20261206'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -45,7 +45,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Verify exact five-file proposal and unchanged operational tree
+      - name: Verify exact governance or stacked admission proposal
         env:
           EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -56,11 +56,34 @@ jobs:
           test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
           test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
           python3 - <<'PY'
-          import subprocess
+          import os, subprocess
           expected = set([".github/workflows/agency-p2-runtime.yml",".github/workflows/peos-evidence-selftest.yml","docs/peos/protected-check-governance-20261206.md","scripts/validation/agency-p2-manifest-admission.py","scripts/validation/peos-protected-evidence.mjs"])
+          if os.environ.get("GITHUB_HEAD_REF") == "audit/peos-protected-admission-20261206":
+              expected = {".github/workflows/peos-evidence-selftest.yml", ".github/workflows/peos-protected-admission.yml", "scripts/validation/peos-protected-evidence.mjs", "scripts/validation/peos-protected-admission.mjs", "docs/peos/protected-admission-staging-20261206.md"}
           raw = subprocess.check_output(["git","diff","--no-renames","--name-only","-z","HEAD^1","HEAD"])
           actual = {p.decode("utf-8") for p in raw.split(b"\0") if p}
           if actual != expected:
               raise SystemExit("BLOCKED_GOVERNANCE_SCOPE_MISMATCH")
           print("PASS_GOVERNANCE_EXACT_INFRASTRUCTURE_SCOPE_NOT_LIVE_E2E")
+          PY
+      - name: Install pinned actionlint
+        run: bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
+      - name: Lint all workflows and validate runtime contract
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
+          python3 scripts/validation/agency-p2-runtime.py selftest
+          git diff --check HEAD^1 HEAD
+      - name: Prove staging cannot publish final admission context
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path("scripts/validation/peos-protected-admission.mjs").read_text()
+          w=Path(".github/workflows/peos-protected-admission.yml").read_text()
+          assert 'context="peos-protected-admission-staging"' in s
+          assert 'context="peos-protected-admission"' not in s
+          assert "PEOS_ADMISSION_ENABLE" not in s+w
+          assert "pull_request_target" not in w
+          assert "ref: refs/heads/main" in w and "persist-credentials: false" in w
+          print("PASS_STAGING_CONTEXT_ISOLATED_NOT_MERGE_ADMISSION")
           PY
