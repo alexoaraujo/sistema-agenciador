@@ -104,7 +104,7 @@ jobs:
           m=Path("scripts/validation/peos-merge-group-admission.mjs").read_text()
           assert "merge_group:" in g and "types: [checks_requested]" in g and "branches: [main]" in g
           assert "name: peos-protected-admission" in g and "if:" not in g
-          assert re.search(r"(?m)^\\s+ref: \\$\\{\\{\\s*github\\.workflow_sha\\s*\\}\\}\\s*$", g)
+          assert re.search(r"(?m)^\s+ref: \$\{\{\s*github\.workflow_sha\s*\}\}\s*$", g)
           assert "persist-credentials: false" in g
           assert "GITHUB_WORKFLOW_SHA" in g and "MERGE_GROUP_BASE_SHA" in g
           assert "EVIDENCE_EXPIRED_AT_MERGE" in m and "MERGE_GROUP_PARENT_BINDING_REJECTED" in m
