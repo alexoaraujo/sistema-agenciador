@@ -9,7 +9,7 @@ function verifyEvidence(d,e,now=Date.now()){
   const require=(ok,code)=>{if(!ok)throw new Error(code)};
   for(const k of ["main","head","merge","source"])require(/^[a-f0-9]{40}$/.test(e[k]??""),"INVALID_EXPECTED_SHA");
   for(const k of ["pr","e2e","custody"])require(Number.isSafeInteger(e[k])&&e[k]>0,"INVALID_EXPECTED_ID");
-  require(e.pr===38&&e.e2e!==e.custody,"PROFILE_REJECTED");
+  require(e.e2e!==e.custody,"PROFILE_REJECTED");
   require(d.main?.sha===e.main,"MAIN_CHANGED");
   const p=d.pr;
   require(p?.number===e.pr&&p.state==="open"&&p.head?.sha===e.head&&p.base?.sha===e.main&&p.base?.ref==="main"&&p.merge_commit_sha===e.merge&&p.head?.repo?.full_name===repo&&p.base?.repo?.full_name===repo,"PR_BINDING_MISMATCH");
@@ -49,7 +49,7 @@ function verifyEvidence(d,e,now=Date.now()){
 }
 function selftest(){
  const now=Date.parse("2026-12-06T00:30:00Z");
- const repo="alexoaraujo/sistema-agenciador",e={pr:38,main:"a".repeat(40),head:"b".repeat(40),merge:"c".repeat(40),source:"d".repeat(40),e2e:1,custody:2};
+ const repo="alexoaraujo/sistema-agenciador",e={pr:52,main:"a".repeat(40),head:"b".repeat(40),merge:"c".repeat(40),source:"d".repeat(40),e2e:1,custody:2};
  const run=(id,path)=>({id,repository:{full_name:repo},head_repository:{full_name:repo},head_branch:"main",head_sha:e.main,event:"workflow_dispatch",path,status:"completed",conclusion:"success",run_attempt:1});
  const jobs=(id,names)=>({total_count:names.length,jobs:names.map((name,i)=>({id:id*100+i+1,name,run_id:id,run_attempt:1,head_sha:e.main,status:"completed",conclusion:"success",completed_at:"2026-12-06T00:00:00Z"}))});
  const raw=ls=>ls.map(x=>"2026-12-06T00:00:00.123Z "+x).join("\n"),fp="e".repeat(64),bind=["APPROVED_SHA: "+e.main,"CANDIDATE_PR: 38","CANDIDATE_HEAD_SHA: "+e.head,"CANDIDATE_MERGE_SHA: "+e.merge,"PASS_COMBINED_EXACT_PR_MAIN_AND_PROTECTED_ENVIRONMENT"],clean="PASS_P2_LOCAL_TEMPORARY_CLEANUP";
@@ -113,7 +113,7 @@ try{
  else{
    if(args.length!==8||args[0]!=="verify")throw new Error("USAGE_VERIFY_PR_MAIN_HEAD_MERGE_SOURCE_E2E_RUN_CUSTODY_RUN");
    const [,pr,main,head,merge,source,e2e,custody]=args;
-   if(![pr,e2e,custody].every(x=>/^[1-9][0-9]*$/.test(x)&&Number.isSafeInteger(Number(x)))||![main,head,merge,source].every(x=>/^[a-f0-9]{40}$/.test(x))||Number(pr)!==38)throw new Error("INVALID_ARGUMENTS");
+   if(![pr,e2e,custody].every(x=>/^[1-9][0-9]*$/.test(x)&&Number.isSafeInteger(Number(x)))||![main,head,merge,source].every(x=>/^[a-f0-9]{40}$/.test(x)) )throw new Error("INVALID_ARGUMENTS");
    console.log(JSON.stringify(readEvidence({pr:Number(pr),main,head,merge,source,e2e:Number(e2e),custody:Number(custody)}),null,2));
  }
 }catch(err){const msg=err?.message;console.error("HOLD "+(/^[A-Z0-9_]{1,100}$/.test(msg??"")?msg:"VERIFICATION_ERROR"));process.exitCode=1;}
