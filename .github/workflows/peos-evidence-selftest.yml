@@ -103,7 +103,7 @@ jobs:
           assert "GITHUB_WORKFLOW_REF" in w and "git merge-base --is-ancestor" in w
           assert 'context="peos-protected-admission"' in s
           assert '"/statuses/"+head' in s
-          assert '"/pulls/"+pr+"/merge"' in s and 'merge_method:"merge"' in s
+          assert '"/pulls/"+pr+"/merge"' in s and 'merge_method:"merge"' in s and "MERGE_READBACK_MISMATCH" in s
           assert 'permissions:{contents:"write",statuses:"write"}' in s
           assert 'delete childEnv[k]' in s and '"PEOS_APP_PRIVATE_KEY"' in s
           assert "PEOS_MODE" in s and "verify-only" in s
