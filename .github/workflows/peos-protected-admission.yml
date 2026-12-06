@@ -11,6 +11,7 @@ concurrency:
 jobs:
   trusted-admission-publisher:
     name: peos-trusted-admission-publisher
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'alexoaraujo/sistema-agenciador'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: AGENCY-Protected-Admission-Publisher
@@ -19,8 +20,14 @@ jobs:
         run: test "$GITHUB_REF" = refs/heads/main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: refs/heads/main
+          ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Verify immutable executor checkout
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '26'

@@ -28,6 +28,10 @@ jobs:
           node --check scripts/validation/peos-protected-admission.mjs
           if GITHUB_REF=refs/heads/untrusted node scripts/validation/peos-protected-admission.mjs > admission-negative.log 2>&1; then exit 1; fi
           grep -Fx 'HOLD UNTRUSTED_EXECUTOR' admission-negative.log
+          if GITHUB_REPOSITORY=alexoaraujo/sistema-agenciador GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=pull_request node scripts/validation/peos-protected-admission.mjs > admission-negative.log 2>&1; then exit 1; fi
+          grep -Fx 'HOLD UNTRUSTED_EXECUTOR' admission-negative.log
+          if env -u GITHUB_SHA GITHUB_REPOSITORY=alexoaraujo/sistema-agenciador GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=workflow_dispatch node scripts/validation/peos-protected-admission.mjs > admission-negative.log 2>&1; then exit 1; fi
+          grep -Fx 'HOLD EXECUTOR_IDENTITY_REJECTED' admission-negative.log
           rm -f admission-negative.log
           node --check scripts/validation/peos-protected-evidence.mjs
           node scripts/validation/peos-protected-evidence.mjs selftest
@@ -84,6 +88,10 @@ jobs:
           assert 'context="peos-protected-admission"' not in s
           assert "PEOS_ADMISSION_ENABLE" not in s+w
           assert "pull_request_target" not in w
-          assert "ref: refs/heads/main" in w and "persist-credentials: false" in w
+          assert 'ref: ${{ github.sha }}' in w and "persist-credentials: false" in w
+          assert "github.event_name == 'workflow_dispatch'" in w and "github.ref == 'refs/heads/main'" in w
+          assert "GITHUB_WORKFLOW_SHA" in s and "checked===executor&&main===executor" in s
+          assert "delete childEnv.PEOS_APP_PRIVATE_KEY" in s and "env:childEnv" in s
+          assert w.index("    if: github.event_name") < w.index("    environment: AGENCY-Protected-Admission-Publisher")
           print("PASS_STAGING_CONTEXT_ISOLATED_NOT_MERGE_ADMISSION")
           PY
