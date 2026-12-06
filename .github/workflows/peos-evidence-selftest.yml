@@ -81,6 +81,7 @@ jobs:
       - name: Prove staging cannot publish final admission context
         run: |
           python3 - <<'PY'
+          import re
           from pathlib import Path
           s=Path("scripts/validation/peos-protected-admission.mjs").read_text()
           w=Path(".github/workflows/peos-protected-admission.yml").read_text()
@@ -88,7 +89,9 @@ jobs:
           assert 'context="peos-protected-admission"' not in s
           assert "PEOS_ADMISSION_ENABLE" not in s+w
           assert "pull_request_target" not in w
-          assert 'ref: ${{ github.sha }}' in w and "persist-credentials: false" in w
+          assert re.search(r"(?m)^\\s+ref: \\$\\{\\{\\s*github\\.sha\\s*\\}\\}\\s*$", w)
+          assert not re.search(r"(?m)^\\s+ref: [0-9a-f]{40}\\s*$", w)
+          assert "persist-credentials: false" in w
           assert "github.event_name == 'workflow_dispatch'" in w and "github.ref == 'refs/heads/main'" in w
           assert "GITHUB_WORKFLOW_SHA" in s and "checked===executor&&main===executor" in s
           assert "delete childEnv.PEOS_APP_PRIVATE_KEY" in s and "env:childEnv" in s
