@@ -2,7 +2,7 @@
 // Trusted main-only status publisher. Never executes a candidate checkout.
 import {execFileSync} from "node:child_process";
 import {createSign} from "node:crypto";
-const repo="alexoaraujo/sistema-agenciador", context="peos-protected-admission";
+const repo="alexoaraujo/sistema-agenciador", context="peos-protected-admission-staging";
 const sha=x=>typeof x==="string"&&/^[0-9a-f]{40}$/.test(x);
 const id=x=>Number.isSafeInteger(x)&&x>0;
 const need=(ok,msg)=>{if(!ok)throw Error(msg)};
@@ -50,10 +50,9 @@ try{
   const latest=read("/pulls/"+pr);
   need(latest.state==="open"&&latest.head.sha===head&&latest.base.sha===main&&latest.merge_commit_sha===merge&&read("/commits/main").sha===main,"PR_CHANGED");
   need(Number.isFinite(Date.parse(out.expires_at))&&Date.parse(out.expires_at)>Date.now(),"EVIDENCE_EXPIRED");
-  // Default is staged. Enable only after dedicated App and expiry controls are independently validated.
-  need(process.env.PEOS_ADMISSION_ENABLE==="true","HOLD_STAGED_EVIDENCE_VERIFIED_NOT_ADMISSION");
-  await publish("success","Exact protected evidence verified; see run for expiry");
-  console.log("PASS_PROTECTED_ADMISSION expires_at="+out.expires_at);
+  // A staging success is evidence-only, never the required admission context.
+  await publish("success","Staging evidence verified only; NOT merge admission");
+  console.log("PASS_STAGING_EVIDENCE_ONLY expires_at="+out.expires_at);
 }catch(e){
   if(token&&head){try{await publish("failure","HOLD: protected admission not established")}catch{console.error("STATUS_PUBLICATION_FAILED");}}
   console.error("HOLD "+(/^[A-Z0-9_]{1,100}$/.test(e.message||"")?e.message:"VERIFICATION_FAILED"));
