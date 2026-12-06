@@ -106,7 +106,8 @@ jobs:
           assert "name: peos-protected-admission" in g and "if:" not in g
           assert re.search(r"(?m)^\s+ref: \$\{\{\s*github\.workflow_sha\s*\}\}\s*$", g)
           assert "persist-credentials: false" in g
-          assert "GITHUB_WORKFLOW_SHA" in g and "MERGE_GROUP_BASE_SHA" in g
+          assert "GITHUB_WORKFLOW_SHA" in g and "MERGE_GROUP_BASE_SHA" in g and "GITHUB_WORKFLOW_REF" in g and "EXPECTED_WORKFLOW_REF" in g
+          assert "git merge-base --is-ancestor" in g
           assert "EVIDENCE_EXPIRED_AT_MERGE" in m and "MERGE_GROUP_PARENT_BINDING_REJECTED" in m
           print("PASS_STAGING_CONTEXT_ISOLATED_NOT_MERGE_ADMISSION")
 
