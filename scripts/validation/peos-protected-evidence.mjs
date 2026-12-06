@@ -45,7 +45,7 @@ function verifyEvidence(d,e,now=Date.now()){
   for(const k of ["backup","readback","restore"])mark(logs[k],"PASS_P2_LOCAL_TEMPORARY_CLEANUP");
   function migrationMap(t){require(t?.truncated===false&&Array.isArray(t.tree),"TREE_INCOMPLETE");const entries=t.tree.filter(x=>x.path==="db/migrations.sha256.json"||(/^db\/migrations\/\d{4}_.+\.sql$/.test(x.path)));require(entries.length===9&&entries.every(x=>x.type==="blob"&&/^[a-f0-9]{40}$/.test(x.sha)),"MIGRATION_PROFILE_MISMATCH");require(new Set(entries.map(x=>x.path)).size===9&&entries.some(x=>x.path==="db/migrations.sha256.json"),"MIGRATION_PATH_MISMATCH");for(let i=1;i<=8;i++)require(entries.filter(x=>x.path.startsWith("db/migrations/"+String(i).padStart(4,"0")+"_")).length===1,"MIGRATION_SEQUENCE_MISMATCH");return JSON.stringify(entries.map(x=>[x.path,x.sha]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0))}
   const m=migrationMap(d.sourceTree);require(migrationMap(d.headTree)===m&&migrationMap(d.mergeTree)===m,"MIGRATION_BLOBS_DIFFER");
-  return {result:"PASS_PROTECTED_EVIDENCE_ONLY",pr:e.pr,main:e.main,head:e.head,merge:e.merge,migration_source:e.source,e2e_run:e.e2e,custody_run:e.custody,ciphertext_sha256:fp,identical_migration_files:9,admission:"NOT_ATTESTED"};
+  return {result:"PASS_PROTECTED_EVIDENCE_ONLY",pr:e.pr,main:e.main,head:e.head,merge:e.merge,migration_source:e.source,e2e_run:e.e2e,custody_run:e.custody,ciphertext_sha256:fp,identical_migration_files:9,expires_at:new Date(Math.min(...[...d.e2eJobs.jobs,...d.custodyJobs.jobs].map(j=>Date.parse(j.completed_at)))+MAX_EVIDENCE_AGE_MS).toISOString(),admission:"NOT_ATTESTED"};
 }
 function selftest(){
  const now=Date.parse("2026-12-06T00:30:00Z");
