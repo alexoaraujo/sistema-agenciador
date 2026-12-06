@@ -34,6 +34,52 @@ async function publish(state,description){
   const v=await api("/repos/"+repo+"/statuses/"+head,token,{state,context,description,target_url:target});
   need(v.sha===head&&v.state===state&&v.context===context,"STATUS_READBACK_MISMATCH");
 }
+function selectRequiredCheck(checks,name,head,branch){
+  need(checks&&Array.isArray(checks.check_runs)&&checks.total_count===checks.check_runs.length,"CHECK_RUN_INVENTORY_INCOMPLETE");
+  const matches=checks.check_runs.filter(c=>c.name===name&&c.app?.id===15368&&c.head_sha===head);
+  need(matches.length>0,"REQUIRED_CHECK_MISSING");
+  matches.sort((a,b)=>Date.parse(b.started_at||b.completed_at||0)-Date.parse(a.started_at||a.completed_at||0));
+  const c=matches[0];
+  need(c.status==="completed"&&c.conclusion==="success"&&c.head_sha===head,"REQUIRED_CHECK_NOT_SUCCESS");
+  const m=typeof c.details_url==="string"?c.details_url.match(/\/actions\/runs\/([0-9]+)\/job\/([0-9]+)$/):null;
+  need(m&&Number(m[2])===c.id,"REQUIRED_CHECK_RUN_BINDING_MISSING");
+  return Number(m[1]);
+}
+function verifyRequiredWorkflowRun(r,runId,name,head,branch){
+  need(r?.id===runId&&r.path===".github/workflows/domain-ci.yml"&&r.event==="pull_request"&&r.head_sha===head&&r.head_branch===branch&&r.repository?.full_name===repo&&r.head_repository?.full_name===repo&&r.status==="completed"&&r.conclusion==="success"&&Number.isSafeInteger(r.run_attempt)&&r.run_attempt>0,"REQUIRED_WORKFLOW_RUN_REJECTED");
+}
+function selftest(){
+  const head="a".repeat(40),branch="candidate/test",runId=123,jobId=456;
+  const check={id:jobId,name:"foundation",app:{id:15368},head_sha:head,status:"completed",conclusion:"success",started_at:"2026-12-06T10:00:00Z",details_url:"https://github.com/"+repo+"/actions/runs/"+runId+"/job/"+jobId};
+  const checks={total_count:1,check_runs:[check]};
+  const run={id:runId,path:".github/workflows/domain-ci.yml",event:"pull_request",head_sha:head,head_branch:branch,repository:{full_name:repo},head_repository:{full_name:repo},status:"completed",conclusion:"success",run_attempt:1};
+  const rid=selectRequiredCheck(checks,"foundation",head,branch);
+  verifyRequiredWorkflowRun(run,rid,"foundation",head,branch);
+  const cases=[
+    ["missing",x=>x.checks={total_count:0,check_runs:[]}],
+    ["truncated",x=>x.checks.total_count=2],
+    ["skipped",x=>x.checks.check_runs[0].conclusion="skipped"],
+    ["failed",x=>x.checks.check_runs[0].conclusion="failure"],
+    ["wrong-head",x=>x.checks.check_runs[0].head_sha="b".repeat(40)],
+    ["wrong-app",x=>x.checks.check_runs[0].app.id=999],
+    ["missing-url",x=>delete x.checks.check_runs[0].details_url],
+    ["wrong-job-id",x=>x.checks.check_runs[0].id=999],
+    ["latest-skipped",x=>{x.checks.total_count=2;x.checks.check_runs.push({...x.checks.check_runs[0],id:457,conclusion:"skipped",started_at:"2026-12-06T10:01:00Z",details_url:"https://github.com/"+repo+"/actions/runs/"+runId+"/job/457"})}],
+    ["wrong-run-path",x=>x.run.path=".github/workflows/attacker.yml"],
+    ["wrong-run-event",x=>x.run.event="push"],
+    ["wrong-run-sha",x=>x.run.head_sha="b".repeat(40)],
+    ["wrong-run-branch",x=>x.run.head_branch="attacker"],
+    ["run-skipped",x=>x.run.conclusion="skipped"],
+    ["run-in-progress",x=>x.run.status="in_progress"],
+    ["wrong-repository",x=>x.run.head_repository.full_name="attacker/repo"]
+  ];
+  for(const [name,mutate] of cases){
+    const x=JSON.parse(JSON.stringify({checks,run}));mutate(x);let rejected=false;
+    try{const n=selectRequiredCheck(x.checks,"foundation",head,branch);verifyRequiredWorkflowRun(x.run,n,"foundation",head,branch)}catch{rejected=true}
+    if(!rejected)throw Error("SELFTEST_ACCEPTED_"+name);
+  }
+  return {valid:1,rejected:cases.length};
+}
 function runVerifier(profile,pr){
   try{
     return JSON.parse(execFileSync(process.execPath,["scripts/validation/peos-protected-evidence.mjs","verify",String(pr),profile.main,profile.head,profile.merge,profile.source,String(profile.e2e),String(profile.custody)],{encoding:"utf8",stdio:["ignore","pipe","pipe"],timeout:480000,maxBuffer:1024*1024,env:childEnv}));
@@ -58,6 +104,11 @@ async function main(){
   need(p.number===pr&&p.state==="open"&&p.draft===false&&p.base?.ref==="main"&&p.base?.sha===mainSha&&p.base?.repo?.full_name===repo&&p.head?.repo?.full_name===repo&&sha(p.head?.sha)&&sha(p.merge_commit_sha),"PR_NOT_ELIGIBLE");
   head=p.head.sha;merge=p.merge_commit_sha;
   need(profile.head===head&&profile.merge===merge,"PROFILE_SHA_MISMATCH");
+  const checks=gh("/commits/"+head+"/check-runs?per_page=100");
+  for(const name of ["foundation","infrastructure-tooling"]){
+    const runId=selectRequiredCheck(checks,name,head,p.head.ref);
+    verifyRequiredWorkflowRun(gh("/actions/runs/"+runId),runId,name,head,p.head.ref);
+  }
   token=await appToken();
   await publish("pending","Protected admission verification in progress");
   const out=runVerifier(profile,pr);
@@ -80,7 +131,7 @@ async function main(){
   mergeCompleted=true;
   console.log("PASS_PROTECTED_ADMISSION_MERGED pr="+pr+" head="+head+" merge_commit="+result.sha+" evidence_expires_at="+out.expires_at);
 }
-try{await main();}
+try{if(process.argv[2]==="selftest")console.log(JSON.stringify(selftest()));else await main();}
 catch(e){
   if(token&&head&&!mergeCompleted){try{await publish("failure","HOLD: protected admission rejected")}catch{console.error("STATUS_PUBLICATION_FAILED");}}
   const msg=e?.message;
