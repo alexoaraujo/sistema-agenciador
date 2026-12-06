@@ -1,0 +1,40 @@
+name: PEOS protected admission merge-group
+on:
+  merge_group:
+    types: [checks_requested]
+    branches: [main]
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+concurrency:
+  group: peos-protected-admission-${{ github.event.merge_group.head_sha }}
+  cancel-in-progress: false
+jobs:
+  peos-protected-admission:
+    name: peos-protected-admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Verify trusted workflow and exact merge-group base
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = merge_group
+          test "$GITHUB_SHA" = "$MERGE_GROUP_HEAD_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$MERGE_GROUP_BASE_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_WORKFLOW_SHA"
+        env:
+          MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+      - name: Revalidate fresh protected evidence at merge boundary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PEOS_PROFILE_JSON: ${{ vars.PEOS_ADMISSION_PROFILE_JSON }}
+        run: node scripts/validation/peos-merge-group-admission.mjs
