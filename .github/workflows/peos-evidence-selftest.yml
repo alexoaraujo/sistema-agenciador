@@ -3,12 +3,18 @@ on:
   pull_request:
     paths:
       - 'scripts/validation/peos-protected-evidence.mjs'
+      - 'scripts/validation/agency-p2-manifest-admission.py'
+      - 'scripts/validation/agency-p2-runtime.py'
+      - '.github/workflows/agency-p2-runtime.yml'
       - '.github/workflows/peos-evidence-selftest.yml'
   push:
     branches:
       - 'audit/peos-evidence-governance-20261206'
     paths:
       - 'scripts/validation/peos-protected-evidence.mjs'
+      - 'scripts/validation/agency-p2-manifest-admission.py'
+      - 'scripts/validation/agency-p2-runtime.py'
+      - '.github/workflows/agency-p2-runtime.yml'
       - '.github/workflows/peos-evidence-selftest.yml'
 permissions:
   contents: read
@@ -28,3 +34,7 @@ jobs:
         run: |
           node --check scripts/validation/peos-protected-evidence.mjs
           node scripts/validation/peos-protected-evidence.mjs selftest
+      - name: Validate manifest classification and fail-closed cases
+        run: |
+          python3 -m py_compile scripts/validation/agency-p2-manifest-admission.py
+          python3 scripts/validation/agency-p2-manifest-admission.py selftest
