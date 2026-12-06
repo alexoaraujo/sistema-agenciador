@@ -143,6 +143,8 @@ async function main(){
   const result=await api("/repos/"+repo+"/pulls/"+pr+"/merge",token,{sha:head,merge_method:"merge"},"PUT");
   need(result.merged===true&&sha(result.sha),"MERGE_NOT_CONFIRMED");
   mergeCompleted=true;
+  const mergedPr=gh("/pulls/"+pr);
+  need(mergedPr.state==="closed"&&mergedPr.merged===true&&mergedPr.head?.sha===head&&mergedPr.base?.ref==="main"&&mergedPr.merge_commit_sha===result.sha,"MERGE_READBACK_MISMATCH");
   console.log("PASS_PROTECTED_ADMISSION_MERGED pr="+pr+" head="+head+" merge_commit="+result.sha+" evidence_expires_at="+out.expires_at);
 }
 try{if(process.argv[2]==="selftest")console.log(JSON.stringify(selftest()));else await main();}
