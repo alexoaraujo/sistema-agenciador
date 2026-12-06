@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'scripts/validation/peos-protected-evidence.mjs'
+      - 'scripts/validation/peos-protected-admission.mjs'
+      - '.github/workflows/peos-protected-admission.yml'
       - 'scripts/validation/agency-p2-manifest-admission.py'
       - 'scripts/validation/agency-p2-runtime.py'
       - '.github/workflows/agency-p2-runtime.yml'
@@ -23,6 +25,10 @@ jobs:
           node-version: '26'
       - name: Verify syntax and negative cases without credentials
         run: |
+          node --check scripts/validation/peos-protected-admission.mjs
+          if GITHUB_REF=refs/heads/untrusted node scripts/validation/peos-protected-admission.mjs > admission-negative.log 2>&1; then exit 1; fi
+          grep -Fx 'HOLD UNTRUSTED_EXECUTOR' admission-negative.log
+          rm -f admission-negative.log
           node --check scripts/validation/peos-protected-evidence.mjs
           node scripts/validation/peos-protected-evidence.mjs selftest
       - name: Validate manifest classification and fail-closed cases
