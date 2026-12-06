@@ -26,6 +26,7 @@ jobs:
       - name: Verify syntax and negative cases without credentials
         run: |
           node --check scripts/validation/peos-protected-admission.mjs
+          node scripts/validation/peos-protected-admission.mjs selftest
           if GITHUB_REF=refs/heads/untrusted node scripts/validation/peos-protected-admission.mjs > admission-negative.log 2>&1; then exit 1; fi
           grep -Fx 'HOLD UNTRUSTED_EXECUTOR' admission-negative.log
           if GITHUB_REPOSITORY=alexoaraujo/sistema-agenciador GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=pull_request node scripts/validation/peos-protected-admission.mjs > admission-negative.log 2>&1; then exit 1; fi
@@ -106,6 +107,10 @@ jobs:
           assert 'permissions:{contents:"write",statuses:"write"}' in s
           assert 'delete childEnv[k]' in s and '"PEOS_APP_PRIVATE_KEY"' in s
           assert "PEOS_MODE" in s and "verify-only" in s
+          assert "selectRequiredCheck" in s and "REQUIRED_CHECK_NOT_SUCCESS" in s
+          assert "foundation" in s and "infrastructure-tooling" in s and ".github/workflows/domain-ci.yml" in s
+          assert "permissions: read" not in w and "checks: read" in w
+
           print("PASS_STAGING_CONTEXT_ISOLATED_NOT_MERGE_ADMISSION")
 
           PY
