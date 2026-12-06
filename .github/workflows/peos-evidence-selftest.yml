@@ -89,7 +89,7 @@ jobs:
           assert 'context="peos-protected-admission"' in s
           assert "PEOS_ADMISSION_ENABLE" not in s+w
           assert "pull_request_target" not in w
-          assert re.search(r"(?m)^\s+ref: \$\{\{\s*github\.sha\s*\}\}\s*$", w)
+          assert re.search(r"(?m)^\s+ref: \$\{\{\s*github\.workflow_sha\s*\}\}\s*$", w)
           assert not re.search(r"(?m)^\s+ref: [0-9a-f]{40}\s*$", w)
           assert "persist-credentials: false" in w
           assert 'test "$GITHUB_EVENT_NAME" = workflow_dispatch' in w and 'test "$GITHUB_REF" = refs/heads/main' in w
