@@ -89,8 +89,8 @@ jobs:
           assert 'context="peos-protected-admission"' not in s
           assert "PEOS_ADMISSION_ENABLE" not in s+w
           assert "pull_request_target" not in w
-          assert re.search(r"(?m)^\\s+ref: \\$\\{\\{\\s*github\\.sha\\s*\\}\\}\\s*$", w)
-          assert not re.search(r"(?m)^\\s+ref: [0-9a-f]{40}\\s*$", w)
+          assert re.search(r"(?m)^\s+ref: \$\{\{\s*github\.sha\s*\}\}\s*$", w)
+          assert not re.search(r"(?m)^\s+ref: [0-9a-f]{40}\s*$", w)
           assert "persist-credentials: false" in w
           assert "github.event_name == 'workflow_dispatch'" in w and "github.ref == 'refs/heads/main'" in w
           assert "GITHUB_WORKFLOW_SHA" in s and "checked===executor&&main===executor" in s
