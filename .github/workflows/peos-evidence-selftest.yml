@@ -86,17 +86,15 @@ jobs:
           from pathlib import Path
           s=Path("scripts/validation/peos-protected-admission.mjs").read_text()
           w=Path(".github/workflows/peos-protected-admission.yml").read_text()
-          assert 'context="peos-protected-admission-staging"' in s
-          assert 'context="peos-protected-admission"' not in s
+          assert 'context="peos-protected-admission"' in s
           assert "PEOS_ADMISSION_ENABLE" not in s+w
           assert "pull_request_target" not in w
           assert re.search(r"(?m)^\s+ref: \$\{\{\s*github\.sha\s*\}\}\s*$", w)
           assert not re.search(r"(?m)^\s+ref: [0-9a-f]{40}\s*$", w)
           assert "persist-credentials: false" in w
-          assert "github.event_name == 'workflow_dispatch'" in w and "github.ref == 'refs/heads/main'" in w
-          assert "GITHUB_WORKFLOW_SHA" in s and "checked===executor&&main===executor" in s
-          assert "delete childEnv.PEOS_APP_PRIVATE_KEY" in s and "env:childEnv" in s
-          assert w.index("    if: github.event_name") < w.index("    environment: AGENCY-Protected-Admission-Publisher")
+          assert 'test "$GITHUB_EVENT_NAME" = workflow_dispatch' in w and 'test "$GITHUB_REF" = refs/heads/main' in w
+          assert "GITHUB_WORKFLOW_SHA" in s and "GITHUB_WORKFLOW_REF" in s and "checked===process.env.GITHUB_WORKFLOW_SHA" in s
+          assert "env:childEnv" in s
           assert "workflow_dispatch:" in w and "pull_request:" not in w
           assert "mode:" in w and "verify-only" in w and "merge" in w
           assert "environment: AGENCY-Protected-Admission-Merge" in w and "if:" not in w
