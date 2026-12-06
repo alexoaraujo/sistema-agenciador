@@ -4,6 +4,8 @@ on:
     paths:
       - 'scripts/validation/peos-protected-evidence.mjs'
       - 'scripts/validation/peos-protected-admission.mjs'
+      - 'scripts/validation/peos-merge-group-admission.mjs'
+      - '.github/workflows/peos-protected-admission-merge-group.yml'
       - '.github/workflows/peos-protected-admission.yml'
       - 'scripts/validation/agency-p2-manifest-admission.py'
       - 'scripts/validation/agency-p2-runtime.py'
@@ -25,6 +27,8 @@ jobs:
           node-version: '26'
       - name: Verify syntax and negative cases without credentials
         run: |
+          node --check scripts/validation/peos-merge-group-admission.mjs
+          node scripts/validation/peos-merge-group-admission.mjs selftest
           node --check scripts/validation/peos-protected-admission.mjs
           if GITHUB_REF=refs/heads/untrusted node scripts/validation/peos-protected-admission.mjs > admission-negative.log 2>&1; then exit 1; fi
           grep -Fx 'HOLD UNTRUSTED_EXECUTOR' admission-negative.log
@@ -63,7 +67,7 @@ jobs:
           import os, subprocess
           expected = set([".github/workflows/agency-p2-runtime.yml",".github/workflows/peos-evidence-selftest.yml","docs/peos/protected-check-governance-20261206.md","scripts/validation/agency-p2-manifest-admission.py","scripts/validation/peos-protected-evidence.mjs"])
           if os.environ.get("GITHUB_HEAD_REF") == "audit/peos-protected-admission-20261206":
-              expected = {".github/workflows/peos-evidence-selftest.yml", ".github/workflows/peos-protected-admission.yml", "scripts/validation/peos-protected-evidence.mjs", "scripts/validation/peos-protected-admission.mjs", "docs/peos/protected-admission-staging-20261206.md"}
+              expected = {".github/workflows/peos-evidence-selftest.yml", ".github/workflows/peos-protected-admission.yml", ".github/workflows/peos-protected-admission-merge-group.yml", "scripts/validation/peos-protected-evidence.mjs", "scripts/validation/peos-protected-admission.mjs", "scripts/validation/peos-merge-group-admission.mjs", "docs/peos/protected-admission-staging-20261206.md"}
           raw = subprocess.check_output(["git","diff","--no-renames","--name-only","-z","HEAD^1","HEAD"])
           actual = {p.decode("utf-8") for p in raw.split(b"\0") if p}
           if actual != expected:
@@ -96,5 +100,13 @@ jobs:
           assert "GITHUB_WORKFLOW_SHA" in s and "checked===executor&&main===executor" in s
           assert "delete childEnv.PEOS_APP_PRIVATE_KEY" in s and "env:childEnv" in s
           assert w.index("    if: github.event_name") < w.index("    environment: AGENCY-Protected-Admission-Publisher")
+          g=Path(".github/workflows/peos-protected-admission-merge-group.yml").read_text()
+          m=Path("scripts/validation/peos-merge-group-admission.mjs").read_text()
+          assert "merge_group:" in g and "types: [checks_requested]" in g and "branches: [main]" in g
+          assert "name: peos-protected-admission" in g and "if:" not in g
+          assert 'ref: ${{ github.workflow_sha }}' in g and "persist-credentials: false" in g
+          assert "GITHUB_WORKFLOW_SHA" in g and "MERGE_GROUP_BASE_SHA" in g
+          assert "EVIDENCE_EXPIRED_AT_MERGE" in m and "MERGE_GROUP_PARENT_BINDING_REJECTED" in m
           print("PASS_STAGING_CONTEXT_ISOLATED_NOT_MERGE_ADMISSION")
+
           PY
