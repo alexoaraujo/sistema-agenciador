@@ -9,6 +9,8 @@ on:
       - 'scripts/validation/agency-p2-runtime.py'
       - '.github/workflows/agency-p2-runtime.yml'
       - '.github/workflows/peos-evidence-selftest.yml'
+      - 'docs/peos/protected-admission-staging-20261206.md'
+      - 'docs/peos/protected-admission-controller-ruleset.json'
 permissions:
   contents: read
 jobs:
