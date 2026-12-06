@@ -49,7 +49,7 @@ The profile JSON contains only PR number, main/head/merge/source SHAs, and E2E/c
 
 ## Ruleset migration sequence
 
-1. Import the supplied App-only update ruleset JSON with enforcement disabled and an empty bypass list.
+1. Import `docs/peos/protected-admission-controller-ruleset.json` with enforcement disabled and an empty bypass list. This import alone blocks nobody; the App actor must be added before activation.
 2. Create/install the dedicated App. Add only that App as an Integration bypass actor on the new update rule, with `pull_request` mode. Do not add the App to ruleset 28348279.
 3. Configure the Environment and App secrets/variables. Run `verify-only` and inspect evidence and status readback. Do not merge.
 4. Validate a controlled merge on a disposable test branch/ruleset before targeting main. Confirm that a human direct update is blocked and the App can update only through a PR while the original ruleset remains enforced.
