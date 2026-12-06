@@ -99,7 +99,7 @@ jobs:
           assert "env:childEnv" in s
           assert "workflow_dispatch:" in w and "pull_request:" not in w
           assert "mode:" in w and "verify-only" in w and "merge" in w
-          assert "environment: AGENCY-Protected-Admission-Merge" in w and "if:" not in w
+          assert "environment: AGENCY-Protected-Admission-Publisher" in w and "if:" not in w
           assert "GITHUB_WORKFLOW_REF" in w and "git merge-base --is-ancestor" in w
           assert 'context="peos-protected-admission"' in s
           assert '"/statuses/"+head' in s
