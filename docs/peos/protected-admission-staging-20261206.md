@@ -18,3 +18,21 @@ Do not merge either PR automatically. Stacked scope and actionlint checks are se
 
 ## Immutable dispatch identity
 The staging job is eligible only for a same-repository main workflow_dispatch before the protected Environment is requested. Checkout is pinned to github.sha, not a moving ref. The workflow SHA, dispatch SHA, checked-out commit and current main must agree before token minting and status publication. Invalid merge targets are rejected. The App private key is excluded from the environment passed to gh, git and the evidence verifier. The protected Environment branch policy remains mandatory; these guards do not protect a maliciously modified workflow by themselves. Offline checks reject the wrong branch, wrong event and missing executor SHA. Staging remains incapable of publishing a final required admission context.
+
+## Merge-time admission design
+
+The final admission path is the GitHub Actions job `peos-protected-admission` on `merge_group: checks_requested`, not the staging commit-status publisher. GitHub runs this workflow against a merge-group SHA; the job validates that SHA and returns its own required check. This makes evidence age a decision made during the merge-queue build, rather than relying on a success status that can remain visible after its evidence expires.
+
+The merge-queue configuration must be `MERGE`, `max_entries_to_merge=1`, `min_entries_to_merge=1`, `min_entries_to_merge_wait_minutes=0`, `max_entries_to_build=1`, `grouping_strategy=ALLGREEN`, and a finite check-response timeout. The verifier currently requires the merge-group ref form `gh-readonly-queue/main/pr-{number}-{head_sha}` and exactly two commit parents ordered as base SHA then PR head SHA. If GitHub emits a different shape, the job fails closed. These assumptions require a real merge_group run before activation; synthetic tests are not proof of the live event shape.
+
+The final ruleset must require the `peos-protected-admission` status from GitHub Actions integration ID 15368 and require the merge queue. The job name is deliberately exact and has no job-level `if` that could turn an unexecuted admission into a successful skipped check. It checks the workflow source SHA against the merge-group base SHA, the group SHA against the event, the PR number/head/base/merge SHAs, the group commit parent binding, and the complete evidence bundle with the 60-minute freshness limit. It re-reads the PR and main after verification.
+
+The profile variable `PEOS_ADMISSION_PROFILE_JSON` contains only the exact PR, base/head/merge/source SHAs and E2E/custody run IDs; it contains no credentials. A profile mismatch, absent profile, expired run, skipped job, missing log marker, changed main, or mismatched merge-group envelope fails the required job. Only the currently approved PR38 profile is prepared; all other PRs fail closed until separately attested.
+
+## Import state and migration sequence
+
+Ruleset `28348279` (`protect-main`) remains active with its three original required checks, strict policy, review-thread resolution, deletion and force-push protection, and zero bypass actors. The imported ruleset `28863185` (`PEOS protected admission - staging`) is disabled and contains only a status-check requirement; it is not the final merge-queue configuration and must remain disabled. The final JSON must be regenerated after this merge-group workflow is in main and its trusted workflow SHA has been read back. Do not activate the current staging ruleset or delete the legacy context yet.
+
+After live merge_group positive/negative tests and a complete ruleset readback, add the new merge-queue ruleset while retaining the original. Validate the new required check on a real queue build. Only then update the original ruleset to retire `auth0-neon-e2e`, preserving `foundation`, `infrastructure-tooling`, strictness, reviews, review-thread resolution, deletion, non-fast-forward, code-quality and no-bypass settings. This requires explicit administrative action; this PR does not edit rulesets or enable the merge queue.
+
+The GitHub App publisher described in the Staging section is optional diagnostics only and publishes `peos-protected-admission-staging`. It is not the final admission authority and is not needed by the merge-group job, which uses the GitHub Actions job check from integration ID 15368.
