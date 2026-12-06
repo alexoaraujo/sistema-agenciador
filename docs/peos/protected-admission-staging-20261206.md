@@ -57,3 +57,9 @@ The profile JSON contains only PR number, main/head/merge/source SHAs, and E2E/c
 6. Re-read both rulesets and prove the original protection set is unchanged except for the single intended context replacement.
 
 The App is not configured, the Environment is not configured, and the App-only update rule is not active. The current controller code is not live-attested. PR #53 remains Draft; PR #38 remains HOLD; Production is untouched.
+
+## Current PR38 evidence readback — 2026-12-06
+
+Main is `87d8e8650e00f7fa2e56e95bbb5ceb1f4a440393`; PR #38 remains open on head `91fdf0a54d9bc0eadd09ded5ea21dd3d6a66f44c` with merge ref `907efe8ed0a025c9839bdaa0e3f1150b34f5338b`. The latest `foundation` and `infrastructure-tooling` checks on that exact head are successful, from `.github/workflows/domain-ci.yml`, integration 15368, and the controller binds their check-run IDs to the matching workflow run and attempt.
+
+The previously recorded E2E run `47569776415` completed at `2026-12-05T21:21:01Z`; custody run `47594057931` completed at `2026-12-06T01:46:06Z`. Both are older than the 60-minute evidence lifetime at this readback and must be regenerated under their protected Environments. They are intentionally rejected by the controller. No new E2E or custody dispatch was initiated because those Environments require maintainer approval.
