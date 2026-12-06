@@ -81,7 +81,7 @@ jobs:
           "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
           python3 scripts/validation/agency-p2-runtime.py selftest
           git diff --check HEAD^1 HEAD
-      - name: Prove staging cannot publish final admission context
+      - name: Validate App-only fail-closed merge controller and ruleset
         run: |
           python3 - <<'PY'
           import re
@@ -117,6 +117,6 @@ jobs:
           assert ruleset["rules"] == [{"type":"update","parameters":{"update_allows_fetch_and_merge":False}}]
 
 
-          print("PASS_STAGING_CONTEXT_ISOLATED_NOT_MERGE_ADMISSION")
+          print("PASS_APP_ONLY_CONTROLLER_FAIL_CLOSED")
 
           PY
