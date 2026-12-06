@@ -1,0 +1,30 @@
+name: PEOS protected evidence selftest
+on:
+  pull_request:
+    paths:
+      - 'scripts/validation/peos-protected-evidence.mjs'
+      - '.github/workflows/peos-evidence-selftest.yml'
+  push:
+    branches:
+      - 'audit/peos-evidence-governance-20261206'
+    paths:
+      - 'scripts/validation/peos-protected-evidence.mjs'
+      - '.github/workflows/peos-evidence-selftest.yml'
+permissions:
+  contents: read
+jobs:
+  peos-protected-evidence-selftest:
+    name: peos-protected-evidence-selftest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+      - name: Verify syntax and negative cases without credentials
+        run: |
+          node --check scripts/validation/peos-protected-evidence.mjs
+          node scripts/validation/peos-protected-evidence.mjs selftest
