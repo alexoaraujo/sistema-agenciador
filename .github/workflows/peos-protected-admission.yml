@@ -14,6 +14,7 @@ permissions:
   contents: read
   pull-requests: read
   actions: read
+  checks: read
 concurrency:
   group: peos-protected-admission-pr38
   cancel-in-progress: false
