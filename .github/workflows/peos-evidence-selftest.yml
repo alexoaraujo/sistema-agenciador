@@ -64,7 +64,7 @@ jobs:
           import os, subprocess
           expected = set([".github/workflows/agency-p2-runtime.yml",".github/workflows/peos-evidence-selftest.yml","docs/peos/protected-check-governance-20261206.md","scripts/validation/agency-p2-manifest-admission.py","scripts/validation/peos-protected-evidence.mjs"])
           if os.environ.get("GITHUB_HEAD_REF") == "audit/peos-protected-admission-20261206":
-              expected = {".github/workflows/peos-evidence-selftest.yml", ".github/workflows/peos-protected-admission.yml", "scripts/validation/peos-protected-evidence.mjs", "scripts/validation/peos-protected-admission.mjs", "docs/peos/protected-admission-staging-20261206.md"}
+              expected = {".github/workflows/peos-evidence-selftest.yml", ".github/workflows/peos-protected-admission.yml", "scripts/validation/peos-protected-evidence.mjs", "scripts/validation/peos-protected-admission.mjs", "docs/peos/protected-admission-staging-20261206.md", "docs/peos/protected-admission-controller-ruleset.json"}
           raw = subprocess.check_output(["git","diff","--no-renames","--name-only","-z","HEAD^1","HEAD"])
           actual = {p.decode("utf-8") for p in raw.split(b"\0") if p}
           if actual != expected:
@@ -108,6 +108,12 @@ jobs:
           assert "selectRequiredCheck" in s and "REQUIRED_CHECK_NOT_SUCCESS" in s and "REQUIRED_JOB_ATTEMPT_REJECTED" in s
           assert "foundation" in s and "infrastructure-tooling" in s and ".github/workflows/domain-ci.yml" in s
           assert "permissions: read" not in w and "checks: read" in w
+          import json
+          ruleset=json.loads(Path("docs/peos/protected-admission-controller-ruleset.json").read_text())
+          assert ruleset["enforcement"] == "disabled" and ruleset["bypass_actors"] == []
+          assert ruleset["conditions"]["ref_name"]["include"] == ["refs/heads/main"]
+          assert ruleset["rules"] == [{"type":"update","parameters":{"update_allows_fetch_and_merge":False}}]
+
 
           print("PASS_STAGING_CONTEXT_ISOLATED_NOT_MERGE_ADMISSION")
 
