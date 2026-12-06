@@ -25,7 +25,7 @@ async function appToken(){
 let token,head,merge;
 async function publish(state,description){
   const target="https://github.com/"+repo+"/actions/runs/"+process.env.GITHUB_RUN_ID;
-  for(const s of new Set([head,merge].filter(sha))){
+  for(const s of [merge].filter(sha)){
     const v=await api("/repos/"+repo+"/statuses/"+s,token,{state,context,description,target_url:target});
     need(v.state===state&&v.context===context,"STATUS_READBACK_MISMATCH");
   }
@@ -50,9 +50,10 @@ try{
   const latest=read("/pulls/"+pr);
   need(latest.state==="open"&&latest.head.sha===head&&latest.base.sha===main&&latest.merge_commit_sha===merge&&read("/commits/main").sha===main,"PR_CHANGED");
   need(Number.isFinite(Date.parse(out.expires_at))&&Date.parse(out.expires_at)>Date.now(),"EVIDENCE_EXPIRED");
-  // Staged mode deliberately cannot publish success until external expiry enforcement,
-  // admission scope, app identity and independent live tests are approved.
-  throw Error("HOLD_STAGED_EVIDENCE_VERIFIED_NOT_ADMISSION");
+  // Default is staged. Enable only after dedicated App and expiry controls are independently validated.
+  need(process.env.PEOS_ADMISSION_ENABLE==="true","HOLD_STAGED_EVIDENCE_VERIFIED_NOT_ADMISSION");
+  await publish("success","Exact protected evidence verified; see run for expiry");
+  console.log("PASS_PROTECTED_ADMISSION expires_at="+out.expires_at);
 }catch(e){
   if(token&&head){try{await publish("failure","HOLD: protected admission not established")}catch{console.error("STATUS_PUBLICATION_FAILED");}}
   console.error("HOLD "+(/^[A-Z0-9_]{1,100}$/.test(e.message||"")?e.message:"VERIFICATION_FAILED"));
