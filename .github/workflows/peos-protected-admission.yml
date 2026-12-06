@@ -1,0 +1,39 @@
+name: PEOS trusted protected admission publisher
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: peos-admission-${{ github.event.pull_request.number || 38 }}
+  cancel-in-progress: false
+jobs:
+  trusted-admission-publisher:
+    name: peos-trusted-admission-publisher
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: AGENCY-Protected-Admission-Publisher
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+      - name: Verify trusted evidence and publish exact merge status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PEOS_PR_NUMBER: ${{ github.event.pull_request.number || 38 }}
+          PEOS_APP_ID: ${{ vars.PEOS_ADMISSION_APP_ID }}
+          PEOS_INSTALLATION_ID: ${{ vars.PEOS_ADMISSION_INSTALLATION_ID }}
+          PEOS_APP_PRIVATE_KEY: ${{ secrets.PEOS_ADMISSION_APP_PRIVATE_KEY }}
+          PEOS_PROFILE_JSON: ${{ vars.PEOS_ADMISSION_PROFILE_JSON }}
+          PEOS_ADMISSION_ENABLE: ${{ vars.PEOS_ADMISSION_ENABLE }}
+        run: node scripts/validation/peos-protected-admission.mjs
