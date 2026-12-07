@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
+import {appendFileSync} from "node:fs";
+import {deploymentOrigin} from "../../lib/postmerge-runtime-binding.mjs";
 import {postMergePreview as preview} from "./combined-candidates.mjs";
 const repo="alexoaraujo/sistema-agenciador", project="prj_3vdcS8oG8Hp0UGdbFt6fgWbbeiEP", team="team_oZwyOnhX8Gfx4JNflFubUelo";
 const anchor="a3cba2115130feafca8a6b33538133e3b6d6d994", historicalBase="92707b3e227259659e84aa45331b9c973bba7333", historicalHead="10b4e31f1b7a748651519671bc00253e24722275";
@@ -33,6 +35,11 @@ function binding(e,completion=false,now=Date.now()){
 function deployment(d,aliases,e){
   need(d?.id===e.DEPLOYMENT_ID&&d.projectId===project&&(d.target===null||d.target==="preview")&&d.readyState==="READY"&&d.meta?.githubCommitSha===e.APPROVED_SHA&&d.meta?.githubCommitRef===preview.branch,"POSTMERGE_PREVIEW_REJECTED");
   need(Array.isArray(aliases?.aliases)&&aliases.aliases.some(x=>(typeof x==="string"?x:x.alias)===new URL(preview.origin).hostname),"POSTMERGE_ALIAS_REJECTED");
+}
+function immutableOrigin(d,lookup,e){
+  const origin=deploymentOrigin(d?.url);
+  need(origin&&d.id===e.DEPLOYMENT_ID&&lookup?.id===d.id&&lookup.url===d.url&&lookup.projectId===project&&(lookup.target===null||lookup.target==="preview")&&lookup.readyState==="READY"&&lookup.meta?.githubCommitSha===e.APPROVED_SHA&&lookup.meta?.githubCommitRef===preview.branch,"POSTMERGE_IMMUTABLE_ORIGIN_REJECTED");
+  return origin;
 }
 function variable(branchEnv,sharedEnv,key,expected,allowShared=false){
   let matches=branchEnv.filter(x=>x.key===key&&x.gitBranch===preview.branch&&x.target?.length===1&&x.target[0]==="preview");
@@ -68,6 +75,14 @@ async function vercel(e,completion){
   deployment(d,aliases,e);
   need(Array.isArray(branch.envs)&&Array.isArray(shared.envs)&&!branch.pagination?.next&&!shared.pagination?.next,"POSTMERGE_ENV_INVENTORY_REJECTED");
   configVariables(branch.envs,shared.envs,e);
+  need(deploymentOrigin(d.url),"POSTMERGE_IMMUTABLE_ORIGIN_REJECTED");
+  const origin=immutableOrigin(d,await read("/v13/deployments/"+encodeURIComponent(d.url)+q),e);
+  if(completion)need(e.BASE_URL===origin&&e.POSTMERGE_VERIFIED_ORIGIN===origin,"POSTMERGE_IMMUTABLE_ORIGIN_CHANGED");
+  else {
+    need(typeof e.GITHUB_ENV==="string"&&e.GITHUB_ENV.length>0,"POSTMERGE_RUNNER_ENV_MISSING");
+    appendFileSync(e.GITHUB_ENV,"BASE_URL="+origin+"\nPOSTMERGE_VERIFIED_ORIGIN="+origin+"\n",{encoding:"utf8"});
+  }
+  console.log("PASS_POSTMERGE_IMMUTABLE_ORIGIN_READBACK");
   console.log("PASS_POSTMERGE_READY_PREVIEW_CONFIG_ONLY");
 }
 function selftest(){
@@ -76,6 +91,13 @@ function selftest(){
   const env={name:preview.environment,can_admins_bypass:false,protection_rules:[{type:"required_reviewers",prevent_self_review:false,reviewers:[{type:"User",reviewer:{id:325264809}}]}],deployment_branch_policy:{custom_branch_policies:true,protected_branches:false}},pol={total_count:1,branch_policies:[{name:"main",type:"branch"}]},d={id:e.DEPLOYMENT_ID,projectId:project,target:null,readyState:"READY",meta:{githubCommitSha:e.APPROVED_SHA,githubCommitRef:preview.branch}},aliases={aliases:[{alias:new URL(preview.origin).hostname}]};
   inputs(e,e.APPROVED_SHA);lineage(p,commit,cmp,current,ref,e);protection(env,pol);binding(e,false,now);deployment(d,aliases,e);
   let n=0;const reject=f=>{assert.throws(f);n++};
+  const unique={...d,url:"sistema-agenciador-abc123456-aoa4.vercel.app"};
+  assert.equal(immutableOrigin(unique,unique,e),"https://"+unique.url);
+  reject(()=>immutableOrigin({...unique,url:new URL(preview.origin).hostname},unique,e));
+  reject(()=>immutableOrigin(unique,{...unique,id:"dpl_Other"},e));
+  reject(()=>immutableOrigin(unique,{...unique,url:"sistema-agenciador-other123-aoa4.vercel.app"},e));
+  reject(()=>immutableOrigin(unique,{...unique,target:"production"},e));
+  reject(()=>immutableOrigin(unique,{...unique,meta:{...unique.meta,githubCommitSha:"b".repeat(40)}},e));
   for(const x of [{GITHUB_REF:"refs/heads/other"},{GITHUB_EVENT_NAME:"pull_request"},{GITHUB_WORKFLOW_REF:"other"},{GITHUB_WORKFLOW_SHA:"b".repeat(40)},{CANDIDATE_PR:"38"}])reject(()=>inputs({...e,...x},e.APPROVED_SHA));
   reject(()=>inputs(e,"b".repeat(40)));reject(()=>lineage({...p,state:"open"},commit,cmp,current,ref,e));reject(()=>lineage({...p,merged:false},commit,cmp,current,ref,e));reject(()=>lineage({...p,merge_commit_sha:"b".repeat(40)},commit,cmp,current,ref,e));reject(()=>lineage(p,{...commit,parents:[...commit.parents].reverse()},cmp,current,ref,e));reject(()=>lineage(p,commit,{...cmp,behind_by:1},current,ref,e));reject(()=>lineage(p,commit,cmp,current,{...ref,object:{sha:"b".repeat(40)}},e));
   reject(()=>protection({...env,protection_rules:[...env.protection_rules,{type:"unknown"}]},pol));reject(()=>protection({...env,protection_rules:[...env.protection_rules,{type:"branch_policy"},{type:"branch_policy"}]},pol));protection({...env,protection_rules:[...env.protection_rules,{type:"branch_policy"}]},pol);

@@ -9,6 +9,7 @@ on:
       - 'scripts/e2e/combined-browser.mjs'
       - 'scripts/e2e/combined-candidates.mjs'
       - 'lib/postmerge-runtime-binding.mjs'
+      - 'lib/auth0.ts'
       - 'lib/operational-binding.mjs'
       - 'lib/database-binding.mjs'
       - 'app/api/private/operations/**'
@@ -176,7 +177,7 @@ jobs:
           print("POSTMERGE_ENDPOINT_ID: "+e)
           print("POSTMERGE_LEASE_EXPIRES_AT: "+x)
           PY
-      - name: Attest exact READY deployment, stable alias and Preview settings
+      - name: Attest exact READY deployment, immutable origin and Preview settings
         env:
           VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
         run: node scripts/e2e/postmerge-admission.mjs vercel
@@ -195,7 +196,6 @@ jobs:
       - name: Real Auth0 login, five CRUD APIs, logout and expiration
         id: e2e
         env:
-          BASE_URL: ${{ vars.APP_BASE_URL }}
           AUTH0_OWNER_USERNAME: ${{ secrets.AUTH0_OWNER_USERNAME }}
           AUTH0_OWNER_PASSWORD: ${{ secrets.AUTH0_OWNER_PASSWORD }}
           AUTH0_E2E_MGMT_CLIENT_ID: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_ID }}

@@ -5,8 +5,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { attachCallbackBoundary } from "./combined-callback.mjs";
 import { safeDiagnostic } from "./combined-diagnostics.mjs";
-import { reviewedCandidate, postMergePreview } from "./combined-candidates.mjs";
-import { bindingDigest, bindingHeader } from "../../lib/postmerge-runtime-binding.mjs";
+import { reviewedCandidate } from "./combined-candidates.mjs";
+import { bindingDigest, bindingHeader, deploymentOrigin } from "../../lib/postmerge-runtime-binding.mjs";
 
 const required = [
   "BASE_URL",
@@ -37,14 +37,14 @@ const idFile = process.env.AUTH0_E2E_USER_ID_FILE;
 let currentPhase = "INITIALIZATION";
 let preservedFailurePhase = null;
 const postmerge=process.env.CANDIDATE_PR==="postmerge";
-const expectedBinding=postmerge?bindingDigest({deployment:process.env.DEPLOYMENT_ID,sha:process.env.APPROVED_SHA,neonBranch:process.env.AGENCY_P2_BRANCH_ID,endpoint:process.env.AGENCY_P2_ENDPOINT_ID,host:process.env.AGENCY_P2_DB_HOST,lease:process.env.AGENCY_P2_LEASE_EXPIRES_AT}):null;
+const expectedBinding=postmerge?bindingDigest({origin:base.origin,deployment:process.env.DEPLOYMENT_ID,sha:process.env.APPROVED_SHA,neonBranch:process.env.AGENCY_P2_BRANCH_ID,endpoint:process.env.AGENCY_P2_ENDPOINT_ID,host:process.env.AGENCY_P2_DB_HOST,lease:process.env.AGENCY_P2_LEASE_EXPIRES_AT}):null;
 if(postmerge&&!expectedBinding)throw new Error("POSTMERGE_RUNTIME_BINDING_EXPECTATION_REJECTED");
 function requireBinding(response){
   if(postmerge&&response.headers()[bindingHeader]!==expectedBinding)throw new Error("POSTMERGE_RUNTIME_BINDING_MISMATCH");
 }
 
-if (base.protocol !== "https:" || base.origin !== (process.env.CANDIDATE_PR==="postmerge" ? postMergePreview.origin : reviewedCandidate(process.env.CANDIDATE_PR).origin) ||
-    base.username || base.password || base.pathname !== "/" || base.search || base.hash) {
+if (base.protocol !== "https:" || base.origin !== (postmerge ? process.env.POSTMERGE_VERIFIED_ORIGIN : reviewedCandidate(process.env.CANDIDATE_PR).origin) ||
+    (postmerge&&deploymentOrigin(base.hostname)!==base.origin) || base.username || base.password || base.pathname !== "/" || base.search || base.hash) {
   throw new Error("VERIFIED_PREVIEW_URL_REJECTED");
 }
 if (auth0Domain !== "web-sistema-agenciador.us.auth0.com") {
