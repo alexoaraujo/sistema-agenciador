@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Trusted, maintainer-dispatched merge controller. Candidate code is never checked out or executed.
+// Trusted staging publisher. No merge capability or final admission status in this revision.
 import {execFileSync} from "node:child_process";
 import {createSign} from "node:crypto";
-const repo="alexoaraujo/sistema-agenciador",context="peos-protected-admission";
+const repo="alexoaraujo/sistema-agenciador",context="peos-protected-admission-staging";
 const sha=x=>typeof x==="string"&&/^[0-9a-f]{40}$/.test(x);
 const id=x=>Number.isSafeInteger(x)&&x>0;
 const need=(ok,code)=>{if(!ok)throw Error(code)};
@@ -23,16 +23,24 @@ async function appToken(){
   const b=x=>Buffer.from(JSON.stringify(x)).toString("base64url");
   const now=Math.floor(Date.now()/1000),data=b({alg:"RS256",typ:"JWT"})+"."+b({iat:now-60,exp:now+480,iss:app});
   const jwt=data+"."+createSign("RSA-SHA256").update(data).sign(key,"base64url");
-  const t=await api("/app/installations/"+installation+"/access_tokens",jwt,{repositories:["sistema-agenciador"],permissions:{contents:"write",statuses:"write"}});
-  need(typeof t.token==="string"&&t.permissions?.contents==="write"&&t.permissions?.statuses==="write","APP_TOKEN_REJECTED");
+  const t=await api("/app/installations/"+installation+"/access_tokens",jwt,{repositories:["sistema-agenciador"],permissions:{statuses:"write"}});
+  need(typeof t.token==="string"&&t.permissions?.statuses==="write"&&(!t.permissions.contents||t.permissions.contents==="read"),"APP_TOKEN_REJECTED");
   return t.token;
 }
-let token,head,merge,mergeCompleted=false;
+let token,head,merge;
 async function publish(state,description){
   need(token&&sha(head),"STATUS_BINDING_MISSING");
   const target="https://github.com/"+repo+"/actions/runs/"+process.env.GITHUB_RUN_ID;
   const v=await api("/repos/"+repo+"/statuses/"+head,token,{state,context,description,target_url:target});
-  need(v.sha===head&&v.state===state&&v.context===context,"STATUS_READBACK_MISMATCH");
+  // The creation response has a status id, not a top-level commit SHA.
+  const combined=await api("/repos/"+repo+"/commits/"+head+"/status?per_page=100",token,undefined,"GET");
+  verifyStatusReadback(v,combined,head,state,description,target);
+}
+function verifyStatusReadback(created,combined,expectedHead,state,description,target){
+  need(id(created?.id)&&created.state===state&&created.context===context&&created.target_url===target&&created.description===description,"STATUS_CREATION_MISMATCH");
+  need(combined?.sha===expectedHead&&combined.repository?.full_name===repo&&Array.isArray(combined.statuses)&&combined.total_count===combined.statuses.length,"STATUS_READBACK_MISMATCH");
+  const matches=combined.statuses.filter(x=>x.context===context);
+  need(matches.length===1&&matches[0].id===created.id&&matches[0].state===state&&matches[0].target_url===target&&matches[0].description===description,"STATUS_READBACK_MISMATCH");
 }
 function selectRequiredCheck(checks,name,head,branch){
   need(checks&&Array.isArray(checks.check_runs)&&checks.total_count===checks.check_runs.length,"CHECK_RUN_INVENTORY_INCOMPLETE");
@@ -54,6 +62,23 @@ function verifyRequiredWorkflowRun(r,jobs,selected,name,head,branch){
 }
 function selftest(){
   const head="a".repeat(40),branch="candidate/test",runId=123,jobId=456;
+  const status={id:12,state:"success",context,description:"Staging evidence only",target_url:"https://github.com/"+repo+"/actions/runs/1"};
+  const combined={sha:head,repository:{full_name:repo},total_count:1,statuses:[status]};
+  verifyStatusReadback(status,combined,head,status.state,status.description,status.target_url);
+  const statusCases=[
+    x=>x.combined.sha="b".repeat(40),
+    x=>x.combined.statuses=[],
+    x=>x.combined.statuses[0].id=13,
+    x=>x.combined.statuses[0].state="failure",
+    x=>x.combined.total_count=2,
+    x=>x.created.context="peos-protected-admission",
+    x=>x.combined.repository.full_name="other/repo"
+  ];
+  for(const mutate of statusCases){
+    const x=JSON.parse(JSON.stringify({created:status,combined}));mutate(x);let rejected=false;
+    try{verifyStatusReadback(x.created,x.combined,head,status.state,status.description,status.target_url)}catch{rejected=true}
+    need(rejected,"SELFTEST_STATUS_ACCEPTED");
+  }
   const check={id:jobId,name:"foundation",app:{id:15368},head_sha:head,status:"completed",conclusion:"success",started_at:"2026-12-06T10:00:00Z",details_url:"https://github.com/"+repo+"/actions/runs/"+runId+"/job/"+jobId};
   const checks={total_count:1,check_runs:[check]};
   const run={id:runId,path:".github/workflows/domain-ci.yml",event:"pull_request",head_sha:head,head_branch:branch,repository:{full_name:repo},head_repository:{full_name:repo},status:"completed",conclusion:"success",run_attempt:1};
@@ -87,7 +112,7 @@ function selftest(){
     try{const n=selectRequiredCheck(x.checks,"foundation",head,branch);verifyRequiredWorkflowRun(x.run,x.jobs,n,"foundation",head,branch)}catch{rejected=true}
     if(!rejected)throw Error("SELFTEST_ACCEPTED_"+name);
   }
-  return {valid:1,rejected:cases.length};
+  return {valid:2,rejected:cases.length+statusCases.length};
 }
 function runVerifier(profile,pr){
   try{
@@ -97,12 +122,10 @@ function runVerifier(profile,pr){
 async function main(){
   need(process.env.GITHUB_REPOSITORY===repo&&process.env.GITHUB_EVENT_NAME==="workflow_dispatch"&&process.env.GITHUB_REF==="refs/heads/main","UNTRUSTED_EXECUTOR");
   need(sha(process.env.GITHUB_SHA)&&sha(process.env.GITHUB_WORKFLOW_SHA)&&process.env.GITHUB_WORKFLOW_REF===repo+"/.github/workflows/peos-protected-admission.yml@refs/heads/main","EXECUTOR_IDENTITY_REJECTED");
-  const checked=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8",stdio:["ignore","pipe","pipe"]}).trim();
-  need(checked===process.env.GITHUB_WORKFLOW_SHA,"TRUSTED_CHECKOUT_CHANGED");
-  const workflowAncestry=gh("/compare/"+process.env.GITHUB_WORKFLOW_SHA+"..."+process.env.GITHUB_SHA);
-  need(workflowAncestry.status==="ahead"||workflowAncestry.status==="identical","UNTRUSTED_WORKFLOW_REVISION");
   const mode=process.env.PEOS_MODE;
-  need(mode==="verify-only"||mode==="merge","INVALID_CONTROLLER_MODE");
+  need(mode==="verify-only","MERGE_DISABLED_PENDING_LIVE_ATTESTATION");
+  const checked=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8",stdio:["ignore","pipe","pipe"],env:childEnv}).trim();
+  need(checked===process.env.GITHUB_WORKFLOW_SHA&&checked===process.env.GITHUB_SHA,"TRUSTED_CHECKOUT_CHANGED");
   const pr=Number(process.env.PEOS_PR_NUMBER||38);
   need(id(pr)&&pr===38,"PR_NOT_ALLOWLISTED");
   const profile=JSON.parse(process.env.PEOS_PROFILE_JSON||"null");
@@ -131,25 +154,12 @@ async function main(){
   const latest=gh("/pulls/"+pr),latestMain=gh("/commits/main");
   need(latestMain.sha===mainSha&&latest.state==="open"&&latest.draft===false&&latest.base.sha===mainSha&&latest.head.sha===head&&latest.merge_commit_sha===merge,"PR_CHANGED_DURING_VERIFICATION");
   need(Date.parse(out.expires_at)>Date.now(),"EVIDENCE_EXPIRED_BEFORE_STATUS");
-  await publish("success","Fresh exact-SHA evidence valid until "+out.expires_at);
-  if(mode==="verify-only"){
-    console.log("PASS_PROTECTED_ADMISSION_VERIFIED_NO_MERGE pr="+pr+" head="+head+" expires_at="+out.expires_at);
-    return;
-  }
-  // Re-read immediately before merge. The API also requires the exact PR head SHA.
-  const beforeMerge=gh("/pulls/"+pr),mainBeforeMerge=gh("/commits/main");
-  need(mainBeforeMerge.sha===mainSha&&beforeMerge.state==="open"&&beforeMerge.draft===false&&beforeMerge.base.sha===mainSha&&beforeMerge.head.sha===head&&beforeMerge.merge_commit_sha===merge,"PR_CHANGED_BEFORE_MERGE");
-  need(Date.parse(out.expires_at)>Date.now(),"EVIDENCE_EXPIRED_AT_MERGE");
-  const result=await api("/repos/"+repo+"/pulls/"+pr+"/merge",token,{sha:head,merge_method:"merge"},"PUT");
-  need(result.merged===true&&sha(result.sha),"MERGE_NOT_CONFIRMED");
-  mergeCompleted=true;
-  const mergedPr=gh("/pulls/"+pr);
-  need(mergedPr.state==="closed"&&mergedPr.merged===true&&mergedPr.head?.sha===head&&mergedPr.base?.ref==="main"&&mergedPr.merge_commit_sha===result.sha,"MERGE_READBACK_MISMATCH");
-  console.log("PASS_PROTECTED_ADMISSION_MERGED pr="+pr+" head="+head+" merge_commit="+result.sha+" evidence_expires_at="+out.expires_at);
+  await publish("success","STAGING only; evidence expires "+out.expires_at);
+  console.log("PASS_STAGING_EVIDENCE_ONLY pr="+pr+" head="+head+" expires_at="+out.expires_at);
 }
 try{if(process.argv[2]==="selftest")console.log(JSON.stringify(selftest()));else await main();}
 catch(e){
-  if(token&&head&&!mergeCompleted){try{await publish("failure","HOLD: protected admission rejected")}catch{console.error("STATUS_PUBLICATION_FAILED");}}
+  if(token&&head){try{await publish("failure","HOLD: protected admission rejected")}catch{console.error("STATUS_PUBLICATION_FAILED");}}
   const msg=e?.message;
   console.error("HOLD "+(/^[A-Z0-9_]{1,100}$/.test(msg||"")?msg:"PROTECTED_ADMISSION_FAILED"));
   process.exitCode=1;

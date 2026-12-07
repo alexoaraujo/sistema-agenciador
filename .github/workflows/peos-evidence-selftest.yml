@@ -35,6 +35,8 @@ jobs:
           grep -Fx 'HOLD UNTRUSTED_EXECUTOR' admission-negative.log
           if env -u GITHUB_SHA GITHUB_REPOSITORY=alexoaraujo/sistema-agenciador GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=workflow_dispatch node scripts/validation/peos-protected-admission.mjs > admission-negative.log 2>&1; then exit 1; fi
           grep -Fx 'HOLD EXECUTOR_IDENTITY_REJECTED' admission-negative.log
+          if GITHUB_REPOSITORY=alexoaraujo/sistema-agenciador GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=workflow_dispatch GITHUB_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa GITHUB_WORKFLOW_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa GITHUB_WORKFLOW_REF=alexoaraujo/sistema-agenciador/.github/workflows/peos-protected-admission.yml@refs/heads/main PEOS_MODE=merge node scripts/validation/peos-protected-admission.mjs > admission-negative.log 2>&1; then exit 1; fi
+          grep -Fx 'HOLD MERGE_DISABLED_PENDING_LIVE_ATTESTATION' admission-negative.log
           rm -f admission-negative.log
           node --check scripts/validation/peos-protected-evidence.mjs
           node scripts/validation/peos-protected-evidence.mjs selftest
@@ -81,35 +83,28 @@ jobs:
           "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
           python3 scripts/validation/agency-p2-runtime.py selftest
           git diff --check HEAD^1 HEAD
-      - name: Validate App-only fail-closed merge controller and ruleset
+      - name: Validate fail-closed staging publisher and disabled ruleset
         run: |
           python3 - <<'PY'
           import re
           from pathlib import Path
           s=Path("scripts/validation/peos-protected-admission.mjs").read_text()
           w=Path(".github/workflows/peos-protected-admission.yml").read_text()
-          assert 'context="peos-protected-admission"' in s
-          assert "PEOS_ADMISSION_ENABLE" not in s+w
-          assert "pull_request_target" not in w
-          assert re.search(r"(?m)^\s+ref: \$\{\{\s*github\.workflow_sha\s*\}\}\s*$", w)
-          assert not re.search(r"(?m)^\s+ref: [0-9a-f]{40}\s*$", w)
+          assert 'context="peos-protected-admission-staging"' in s
+          assert 'context="peos-protected-admission"' not in s
+          assert "pull_request_target" not in w and "pull_request:" not in w
+          assert re.search(r"(?m)^\s+ref: \$\{\{\s*github\.sha\s*\}\}\s*$", w)
           assert "persist-credentials: false" in w
-          assert 'test "$GITHUB_EVENT_NAME" = workflow_dispatch' in w and 'test "$GITHUB_REF" = refs/heads/main' in w
-          assert "GITHUB_WORKFLOW_SHA" in s and "GITHUB_WORKFLOW_REF" in s and "checked===process.env.GITHUB_WORKFLOW_SHA" in s
-          assert "env:childEnv" in s
-          assert "workflow_dispatch:" in w and "pull_request:" not in w
-          assert "mode:" in w and "verify-only" in w and "merge" in w
-          assert "environment: AGENCY-Protected-Admission-Publisher" in w and "if:" not in w
-          assert "GITHUB_WORKFLOW_REF" in w and "git merge-base --is-ancestor" in w
-          assert 'context="peos-protected-admission"' in s
-          assert '"/statuses/"+head' in s
-          assert '"/pulls/"+pr+"/merge"' in s and 'merge_method:"merge"' in s and "MERGE_READBACK_MISMATCH" in s
-          assert 'permissions:{contents:"write",statuses:"write"}' in s
-          assert 'delete childEnv[k]' in s and '"PEOS_APP_PRIVATE_KEY"' in s
-          assert "PEOS_MODE" in s and "verify-only" in s
+          assert "github.event_name == 'workflow_dispatch'" in w and "github.ref == 'refs/heads/main'" in w
+          assert w.index("    if: github.event_name") < w.index("    environment: AGENCY-Protected-Admission-Publisher")
+          assert 'test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"' in w
+          assert "checked===process.env.GITHUB_WORKFLOW_SHA&&checked===process.env.GITHUB_SHA" in s
+          assert 'permissions:{statuses:"write"}' in s and 'contents:"write"' not in s
+          assert '"/pulls/"+pr+"/merge"' not in s and "MERGE_DISABLED_PENDING_LIVE_ATTESTATION" in s
+          assert '"/commits/"+head+"/status?per_page=100"' in s and "verifyStatusReadback" in s
+          assert "env:childEnv" in s and '"PEOS_APP_PRIVATE_KEY"' in s
           assert "selectRequiredCheck" in s and "REQUIRED_CHECK_NOT_SUCCESS" in s and "REQUIRED_JOB_ATTEMPT_REJECTED" in s
-          assert "foundation" in s and "infrastructure-tooling" in s and ".github/workflows/domain-ci.yml" in s
-          assert "permissions: read" not in w and "checks: read" in w
+          assert "checks: read" in w
           import json
           ruleset=json.loads(Path("docs/peos/protected-admission-controller-ruleset.json").read_text())
           assert ruleset["enforcement"] == "disabled" and ruleset["bypass_actors"] == []
@@ -117,6 +112,6 @@ jobs:
           assert ruleset["rules"] == [{"type":"update","parameters":{"update_allows_fetch_and_merge":False}}]
 
 
-          print("PASS_APP_ONLY_CONTROLLER_FAIL_CLOSED")
+          print("PASS_STAGING_ONLY_CONTROLLER_FAIL_CLOSED")
 
           PY
