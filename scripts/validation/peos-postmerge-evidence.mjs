@@ -82,10 +82,14 @@ function gh(path,json=true){try{const out=execFileSync("gh",["api","--hostname",
 export function read(e){
  need(execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8",stdio:["ignore","pipe","pipe"]}).trim()===e.main,"POSTMERGE_CHECKOUT_MISMATCH");
  const d={main:gh("/commits/main"),logs:{},mainTree:gh("/git/trees/"+e.main+"?recursive=1"),sourceTree:gh("/git/trees/"+source+"?recursive=1")};
- for(const k of kinds){d[k]=gh("/actions/runs/"+e[k]);d[k+"Jobs"]=gh("/actions/runs/"+e[k]+"/jobs?per_page=100")}
+ for(const k of kinds){
+    d[k]=gh("/actions/runs/"+e[k]);
+    need(d[k]?.id===e[k]&&id(d[k].run_attempt)&&d[k].head_sha===e.main&&d[k].status==="completed"&&d[k].conclusion==="success","POSTMERGE_ATTEMPT_LOOKUP_REJECTED");
+    d[k+"Jobs"]=gh("/actions/runs/"+e[k]+"/attempts/"+d[k].run_attempt+"/jobs?per_page=100");
+  }
  for(const [key,[kind,name]] of Object.entries(logJobs)){const j=d[kind+"Jobs"].jobs.filter(x=>x.name===name);need(j.length===1&&id(j[0].id),"POSTMERGE_JOB_LOOKUP_REJECTED");d.logs[key]=gh("/actions/jobs/"+j[0].id+"/logs",false)}
  verify(d,e);
- need(gh("/commits/main").sha===e.main&&kinds.every(k=>{const r=gh("/actions/runs/"+e[k]);return r.run_attempt===d[k].run_attempt&&r.status==="completed"&&r.conclusion==="success"}),"POSTMERGE_EVIDENCE_CHANGED");
+ need(gh("/commits/main").sha===e.main&&kinds.every(k=>{const r=gh("/actions/runs/"+e[k]);return r.id===d[k].id&&r.run_attempt===d[k].run_attempt&&r.head_sha===d[k].head_sha&&r.path===d[k].path&&r.event===d[k].event&&r.repository?.full_name===repo&&r.head_repository?.full_name===repo&&r.head_branch==="main"&&r.status==="completed"&&r.conclusion==="success"}),"POSTMERGE_EVIDENCE_CHANGED");
  return verify(d,e);
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)try{const [mode,main,deployment,e2e,custody,probe,financial]=process.argv.slice(2);if(mode==="selftest"&&process.argv.length===3)selftest();else{need(mode==="verify"&&process.argv.length===9&&sha(main)&&/^dpl_[A-Za-z0-9]+$/.test(deployment||"")&&[e2e,custody,probe,financial].every(x=>/^[1-9][0-9]*$/.test(x||"")&&id(Number(x)))&&new Set([e2e,custody,probe,financial]).size===4,"POSTMERGE_USAGE_REJECTED");console.log(JSON.stringify(read({main,deployment,e2e:Number(e2e),custody:Number(custody),probe:Number(probe),financial:Number(financial)}),null,2))}}catch(e){console.error("HOLD "+(/^[A-Z0-9_]{1,100}$/.test(e?.message||"")?e.message:"POSTMERGE_EVIDENCE_FAILED"));process.exitCode=1;}
