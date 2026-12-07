@@ -1,0 +1,91 @@
+{
+  "repository": "alexoaraujo/sistema-agenciador",
+  "pr": 56,
+  "reviewed_head": "129a7afaefaec7802e7b7c6f062afcb67a6e425e",
+  "files": [
+    {
+      "path": ".github/workflows/peos-postmerge-e2e.yml",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2ae233a53bb001dfbbcb0464bdf703f7467fbc21"
+    },
+    {
+      "path": ".github/workflows/peos-postmerge-probes.yml",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b098817fcd705d2b6391cfca9e48215df05a280b"
+    },
+    {
+      "path": "app/api/private/operations/[...segments]/route.ts",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "bfbe02d73bf2606490bd965d742dfa0755e05f08"
+    },
+    {
+      "path": "docs/peos/postmerge-recovery-20261207.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "61d0c008be0d08b781d8d0d3a5c92fbc9e9b1bbd"
+    },
+    {
+      "path": "lib/auth0.ts",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "138f028510b34267383c8e6798dd657af002c882"
+    },
+    {
+      "path": "lib/postmerge-runtime-binding.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8d8f60e2926261b365561656efab01e055ae2136"
+    },
+    {
+      "path": "scripts/e2e/combined-browser.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c70888e94125dc8a5084afb2573e667374cc4b78"
+    },
+    {
+      "path": "scripts/e2e/combined-candidates.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "11dc1dfdf85799074b581b09a4e2216da521d52b"
+    },
+    {
+      "path": "scripts/e2e/postmerge-admission.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7c284f96811f4395e6f6a409f136873c5963975b"
+    },
+    {
+      "path": "scripts/validation/agency-p2-custody.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "ceb1bd21f0db57277d9757b829b61a72a42a8e1e"
+    },
+    {
+      "path": "scripts/validation/peos-postmerge-cleanup.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "426397ce41454101cc69ae5d78135453d62f1a4e"
+    },
+    {
+      "path": "scripts/validation/peos-postmerge-evidence.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a751a09f9677a3fd790b6e36e40e8228e91a75e7"
+    },
+    {
+      "path": "scripts/validation/peos-postmerge-probes.py",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "cf6a8e2720e7a06d39c2f6bb6b7a0007cd835fcc"
+    },
+    {
+      "path": "test/postmerge-runtime-binding.test.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3a5b6c9b7ae5e05ed351f1a8c354aedfdf051f24"
+    }
+  ]
+}
