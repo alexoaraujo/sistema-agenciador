@@ -1,0 +1,56 @@
+name: PEOS protected admission staging
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Verify fresh evidence in staging; merge disabled pending live validation
+        required: true
+        type: choice
+        default: verify-only
+        options:
+          - verify-only
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+  checks: read
+concurrency:
+  group: peos-protected-admission-pr38
+  cancel-in-progress: false
+jobs:
+  protected-admission-controller:
+    name: peos-protected-admission-controller
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'alexoaraujo/sistema-agenciador'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: AGENCY-Protected-Admission-Publisher
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify trusted main workflow identity
+        env:
+          EXPECTED_WORKFLOW_REF: alexoaraujo/sistema-agenciador/.github/workflows/peos-protected-admission.yml@refs/heads/main
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alexoaraujo/sistema-agenciador
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_WORKFLOW_REF" = "$EXPECTED_WORKFLOW_REF"
+          test "$(git rev-parse HEAD)" = "$GITHUB_WORKFLOW_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+      - name: Verify fresh evidence and publish staging status only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PEOS_APP_ID: ${{ vars.PEOS_ADMISSION_APP_ID }}
+          PEOS_INSTALLATION_ID: ${{ vars.PEOS_ADMISSION_INSTALLATION_ID }}
+          PEOS_APP_PRIVATE_KEY: ${{ secrets.PEOS_ADMISSION_APP_PRIVATE_KEY }}
+          PEOS_PROFILE_JSON: ${{ vars.PEOS_ADMISSION_PROFILE_JSON }}
+          PEOS_PR_NUMBER: '38'
+          PEOS_MODE: ${{ inputs.mode }}
+        run: node scripts/validation/peos-protected-admission.mjs

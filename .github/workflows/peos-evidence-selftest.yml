@@ -1,0 +1,117 @@
+name: PEOS protected evidence selftest
+on:
+  pull_request:
+    paths:
+      - 'scripts/validation/peos-protected-evidence.mjs'
+      - 'scripts/validation/peos-protected-admission.mjs'
+      - '.github/workflows/peos-protected-admission.yml'
+      - 'scripts/validation/agency-p2-manifest-admission.py'
+      - 'scripts/validation/agency-p2-runtime.py'
+      - '.github/workflows/agency-p2-runtime.yml'
+      - '.github/workflows/peos-evidence-selftest.yml'
+      - 'docs/peos/protected-admission-staging-20261206.md'
+      - 'docs/peos/protected-admission-controller-ruleset.json'
+permissions:
+  contents: read
+jobs:
+  peos-protected-evidence-selftest:
+    name: peos-protected-evidence-selftest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+      - name: Verify syntax and negative cases without credentials
+        run: |
+          node --check scripts/validation/peos-protected-admission.mjs
+          node scripts/validation/peos-protected-admission.mjs selftest
+          if GITHUB_REF=refs/heads/untrusted node scripts/validation/peos-protected-admission.mjs > admission-negative.log 2>&1; then exit 1; fi
+          grep -Fx 'HOLD UNTRUSTED_EXECUTOR' admission-negative.log
+          if GITHUB_REPOSITORY=alexoaraujo/sistema-agenciador GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=pull_request node scripts/validation/peos-protected-admission.mjs > admission-negative.log 2>&1; then exit 1; fi
+          grep -Fx 'HOLD UNTRUSTED_EXECUTOR' admission-negative.log
+          if env -u GITHUB_SHA GITHUB_REPOSITORY=alexoaraujo/sistema-agenciador GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=workflow_dispatch node scripts/validation/peos-protected-admission.mjs > admission-negative.log 2>&1; then exit 1; fi
+          grep -Fx 'HOLD EXECUTOR_IDENTITY_REJECTED' admission-negative.log
+          if GITHUB_REPOSITORY=alexoaraujo/sistema-agenciador GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=workflow_dispatch GITHUB_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa GITHUB_WORKFLOW_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa GITHUB_WORKFLOW_REF=alexoaraujo/sistema-agenciador/.github/workflows/peos-protected-admission.yml@refs/heads/main PEOS_MODE=merge node scripts/validation/peos-protected-admission.mjs > admission-negative.log 2>&1; then exit 1; fi
+          grep -Fx 'HOLD MERGE_DISABLED_PENDING_LIVE_ATTESTATION' admission-negative.log
+          rm -f admission-negative.log
+          node --check scripts/validation/peos-protected-evidence.mjs
+          node scripts/validation/peos-protected-evidence.mjs selftest
+      - name: Validate manifest classification and fail-closed cases
+        run: |
+          python3 -m py_compile scripts/validation/agency-p2-manifest-admission.py
+          python3 scripts/validation/agency-p2-manifest-admission.py selftest
+  peos-governance-infrastructure-scope:
+    name: peos-governance-infrastructure-scope
+    if: github.event.pull_request.head.ref == 'audit/peos-evidence-governance-20261206' || github.event.pull_request.head.ref == 'audit/peos-protected-admission-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact governance or stacked admission proposal
+        env:
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_BASE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
+          python3 - <<'PY'
+          import os, subprocess
+          expected = set([".github/workflows/agency-p2-runtime.yml",".github/workflows/peos-evidence-selftest.yml","docs/peos/protected-check-governance-20261206.md","scripts/validation/agency-p2-manifest-admission.py","scripts/validation/peos-protected-evidence.mjs"])
+          if os.environ.get("GITHUB_HEAD_REF") == "audit/peos-protected-admission-20261206":
+              expected = {".github/workflows/agency-p2-runtime.yml", ".github/workflows/peos-evidence-selftest.yml", ".github/workflows/peos-protected-admission.yml", "scripts/validation/peos-protected-evidence.mjs", "scripts/validation/peos-protected-admission.mjs", "docs/peos/protected-admission-staging-20261206.md", "docs/peos/protected-admission-controller-ruleset.json"}
+          raw = subprocess.check_output(["git","diff","--no-renames","--name-only","-z","HEAD^1","HEAD"])
+          actual = {p.decode("utf-8") for p in raw.split(b"\0") if p}
+          if actual != expected:
+              raise SystemExit("BLOCKED_GOVERNANCE_SCOPE_MISMATCH")
+          print("PASS_GOVERNANCE_EXACT_INFRASTRUCTURE_SCOPE_NOT_LIVE_E2E")
+          PY
+      - name: Install pinned actionlint
+        run: bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
+      - name: Lint all workflows and validate runtime contract
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
+          python3 scripts/validation/agency-p2-runtime.py selftest
+          git diff --check HEAD^1 HEAD
+      - name: Validate fail-closed staging publisher and disabled ruleset
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          s=Path("scripts/validation/peos-protected-admission.mjs").read_text()
+          w=Path(".github/workflows/peos-protected-admission.yml").read_text()
+          assert 'context="peos-protected-admission-staging"' in s
+          assert 'context="peos-protected-admission"' not in s
+          assert "pull_request_target" not in w and "pull_request:" not in w
+          assert re.search(r"(?m)^\s+ref: \$\{\{\s*github\.sha\s*\}\}\s*$", w)
+          assert "persist-credentials: false" in w
+          assert "github.event_name == 'workflow_dispatch'" in w and "github.ref == 'refs/heads/main'" in w
+          assert w.index("    if: github.event_name") < w.index("    environment: AGENCY-Protected-Admission-Publisher")
+          assert 'test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"' in w
+          assert "checked===process.env.GITHUB_WORKFLOW_SHA&&checked===process.env.GITHUB_SHA" in s
+          assert 'permissions:{statuses:"write"}' in s and 'contents:"write"' not in s
+          assert '"/pulls/"+pr+"/merge"' not in s and "MERGE_DISABLED_PENDING_LIVE_ATTESTATION" in s
+          assert '"/commits/"+head+"/status?per_page=100"' in s and "verifyStatusReadback" in s
+          assert "env:childEnv" in s and '"PEOS_APP_PRIVATE_KEY"' in s
+          assert "selectRequiredCheck" in s and "REQUIRED_CHECK_NOT_SUCCESS" in s and "REQUIRED_JOB_ATTEMPT_REJECTED" in s
+          assert "checks: read" in w
+          import json
+          ruleset=json.loads(Path("docs/peos/protected-admission-controller-ruleset.json").read_text())
+          assert ruleset["enforcement"] == "disabled" and ruleset["bypass_actors"] == []
+          assert ruleset["conditions"]["ref_name"]["include"] == ["refs/heads/main"]
+          assert ruleset["rules"] == [{"type":"update","parameters":{"update_allows_fetch_and_merge":False}}]
+
+
+          print("PASS_STAGING_ONLY_CONTROLLER_FAIL_CLOSED")
+
+          PY
