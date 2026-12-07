@@ -4,22 +4,23 @@ import {postMergePreview as preview} from "./combined-candidates.mjs";
 const repo="alexoaraujo/sistema-agenciador", project="prj_3vdcS8oG8Hp0UGdbFt6fgWbbeiEP", team="team_oZwyOnhX8Gfx4JNflFubUelo";
 const anchor="a3cba2115130feafca8a6b33538133e3b6d6d994", historicalBase="92707b3e227259659e84aa45331b9c973bba7333", historicalHead="10b4e31f1b7a748651519671bc00253e24722275";
 const workflow=repo+"/.github/workflows/peos-postmerge-e2e.yml@refs/heads/main";
+const probeEnvironment="AGENCY-P2-PostMerge-Probe",probeWorkflow=repo+"/.github/workflows/peos-postmerge-probes.yml@refs/heads/main";
 const sha=x=>typeof x==="string"&&/^[a-f0-9]{40}$/.test(x);
 const need=(ok,code)=>{if(!ok)throw Error(code)};
-function inputs(e,checkout){
-  need(e.GITHUB_REPOSITORY===repo&&e.GITHUB_EVENT_NAME==="workflow_dispatch"&&e.GITHUB_REF==="refs/heads/main"&&e.GITHUB_WORKFLOW_REF===workflow,"POSTMERGE_EXECUTOR_SCOPE_REJECTED");
+function inputs(e,checkout,probe=false){
+  need(e.GITHUB_REPOSITORY===repo&&e.GITHUB_EVENT_NAME==="workflow_dispatch"&&e.GITHUB_REF==="refs/heads/main"&&e.GITHUB_WORKFLOW_REF===(probe?probeWorkflow:workflow),"POSTMERGE_EXECUTOR_SCOPE_REJECTED");
   need(sha(e.APPROVED_SHA)&&e.APPROVED_SHA===e.GITHUB_SHA&&e.APPROVED_SHA===e.GITHUB_WORKFLOW_SHA&&e.APPROVED_SHA===checkout,"POSTMERGE_EXECUTOR_SHA_REJECTED");
-  need(e.CANDIDATE_PR==="postmerge"&&/^dpl_[A-Za-z0-9]+$/.test(e.DEPLOYMENT_ID||""),"POSTMERGE_INPUT_REJECTED");
+  need(probe?e.CANDIDATE_PR==="postmerge-probe":e.CANDIDATE_PR==="postmerge"&&/^dpl_[A-Za-z0-9]+$/.test(e.DEPLOYMENT_ID||""),"POSTMERGE_INPUT_REJECTED");
 }
-function lineage(p,commit,comparison,current,previewRef,e){
+function lineage(p,commit,comparison,current,previewRef,e,probe=false){
   need(p?.number===38&&p.state==="closed"&&p.merged===true&&p.merge_commit_sha===anchor&&p.head?.sha===historicalHead&&p.base?.ref==="main"&&p.head?.repo?.full_name===repo&&p.base?.repo?.full_name===repo,"POSTMERGE_HISTORY_REJECTED");
   need(commit?.sha===anchor&&JSON.stringify(commit.parents?.map(x=>x.sha))===JSON.stringify([historicalBase,historicalHead]),"POSTMERGE_PARENTS_REJECTED");
   need(comparison?.base_commit?.sha===anchor&&comparison.merge_base_commit?.sha===anchor&&comparison.behind_by===0&&["ahead","identical"].includes(comparison.status)&&Number.isSafeInteger(comparison.ahead_by)&&comparison.ahead_by>=0,"POSTMERGE_ANCESTRY_REJECTED");
-  need(current?.ref==="refs/heads/main"&&current.object?.sha===e.APPROVED_SHA&&previewRef?.ref==="refs/heads/"+preview.branch&&previewRef.object?.sha===e.APPROVED_SHA,"POSTMERGE_REF_REJECTED");
+  need(current?.ref==="refs/heads/main"&&current.object?.sha===e.APPROVED_SHA&&(probe||(previewRef?.ref==="refs/heads/"+preview.branch&&previewRef.object?.sha===e.APPROVED_SHA)),"POSTMERGE_REF_REJECTED");
 }
-function protection(env,policies){
+function protection(env,policies,expected=preview.environment){
   const rules=env?.protection_rules?.filter(r=>r.type==="required_reviewers")||[],rule=rules[0];
-  need(env?.name===preview.environment&&env.can_admins_bypass===false&&rules.length===1&&rule.prevent_self_review===false&&rule.reviewers?.length===1&&rule.reviewers[0].type==="User"&&rule.reviewers[0].reviewer?.id===325264809&&env.deployment_branch_policy?.custom_branch_policies===true&&env.deployment_branch_policy?.protected_branches===false,"POSTMERGE_ENVIRONMENT_REJECTED");
+  need(env?.name===expected&&env.can_admins_bypass===false&&rules.length===1&&rule.prevent_self_review===false&&rule.reviewers?.length===1&&rule.reviewers[0].type==="User"&&rule.reviewers[0].reviewer?.id===325264809&&env.deployment_branch_policy?.custom_branch_policies===true&&env.deployment_branch_policy?.protected_branches===false,"POSTMERGE_ENVIRONMENT_REJECTED");
   need(policies?.total_count===1&&policies.branch_policies?.length===1&&policies.branch_policies[0].name==="main"&&policies.branch_policies[0].type==="branch","POSTMERGE_MAIN_ONLY_REJECTED");
 }
 function binding(e,completion=false,now=Date.now()){
@@ -47,15 +48,15 @@ async function get(url,token){
   const res=await fetch(url,{headers:{authorization:"Bearer "+token,accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(15000)});
   need(res.ok,"POSTMERGE_READBACK_FAILED");return res.json();
 }
-async function github(e){
+async function github(e,probe=false){
   const root="https://api.github.com/repos/"+repo;
   const read=path=>get(root+path,e.GH_TOKEN);
-  const ep="/environments/"+preview.environment;
-  const [p,commit,comparison,current,pr,env,policies]=await Promise.all([read("/pulls/38"),read("/git/commits/"+anchor),read("/compare/"+anchor+"..."+e.APPROVED_SHA),read("/git/ref/heads/main"),read("/git/ref/heads/"+preview.branch),read(ep),read(ep+"/deployment-branch-policies?per_page=100")]);
-  lineage(p,commit,comparison,current,pr,e);protection(env,policies);
-  console.log("PASS_POSTMERGE_EXACT_MAIN_PREVIEW_AND_PROTECTED_ENVIRONMENT");
+  const ep="/environments/"+(probe?probeEnvironment:preview.environment);
+  const [p,commit,comparison,current,pr,env,policies]=await Promise.all([read("/pulls/38"),read("/git/commits/"+anchor),read("/compare/"+anchor+"..."+e.APPROVED_SHA),read("/git/ref/heads/main"),probe?Promise.resolve(null):read("/git/ref/heads/"+preview.branch),read(ep),read(ep+"/deployment-branch-policies?per_page=100")]);
+  lineage(p,commit,comparison,current,pr,e,probe);protection(env,policies,probe?probeEnvironment:preview.environment);
+  console.log(probe?"PASS_POSTMERGE_EXACT_MAIN_AND_PROBE_ENVIRONMENT":"PASS_POSTMERGE_EXACT_MAIN_PREVIEW_AND_PROTECTED_ENVIRONMENT");
   console.log("POSTMERGE_EXECUTOR_SHA: "+e.APPROVED_SHA);
-  console.log("POSTMERGE_DEPLOYMENT_ID: "+e.DEPLOYMENT_ID);
+  if(!probe)console.log("POSTMERGE_DEPLOYMENT_ID: "+e.DEPLOYMENT_ID);
 }
 async function vercel(e,completion){
   binding(e,completion);
@@ -79,6 +80,9 @@ function selftest(){
   for(const x of [{APP_BASE_URL:"https://example.com"},{ENV_APPROVED_SHA:"b".repeat(40)},{AGENCY_P2_BRANCH_ID:"br-muddy-sound-b6kuslay"},{AGENCY_P2_ENDPOINT_ID:"ep-fragrant-poetry-b69sk7pk"},{AGENCY_P2_LEASE_EXPIRES_AT:"2026-12-07T11:00:00Z"}])reject(()=>binding({...e,...x},false,now));
   reject(()=>deployment({...d,target:"production"},aliases,e));reject(()=>deployment({...d,readyState:"CANCELED"},aliases,e));reject(()=>deployment({...d,meta:{...d.meta,githubCommitSha:"b".repeat(40)}},aliases,e));reject(()=>deployment(d,{aliases:[]},e));
   const v={key:"DATABASE_URL",gitBranch:preview.branch,target:["preview"],type:"sensitive"};assert.equal(variable([v],[],"DATABASE_URL"),v);reject(()=>variable([], [{...v,gitBranch:null}],"DATABASE_URL"));reject(()=>variable([{...v,target:["production","preview"]}],[],"DATABASE_URL"));reject(()=>variable([v,v],[],"DATABASE_URL"));
+  const pe={...e,GITHUB_WORKFLOW_REF:probeWorkflow,CANDIDATE_PR:"postmerge-probe"};
+  inputs(pe,e.APPROVED_SHA,true);lineage(p,commit,cmp,current,null,pe,true);protection({...env,name:probeEnvironment},pol,probeEnvironment);
+  reject(()=>inputs(pe,e.APPROVED_SHA));reject(()=>inputs(e,e.APPROVED_SHA,true));reject(()=>protection(env,pol,probeEnvironment));reject(()=>lineage(p,commit,cmp,{...current,object:{sha:"b".repeat(40)}},null,pe,true));
   console.log(JSON.stringify({result:"PASS_POSTMERGE_CONTRACT_SYNTHETIC",rejected:n}));
 }
 try{
@@ -86,9 +90,10 @@ try{
   if(mode==="selftest")selftest();
   else{
     const e=process.env,checkout=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8",stdio:["ignore","pipe","pipe"]}).trim();
-    inputs(e,checkout);
-    if(mode==="github")await github(e);
+    const probe=mode==="probe-inputs"||mode==="probe-github";
+    inputs(e,checkout,probe);
+    if(mode==="github"||mode==="probe-github")await github(e,probe);
     else if(mode==="vercel"||mode==="vercel-completion")await vercel(e,mode==="vercel-completion");
-    else need(mode==="inputs","POSTMERGE_MODE_REJECTED");
+    else need(mode==="inputs"||mode==="probe-inputs","POSTMERGE_MODE_REJECTED");
   }
 }catch(e){console.error("HOLD "+(/^[A-Z0-9_]{1,100}$/.test(e?.message||"")?e.message:"POSTMERGE_VALIDATION_FAILED"));process.exitCode=1;}

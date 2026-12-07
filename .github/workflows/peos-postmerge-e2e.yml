@@ -164,6 +164,9 @@ jobs:
           except Exception:
               raise SystemExit("BLOCKED_COMBINED_NEON_METADATA") from None
           print("PASS_POSTMERGE_NEON_LEASE_METADATA")
+          print("POSTMERGE_BRANCH_ID: "+b)
+          print("POSTMERGE_ENDPOINT_ID: "+e)
+          print("POSTMERGE_LEASE_EXPIRES_AT: "+x)
           PY
       - name: Attest exact READY deployment, stable alias and Preview settings
         env:
