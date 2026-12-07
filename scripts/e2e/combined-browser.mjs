@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { attachCallbackBoundary } from "./combined-callback.mjs";
 import { safeDiagnostic } from "./combined-diagnostics.mjs";
-import { reviewedCandidate } from "./combined-candidates.mjs";
+import { reviewedCandidate, postMergePreview } from "./combined-candidates.mjs";
 
 const required = [
   "BASE_URL",
@@ -36,7 +36,7 @@ const idFile = process.env.AUTH0_E2E_USER_ID_FILE;
 let currentPhase = "INITIALIZATION";
 let preservedFailurePhase = null;
 
-if (base.protocol !== "https:" || base.origin !== reviewedCandidate(process.env.CANDIDATE_PR).origin ||
+if (base.protocol !== "https:" || base.origin !== (process.env.CANDIDATE_PR==="postmerge" ? postMergePreview.origin : reviewedCandidate(process.env.CANDIDATE_PR).origin) ||
     base.username || base.password || base.pathname !== "/" || base.search || base.hash) {
   throw new Error("VERIFIED_PREVIEW_URL_REJECTED");
 }
