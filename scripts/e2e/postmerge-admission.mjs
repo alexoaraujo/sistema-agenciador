@@ -55,6 +55,7 @@ async function github(e){
   lineage(p,commit,comparison,current,pr,e);protection(env,policies);
   console.log("PASS_POSTMERGE_EXACT_MAIN_PREVIEW_AND_PROTECTED_ENVIRONMENT");
   console.log("POSTMERGE_EXECUTOR_SHA: "+e.APPROVED_SHA);
+  console.log("POSTMERGE_DEPLOYMENT_ID: "+e.DEPLOYMENT_ID);
 }
 async function vercel(e,completion){
   binding(e,completion);
