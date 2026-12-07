@@ -1,0 +1,25 @@
+name: PEOS publisher proof offline CI
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/peos-publisher-proof.yml'
+      - '.github/workflows/peos-publisher-proof-ci.yml'
+      - 'scripts/validation/peos-publisher-proof.py'
+      - 'scripts/validation/test-peos-publisher-proof.py'
+permissions:
+  contents: read
+jobs:
+  publisher-proof-offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run credential-free publisher contract and orchestration tests
+        run: |
+          set -euo pipefail
+          python3 -I -m py_compile scripts/validation/peos-publisher-proof.py scripts/validation/test-peos-publisher-proof.py
+          python3 -I scripts/validation/peos-publisher-proof.py selftest
+          python3 -I scripts/validation/test-peos-publisher-proof.py
+          echo PASS_PUBLISHER_OFFLINE_CI_ONLY_NOT_ADMISSION
