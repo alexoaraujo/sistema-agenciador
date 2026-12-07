@@ -71,7 +71,7 @@ function selftest(){
     x=>x.combined.statuses[0].id=13,
     x=>x.combined.statuses[0].state="failure",
     x=>x.combined.total_count=2,
-    x=>x.created.context="peos-protected-admission",
+    x=>x.created.context=context.replace(/-staging$/,""),
     x=>x.combined.repository.full_name="other/repo"
   ];
   for(const mutate of statusCases){
