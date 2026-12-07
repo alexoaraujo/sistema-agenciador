@@ -1,0 +1,49 @@
+name: PEOS publisher credential diagnostic (not admission)
+on:
+  workflow_dispatch:
+    inputs:
+      approved_executor_sha:
+        description: Exact reviewed main SHA containing this diagnostic
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: peos-publisher-credential-diagnostic
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 'alexoaraujo/sistema-agenciador' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_executor_sha == github.sha && github.run_attempt == '1' && github.actor_id == '325264809'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 scripts/validation/peos-publisher-proof.py selftest
+      - name: Verify executor and Environment before loading secret
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED_EXECUTOR_SHA: ${{ inputs.approved_executor_sha }}
+        run: python3 scripts/validation/peos-publisher-proof.py preflight
+  credential-diagnostic:
+    needs: preflight
+    if: needs.preflight.result == 'success' && github.repository == 'alexoaraujo/sistema-agenciador' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_executor_sha == github.sha && github.run_attempt == '1' && github.actor_id == '325264809'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: AGENCY-Protected-Admission-Publisher
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify approval, authenticate App, revoke metadata token
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED_EXECUTOR_SHA: ${{ inputs.approved_executor_sha }}
+          PEOS_APP_ID: ${{ vars.PEOS_ADMISSION_APP_ID }}
+          PEOS_INSTALLATION_ID: ${{ vars.PEOS_ADMISSION_INSTALLATION_ID }}
+          PEOS_APP_PRIVATE_KEY: ${{ secrets.PEOS_ADMISSION_APP_PRIVATE_KEY }}
+        run: python3 scripts/validation/peos-publisher-proof.py protected
