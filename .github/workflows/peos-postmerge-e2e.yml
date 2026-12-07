@@ -5,6 +5,7 @@ on:
       - '.github/workflows/peos-postmerge-e2e.yml'
       - 'scripts/e2e/postmerge-admission.mjs'
       - 'scripts/validation/peos-postmerge-evidence.mjs'
+      - 'scripts/validation/peos-postmerge-cleanup.mjs'
       - 'scripts/e2e/combined-browser.mjs'
       - 'scripts/e2e/combined-candidates.mjs'
   workflow_dispatch:
@@ -49,6 +50,7 @@ jobs:
           node scripts/e2e/combined-admission.mjs selftest
           node scripts/e2e/postmerge-admission.mjs selftest
           node scripts/validation/peos-postmerge-evidence.mjs selftest
+          node scripts/validation/peos-postmerge-cleanup.mjs selftest
           python3 scripts/validation/agency-p2-manifest-admission.py verify "$GITHUB_SHA" - operational peos-postmerge-preview
           node --input-type=module -e 'import {diagnosticSelftest} from "./scripts/e2e/combined-diagnostics.mjs"; diagnosticSelftest()'
           node --check scripts/e2e/combined-browser.mjs
