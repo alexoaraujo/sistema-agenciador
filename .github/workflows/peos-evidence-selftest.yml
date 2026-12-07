@@ -1,0 +1,60 @@
+name: PEOS protected evidence selftest
+on:
+  pull_request:
+    paths:
+      - 'scripts/validation/peos-protected-evidence.mjs'
+      - 'scripts/validation/agency-p2-manifest-admission.py'
+      - 'scripts/validation/agency-p2-runtime.py'
+      - '.github/workflows/agency-p2-runtime.yml'
+      - '.github/workflows/peos-evidence-selftest.yml'
+permissions:
+  contents: read
+jobs:
+  peos-protected-evidence-selftest:
+    name: peos-protected-evidence-selftest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+      - name: Verify syntax and negative cases without credentials
+        run: |
+          node --check scripts/validation/peos-protected-evidence.mjs
+          node scripts/validation/peos-protected-evidence.mjs selftest
+      - name: Validate manifest classification and fail-closed cases
+        run: |
+          python3 -m py_compile scripts/validation/agency-p2-manifest-admission.py
+          python3 scripts/validation/agency-p2-manifest-admission.py selftest
+  peos-governance-infrastructure-scope:
+    name: peos-governance-infrastructure-scope
+    if: github.event.pull_request.head.ref == 'audit/peos-evidence-governance-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact five-file proposal and unchanged operational tree
+        env:
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_BASE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
+          python3 - <<'PY'
+          import subprocess
+          expected = set([".github/workflows/agency-p2-runtime.yml",".github/workflows/peos-evidence-selftest.yml","docs/peos/protected-check-governance-20261206.md","scripts/validation/agency-p2-manifest-admission.py","scripts/validation/peos-protected-evidence.mjs"])
+          raw = subprocess.check_output(["git","diff","--no-renames","--name-only","-z","HEAD^1","HEAD"])
+          actual = {p.decode("utf-8") for p in raw.split(b"\0") if p}
+          if actual != expected:
+              raise SystemExit("BLOCKED_GOVERNANCE_SCOPE_MISMATCH")
+          print("PASS_GOVERNANCE_EXACT_INFRASTRUCTURE_SCOPE_NOT_LIVE_E2E")
+          PY
