@@ -68,7 +68,7 @@ async function vercel(e,completion){
   deployment(d,aliases,e);
   need(Array.isArray(branch.envs)&&Array.isArray(shared.envs)&&!branch.pagination?.next&&!shared.pagination?.next,"POSTMERGE_ENV_INVENTORY_REJECTED");
   configVariables(branch.envs,shared.envs,e);
-  console.log("PASS_POSTMERGE_EXACT_READY_PREVIEW_BINDING");
+  console.log("PASS_POSTMERGE_READY_PREVIEW_CONFIG_ONLY");
 }
 function selftest(){
   const e={GITHUB_REPOSITORY:repo,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/main",GITHUB_WORKFLOW_REF:workflow,APPROVED_SHA:"a".repeat(40),GITHUB_SHA:"a".repeat(40),GITHUB_WORKFLOW_SHA:"a".repeat(40),CANDIDATE_PR:"postmerge",DEPLOYMENT_ID:"dpl_Test",ENV_APPROVED_SHA:"a".repeat(40),ENV_DEPLOYMENT_ID:"dpl_Test",APP_BASE_URL:preview.origin,AGENCY_P2_BRANCH_ID:"br-synthetic-123",AGENCY_P2_ENDPOINT_ID:"ep-synthetic-123",AGENCY_P2_DB_HOST:"ep-synthetic-123.c-2.sa-east-1.aws.neon.tech",AGENCY_P2_LEASE_EXPIRES_AT:"2026-12-07T12:00:00Z"};

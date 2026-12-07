@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { attachCallbackBoundary } from "./combined-callback.mjs";
 import { safeDiagnostic } from "./combined-diagnostics.mjs";
 import { reviewedCandidate, postMergePreview } from "./combined-candidates.mjs";
+import { bindingDigest, bindingHeader } from "../../lib/postmerge-runtime-binding.mjs";
 
 const required = [
   "BASE_URL",
@@ -35,6 +36,12 @@ const emailDomain = process.env.AUTH0_E2E_EMAIL_DOMAIN.toLowerCase();
 const idFile = process.env.AUTH0_E2E_USER_ID_FILE;
 let currentPhase = "INITIALIZATION";
 let preservedFailurePhase = null;
+const postmerge=process.env.CANDIDATE_PR==="postmerge";
+const expectedBinding=postmerge?bindingDigest({deployment:process.env.DEPLOYMENT_ID,sha:process.env.APPROVED_SHA,neonBranch:process.env.AGENCY_P2_BRANCH_ID,endpoint:process.env.AGENCY_P2_ENDPOINT_ID,host:process.env.AGENCY_P2_DB_HOST,lease:process.env.AGENCY_P2_LEASE_EXPIRES_AT}):null;
+if(postmerge&&!expectedBinding)throw new Error("POSTMERGE_RUNTIME_BINDING_EXPECTATION_REJECTED");
+function requireBinding(response){
+  if(postmerge&&response.headers()[bindingHeader]!==expectedBinding)throw new Error("POSTMERGE_RUNTIME_BINDING_MISMATCH");
+}
 
 if (base.protocol !== "https:" || base.origin !== (process.env.CANDIDATE_PR==="postmerge" ? postMergePreview.origin : reviewedCandidate(process.env.CANDIDATE_PR).origin) ||
     base.username || base.password || base.pathname !== "/" || base.search || base.hash) {
@@ -209,6 +216,7 @@ async function operationalRequest(context, method, path, payload, expected, labe
   currentPhase = label;
   await ensureVercelOidcToken();
   const headers = { "x-vercel-trusted-oidc-idp-token": oidcToken };
+  if(postmerge)headers[bindingHeader]=expectedBinding;
   if (method !== "GET") {
     headers.origin = base.origin;
     if (payload !== undefined) headers["content-type"] = "application/json";
@@ -219,6 +227,7 @@ async function operationalRequest(context, method, path, payload, expected, labe
     new URL(path, base).href,
     options,
   );
+  requireBinding(response);
   assert.equal(response.status(), expected, label + ": unexpected HTTP status");
   return response.json();
 }
@@ -227,11 +236,14 @@ async function rawOperationalRequest(context, method, path) {
   currentPhase = "FIXTURE_CLEANUP";
   await ensureVercelOidcToken();
   const headers = { "x-vercel-trusted-oidc-idp-token": oidcToken };
+  if(postmerge)headers[bindingHeader]=expectedBinding;
   if (method !== "GET") headers.origin = base.origin;
-  return context.request[method.toLowerCase()](
+  const response=await context.request[method.toLowerCase()](
     new URL(path, base).href,
     { headers, maxRedirects: 0 },
   );
+  requireBinding(response);
+  return response;
 }
 
 async function runP2OperationalCrud(context) {
@@ -580,7 +592,11 @@ try {
   await assertApiStatus(ownerContext, 200, "configured owner");
   console.log("PASS_OWNER_200");
   console.log("E2E_PHASE OWNER_OPERATIONAL_CRUD");
+  if(postmerge){
+    for(const resource of ["companies","drivers","vehicles","loads","freights"])await operationalRequest(ownerContext,"GET","/api/private/operations/"+resource+"?limit=1",undefined,200,"POSTMERGE_RUNTIME_BINDING_PREFLIGHT");
+  }
   await runP2OperationalCrud(ownerContext);
+  if(postmerge)console.log("PASS_POSTMERGE_AUTHENTICATED_RUNTIME_BINDING");
   console.log("PASS_OWNER_OPERATIONAL_CRUD");
   await logoutAndAssert401(ownerContext, ownerPage, "owner after logout");
   await ownerContext.close();
