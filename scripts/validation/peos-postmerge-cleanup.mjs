@@ -101,8 +101,9 @@ try{
  else{
   need(mode==="verify"&&process.argv.length===10&&/^[a-f0-9]{40}$/.test(main||"")&&deploymentId(deployment)&&deploymentId(disabled)&&disabled!==deployment&&[e2e,custody,probe,financial].every(x=>/^[1-9][0-9]*$/.test(x||"")&&Number.isSafeInteger(Number(x)))&&new Set([e2e,custody,probe,financial]).size===4,"CLEANUP_USAGE_REJECTED");
   const profile={main,deployment,e2e:Number(e2e),custody:Number(custody),probe:Number(probe),financial:Number(financial)};
-  const evidence=read(profile);const snapshot=await readback(evidence,disabled);
+  const runtimeEnv=process.env;
+  const evidence=read(profile);const snapshot=await readback(evidence,disabled,runtimeEnv);
   const latest=read(profile);need(JSON.stringify(evidence)===JSON.stringify(latest),"CLEANUP_EVIDENCE_CHANGED");
-  console.log(JSON.stringify(verify(snapshot,latest,disabled,Date.now(),env.APP_BASE_URL),null,2));
+  console.log(JSON.stringify(verify(snapshot,latest,disabled,Date.now(),runtimeEnv.APP_BASE_URL),null,2));
  }
 }catch(e){console.error("HOLD "+(/^[A-Z0-9_]{1,100}$/.test(e?.message||"")?e.message:"CLEANUP_READBACK_FAILED"));process.exitCode=1;}
