@@ -29,8 +29,14 @@ The CLI emitted a deprecation warning for `--yes`; it did not prevent any remova
 - Production deployment inventory returned 40 records: 37 `CANCELED`, one `READY`, and two `ERROR`.
 - The existing READY Production deployment is `dpl_GrjvxC9ZY1YW7jrcdPXEQoZkKT4Q`, with target `production` and rollback-candidate status true.
 - Readback of that READY Production deployment showed the stable aliases `sistema-agenciador.vercel.app` and `sistema-agenciador-aoa4.vercel.app` still assigned, plus the existing Git branch alias `sistema-agenciador-git-feat-p0-domain-foundation-aoa4.vercel.app`.
-- The complete Preview deployment inventory was paginated across six pages: **516 records** total, comprising **258 READY**, **227 CANCELED**, and **31 ERROR**. The four individually checked IDs are not retrievable (404).
+- The complete Preview deployment inventory was paginated across six pages at the pre-update audit snapshot: **518 records** total, comprising **260 READY**, **227 CANCELED**, and **31 ERROR**. This snapshot includes two READY Preview deployments created by the first two commits of this audit PR:
+  - `dpl_8n9SdQRZYx6esoSAjcfZa6BE4KQh` — `sistema-agenciador-765jaxpmz-aoa4.vercel.app`, commit `999c8f638eaf181124c977e5c083f7193afc9c6f`.
+  - `dpl_D2h2VaZeGjJPb18wf6FVJHUs3hck` — `sistema-agenciador-o85wh5rqw-aoa4.vercel.app`, commit `d56aafe7000294672b29f65b8e059fcd30c4f74b`.
+  The four individually checked removed IDs are not retrievable (404). This is a point-in-time snapshot; any later documentation commit may create another Preview deployment, which is recorded separately in the PR conversation.
 - No ruleset or GitHub protection setting was changed by this cleanup.
+- Read-only ruleset inspection confirmed `protect-main` remains `active`, with bypass set to `never`; required contexts are `foundation`, `infrastructure-tooling`, and `auth0-neon-e2e`. The separate `PEOS protected admission - staging` ruleset remains `disabled`.
+- PR #59's seven workflow runs concluded successfully. Its `foundation` and `infrastructure-tooling` contexts succeeded, but the legacy `auth0-neon-e2e` context was `skipped`, not a live Auth0 E2E PASS. The protected-admission replacement was not enabled or substituted. No formal review was submitted; PR #59 remains Draft.
+- The classic branch-protection endpoint returned HTTP 403 to the connected integration, so this record makes no claim that classic branch-protection settings were independently read.
 
 ## PEOS result
 
@@ -42,11 +48,15 @@ The CLI emitted a deprecation warning for `--yes`; it did not prevent any remova
 | 49 environment-variable records remain present | PASS |
 | All 49 inventoried variables are Preview-only | PASS |
 | Stable Production deployment and aliases remain present | PASS |
-| Full historical Preview pagination (6 pages; 516 records) | PASS |
+| Full Preview pagination at audit snapshot (6 pages; 518 records) | PASS |
+| PR #59 workflow runs (7/7) | PASS |
+| Legacy required `auth0-neon-e2e` context | SKIPPED — not treated as PASS |
+| Active `protect-main` ruleset readback | PASS; unchanged, bypass never |
+| Protected-admission staging ruleset | DISABLED; no replacement activated |
 | Ruleset preservation | No write performed; readback not part of this cleanup |
 
 ## Evidence boundary
 
-The four CLI success messages were supplied by the maintainer. The 404 responses, project metadata, environment-variable inventory, complete six-page Preview deployment inventory, Production deployment state, and Production alias mapping were independently read from the connected Vercel account during this reconciliation. No secret values were requested, decrypted, or stored.
+The four CLI success messages were supplied by the maintainer. The 404 responses, project metadata, environment-variable inventory, six-page Preview deployment snapshot, Production deployment state, Production alias mapping, and deployment IDs/SHAs for the two PR #59 Preview builds were independently read from the connected Vercel account during this reconciliation. GitHub workflow, ruleset, and PR state were read independently; no ruleset mutation or formal review was performed. No secret values were requested, decrypted, or stored.
 
 Recorded: 2026-12-07 (local project session, UTC-03:00).
