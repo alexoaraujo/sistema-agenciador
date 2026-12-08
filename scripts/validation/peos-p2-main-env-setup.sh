@@ -46,10 +46,10 @@ set_variable AGENCY-P2-PostMerge-E2E AGENCY_E2E_DEPLOYMENT_ID "$DEPLOYMENT_ID"
 set_variable AGENCY-P2-PostMerge-E2E APP_BASE_URL "$APP_BASE_URL"
 
 read_secret "Direct runtime DATABASE_URL for $DB_HOST (agenciador_runtime_login; sslmode=verify-full; channel_binding=require)" RUNTIME_URL
-[[ "$RUNTIME_URL" =~ ^postgres(ql)?://agenciador_runtime_login:[^@]+@\${ENDPOINT_ID}\.c-2\.sa-east-1\.aws\.neon\.tech/agenciador_db\?sslmode=verify-full\&channel_binding=require$ ]] || { unset RUNTIME_URL; echo "HOLD_RUNTIME_URL_BINDING"; exit 1; }
+[[ "$RUNTIME_URL" =~ ^postgres(ql)?://agenciador_runtime_login:[^@]+@${ENDPOINT_ID}\.c-2\.sa-east-1\.aws\.neon\.tech/agenciador_db\?sslmode=verify-full\&channel_binding=require$ ]] || { unset RUNTIME_URL; echo "HOLD_RUNTIME_URL_BINDING"; exit 1; }
 
 read_secret "Direct concurrency DATABASE_URL for $DB_HOST (agenciador_concurrency_login; sslmode=verify-full; channel_binding=require)" CONCURRENCY_URL
-[[ "$CONCURRENCY_URL" =~ ^postgres(ql)?://agenciador_concurrency_login:[^@]+@\${ENDPOINT_ID}\.c-2\.sa-east-1\.aws\.neon\.tech/agenciador_db\?sslmode=verify-full\&channel_binding=require$ ]] || { unset RUNTIME_URL CONCURRENCY_URL; echo "HOLD_CONCURRENCY_URL_BINDING"; exit 1; }
+[[ "$CONCURRENCY_URL" =~ ^postgres(ql)?://agenciador_concurrency_login:[^@]+@${ENDPOINT_ID}\.c-2\.sa-east-1\.aws\.neon\.tech/agenciador_db\?sslmode=verify-full\&channel_binding=require$ ]] || { unset RUNTIME_URL CONCURRENCY_URL; echo "HOLD_CONCURRENCY_URL_BINDING"; exit 1; }
 
 read_secret "Neon read-only metadata API token" NEON_TOKEN
 read_secret "Vercel read-only token" VERCEL_TOKEN
