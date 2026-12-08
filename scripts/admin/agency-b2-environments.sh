@@ -18,8 +18,22 @@ SOURCE_HOST=ep-mute-lab-b6pm6iwg.c-2.sa-east-1.aws.neon.tech
 TARGET_HOST=ep-weathered-bread-b63z2akl.c-2.sa-east-1.aws.neon.tech
 die(){ echo "BLOCKED_$1" >&2; exit 1; }
 
+python_bin(){
+  local candidate
+  for candidate in python3 python3.14 python; do
+    if command -v "$candidate" >/dev/null 2>&1 &&
+       "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)' >/dev/null 2>&1; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
 valid_url(){
-  printf '%s' "$1" | python3 -c '
+  local py
+  py="$(python_bin)" || return 1
+  printf '%s' "$1" | "$py" -c '
 import sys
 from urllib.parse import urlsplit,parse_qs,unquote
 h,d,r=sys.argv[1:4]
@@ -37,6 +51,7 @@ valid_private(){ [[ "$1" =~ ^AGE-SECRET-KEY-1[0-9A-Z]+$ ]]; }
 
 self_test(){
   local good bad pub priv
+  python_bin >/dev/null || die SELFTEST_PYTHON
   good="postgresql://agenciador_backup_login:synthetic@$SOURCE_HOST/agenciador_db?sslmode=verify-full&channel_binding=require"
   valid_url "$good" "$SOURCE_HOST" agenciador_db agenciador_backup_login || die SELFTEST_VALID_URL
   bad="postgresql://agenciador_owner:synthetic@$SOURCE_HOST/agenciador_db?sslmode=verify-full&channel_binding=require"
@@ -65,7 +80,8 @@ plan(){
   echo "Retention: explicitly chosen from 1 to 90 Compliance days"
 }
 admin_check(){
-  command -v gh >/dev/null && command -v jq >/dev/null && command -v python3 >/dev/null || die REQUIRED_TOOLS
+  command -v gh >/dev/null && command -v jq >/dev/null || die REQUIRED_TOOLS
+  python_bin >/dev/null || die REQUIRED_PYTHON
   gh auth status --hostname github.com >/dev/null 2>&1 || die GH_AUTH
   [[ "$(gh api user --jq .login)" == alexoaraujo ]] || die WRONG_OPERATOR
   REVIEWER_ID=$(gh api user --jq .id)
@@ -89,7 +105,7 @@ configure_env(){
   if [[ -z "$keep" ]]; then printf '{"name":"main"}' | gh api --method POST "$base/deployment-branch-policies" --input - >/dev/null; fi
   echo CONFIGURED_POLICY "$env"
 }
-setvar(){ gh variable set "$2" --env "$1" --body "$3" >/dev/null; }
+setvar(){ gh variable set "$2" --repo "$REPO" --env "$1" --body "$3" >/dev/null; }
 putsecret(){
   local env="$1" name="$2" value
   read -r -s -p "Enter $name for $env (hidden): " value </dev/tty || die SECRET_INPUT
@@ -101,7 +117,7 @@ putsecret(){
     AGENCY_BACKUP_RECIPIENT_PUBLIC_KEY) valid_public "$value" || die AGE_PUBLIC_KEY ;;
     AGENCY_BACKUP_DECRYPTION_KEY) valid_private "$value" || die AGE_PRIVATE_KEY ;;
   esac
-  printf '%s' "$value" | gh secret set "$name" --env "$env" >/dev/null || die SECRET_WRITE
+  printf '%s' "$value" | gh secret set "$name" --repo "$REPO" --env "$env" >/dev/null || die SECRET_WRITE
   unset value
   echo SAVED_SECRET_NAME "$env" "$name"
 }
