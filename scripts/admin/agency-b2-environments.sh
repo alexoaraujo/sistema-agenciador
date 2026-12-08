@@ -105,7 +105,7 @@ configure_env(){
   if [[ -z "$keep" ]]; then printf '{"name":"main"}' | gh api --method POST "$base/deployment-branch-policies" --input - >/dev/null; fi
   echo CONFIGURED_POLICY "$env"
 }
-setvar(){ gh variable set "$2" --env "$1" --body "$3" >/dev/null; }
+setvar(){ gh variable set "$2" --repo "$REPO" --env "$1" --body "$3" >/dev/null; }
 putsecret(){
   local env="$1" name="$2" value
   read -r -s -p "Enter $name for $env (hidden): " value </dev/tty || die SECRET_INPUT
@@ -117,7 +117,7 @@ putsecret(){
     AGENCY_BACKUP_RECIPIENT_PUBLIC_KEY) valid_public "$value" || die AGE_PUBLIC_KEY ;;
     AGENCY_BACKUP_DECRYPTION_KEY) valid_private "$value" || die AGE_PRIVATE_KEY ;;
   esac
-  printf '%s' "$value" | gh secret set "$name" --env "$env" >/dev/null || die SECRET_WRITE
+  printf '%s' "$value" | gh secret set "$name" --repo "$REPO" --env "$env" >/dev/null || die SECRET_WRITE
   unset value
   echo SAVED_SECRET_NAME "$env" "$name"
 }
