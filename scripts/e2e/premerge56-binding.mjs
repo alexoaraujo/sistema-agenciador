@@ -4,8 +4,11 @@ import {operationalBinding} from "../../lib/operational-binding.mjs";
 export const bindingHeader="x-agency-peos-binding";
 export const project="prj_I7D83LpNZQRk3i2ljbeiCFNqTCkx";
 export const branch="peos-postmerge-preview";
+// Expected deterministic branch alias for the dedicated P2 project and branch.
+// This constant is not proof that the alias exists: admission must match it to
+// the exact alias list returned by Vercel for the selected READY deployment.
 export const branchOrigin="https://sistema-agenciador-peos-p2-git-peos-postmerge-preview-aoa4.vercel.app";
-// Project-specific generated deployment hostname, never a Git branch alias.
+// Accept only immutable per-deployment hostnames; never accept the branch alias.
 export function deploymentOrigin(host){
   return typeof host==="string"&&/^sistema-agenciador-peos-p2-[a-z0-9]{6,32}-aoa4\.vercel\.app$/.test(host)?"https://"+host:null;
 }

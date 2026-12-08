@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {readFileSync,appendFileSync} from "node:fs";
 import {deploymentOrigin,branchOrigin,project,branch} from "./premerge56-binding.mjs";
-const repo="alexoaraujo/sistema-agenciador",owner="alexoaraujo",actor=325264809,environment="AGENCY-P2-PreMerge-E2E-PR58",workflow=".github/workflows/peos-premerge56-e2e.yml",candidateBranch="audit/peos-p2-project-adaptation-20261207",team="team_oZwyOnhX8Gfx4JNflFubUelo";
+const repo="alexoaraujo/sistema-agenciador",owner="alexoaraujo",actor=325264809,environment="AGENCY-P2-PreMerge-E2E-PR58",workflow=".github/workflows/peos-premerge56-e2e.yml",candidateBranch="audit/peos-p2-project-adaptation-20261207",team="team_oZwyOnhX8Gfx4JNflFubUelo",projectName="sistema-agenciador-peos-p2";
 const manifest=JSON.parse(readFileSync(new URL("./premerge56-manifest.json",import.meta.url),"utf8"));
 const need=(v,c)=>{if(!v)throw Error(c)},sha=x=>typeof x==="string"&&/^[a-f0-9]{40}$/.test(x),id=x=>Number.isSafeInteger(x)&&x>0;
 function inputs(e,checkout){
@@ -52,6 +52,12 @@ function binding(e,completion=false,now=Date.now()){
  const b=e.AGENCY_P2_BRANCH_ID,ep=e.AGENCY_P2_ENDPOINT_ID,l=e.AGENCY_P2_LEASE_EXPIRES_AT,end=Date.parse(l||"");
  need(/^br-[a-z0-9-]{8,60}$/.test(b||"")&&b!=="br-muddy-sound-b6kuslay"&&/^ep-[a-z0-9-]{8,60}$/.test(ep||"")&&ep!=="ep-fragrant-poetry-b69sk7pk"&&e.AGENCY_P2_DB_HOST===ep+".c-2.sa-east-1.aws.neon.tech"&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(l||"")&&Number.isFinite(end)&&new Date(end).toISOString()===l.replace("Z",".000Z")&&end-now>(completion?5:45)*60000&&end-now<=86400000,"PREMERGE_LEASE_REJECTED");
 }
+function projectIdentity(p){
+ need(p?.id===project&&p?.name===projectName&&p?.accountId===team,"PREMERGE_PROJECT_IDENTITY_REJECTED");
+}
+function previewSettings(p){
+ need(p?.previewDeploymentsDisabled===false&&p?.commandForIgnoringBuildStep!=="exit 0"&&p?.ssoProtection?.deploymentType==="all","PREMERGE_PREVIEW_SETTINGS_REJECTED");
+}
 function aliasBinding(page,e){
  need(e.APP_BASE_URL===branchOrigin&&Array.isArray(page?.aliases)&&!page.pagination?.next&&page.aliases.filter(x=>(typeof x==="string"?x:x?.alias)===new URL(branchOrigin).hostname).length===1,"PREMERGE_ALIAS_REJECTED");
 }
@@ -96,8 +102,8 @@ async function github(e,protectedJob){
 async function vercel(e,completion){
  binding(e,completion);
  const q="?teamId="+team,read=p=>get("https://api.vercel.com"+p,e.VERCEL_READ_TOKEN);
- const [d,aliases,page,global]=await Promise.all([read("/v13/deployments/"+e.DEPLOYMENT_ID+q),read("/v2/deployments/"+e.DEPLOYMENT_ID+"/aliases"+q),read("/v9/projects/"+project+"/env"+q+"&gitBranch="+encodeURIComponent(branch)+"&decrypt=false"),read("/v9/projects/"+project+"/env"+q+"&decrypt=false")]);
- aliasBinding(aliases,e);inventory(global);
+ const [p,d,aliases,page,global]=await Promise.all([read("/v9/projects/"+project+q),read("/v13/deployments/"+e.DEPLOYMENT_ID+q),read("/v2/deployments/"+e.DEPLOYMENT_ID+"/aliases"+q),read("/v9/projects/"+project+"/env"+q+"&gitBranch="+encodeURIComponent(branch)+"&decrypt=false"),read("/v9/projects/"+project+"/env"+q+"&decrypt=false")]);
+ projectIdentity(p);previewSettings(p);aliasBinding(aliases,e);inventory(global);
  need(deploymentOrigin(d.url),"PREMERGE_ORIGIN_REJECTED");
  const origin=immutable(d,await read("/v13/deployments/"+encodeURIComponent(d.url)+q),e);config(page,e);
  if(completion)need(e.BASE_URL===origin&&e.POSTMERGE_VERIFIED_ORIGIN===origin,"PREMERGE_ORIGIN_CHANGED");
@@ -109,17 +115,22 @@ function selftest(){
  const p={number:58,state:"open",draft:true,merged:false,mergeable:true,base:{ref:"main",sha:a,repo:{full_name:repo}},head:{ref:candidateBranch,sha:h,repo:{full_name:repo}},merge_commit_sha:m},current={ref:"refs/heads/main",object:{sha:a}},commit={sha:m,tree:{sha:t},parents:[{sha:a},{sha:h}]},preview={ref:"refs/heads/"+branch,object:{sha:m}};
  const env={id:1,name:environment,can_admins_bypass:false,protection_rules:[{type:"branch_policy"},{type:"required_reviewers",prevent_self_review:false,reviewers:[{type:"User",reviewer:{id:actor}}]}],deployment_branch_policy:{custom_branch_policies:true,protected_branches:false}},pol={total_count:1,branch_policies:[{type:"branch",name:"main"}]},approvals=[{state:"approved",user:{id:actor,login:owner},environments:[{id:1,name:environment}]}],r={id:42,run_attempt:1,event:"workflow_dispatch",head_branch:"main",head_sha:a,path:workflow,repository:{full_name:repo},head_repository:{full_name:repo},actor:{id:actor},triggering_actor:{id:actor},status:"in_progress"};
  const base={truncated:false,tree:[{path:"README.md",type:"blob",mode:"100644",sha:a}]},merged={truncated:false,tree:[...base.tree,...manifest.files]},d={id:e.DEPLOYMENT_ID,url:"sistema-agenciador-peos-p2-abc123456-aoa4.vercel.app",projectId:project,target:null,readyState:"READY",meta:{githubCommitSha:m,githubCommitRef:branch}};
- inputs(e,a);refs(p,current,commit,e,preview);runIdentity(r,e);protection(env,pol,approvals);exactOverlay(base,merged,merged);assert.equal(immutable(d,d,e),"https://"+d.url);
+ const projectFixture={id:project,name:projectName,accountId:team,previewDeploymentsDisabled:false,commandForIgnoringBuildStep:"preview-build-only",ssoProtection:{deploymentType:"all"}};
+ inputs(e,a);refs(p,current,commit,e,preview);runIdentity(r,e);protection(env,pol,approvals);exactOverlay(base,merged,merged);projectIdentity(projectFixture);previewSettings(projectFixture);assert.equal(immutable(d,d,e),"https://"+d.url);
+ assert.equal(deploymentOrigin(d.url),"https://"+d.url);
+ for(const host of [new URL(branchOrigin).hostname,"sistema-agenciador-abc123456-aoa4.vercel.app","sistema-agenciador-peos-p2-git-peos-postmerge-preview-aoa4.vercel.app","sistema-agenciador-peos-p2-abc123456-other.vercel.app","sistema-agenciador-peos-p2-abc123456-aoa4.vercel.app.evil.example","",null,undefined])assert.equal(deploymentOrigin(host),null);
  const ae={APP_BASE_URL:branchOrigin},alias={aliases:[{alias:new URL(branchOrigin).hostname}]};aliasBinding(alias,ae);
  const ciRows=["Agency P2 direct runtime preflight","Agency Neon concurrency preflight","Agency P2 custody offline selftest","PEOS protected post-merge Neon probes","Workflow Lint","Agency combined protected Auth0 E2E","Foundation CI","Agency custody vulnerability audit","PEOS protected post-merge Preview E2E","Agency backup contract","P0 financial concurrency and recovery"].map((name,i)=>({name,head_sha:h,head_branch:candidateBranch,event:"pull_request",repository:{full_name:repo},head_repository:{full_name:repo},status:"completed",conclusion:"success",id:i+1}));
  const ciPage={total_count:ciRows.length,workflow_runs:ciRows};ci(ciPage,e);
  const bad=[()=>inputs({...e,GITHUB_REF:"refs/heads/other"},a),()=>refs({...p,head:{...p.head,ref:"audit/wrong-branch"}},current,commit,e),()=>refs({...p,base:{...p.base,ref:"audit/peos-pr54-hardening-validation-20261207"}},current,commit,e),()=>inputs({...e,GITHUB_RUN_ATTEMPT:"2"},a),()=>inputs(e,h),()=>refs({...p,number:54},current,commit,e),()=>refs({...p,draft:false},current,commit,e),()=>refs(p,{...current,object:{sha:h}},commit,e),()=>refs(p,current,{...commit,parents:[...commit.parents].reverse()},e),()=>refs(p,current,commit,e,{...preview,object:{sha:h}}),()=>runIdentity({...r,run_attempt:2},e),()=>runIdentity({...r,actor:{id:1}},e),()=>protection({...env,can_admins_bypass:true},pol),()=>protection(env,{...pol,branch_policies:[{type:"branch",name:"*"}]}),()=>protection(env,pol,[]),()=>protection(env,pol,[...approvals,...approvals]),()=>protection(env,pol,[{...approvals[0],state:"rejected"}]),()=>exactOverlay(base,{...merged,truncated:true},merged),()=>exactOverlay(base,{...merged,tree:merged.tree.slice(1)},merged),()=>exactOverlay(base,merged,{...merged,tree:[...merged.tree,{path:"extra",type:"blob",mode:"100644",sha:a}]}),()=>immutable(d,{...d,id:"dpl_Other"},e),()=>immutable({...d,projectId:"prj_3vdcS8oG8Hp0UGdbFt6fgWbbeiEP"},d,e),()=>immutable(d,{...d,projectId:"prj_3vdcS8oG8Hp0UGdbFt6fgWbbeiEP"},e),()=>immutable({...d,url:"sistema-agenciador-abc123456-aoa4.vercel.app"},{...d,url:"sistema-agenciador-abc123456-aoa4.vercel.app"},e),()=>immutable({...d,url:new URL(branchOrigin).hostname},d,e),()=>immutable(d,{...d,target:"production"},e),()=>immutable(d,{...d,meta:{...d.meta,githubCommitSha:h}},e)];
+ for(const invalid of [{...projectFixture,id:"prj_3vdcS8oG8Hp0UGdbFt6fgWbbeiEP"},{...projectFixture,id:"prj_nonexistent"},{...projectFixture,id:""},{...projectFixture,name:"sistema-agenciador"},{...projectFixture,accountId:"team_other"},null,undefined])bad.push(()=>projectIdentity(invalid));
+ bad.push(()=>previewSettings({...projectFixture,previewDeploymentsDisabled:true}),()=>previewSettings({...projectFixture,commandForIgnoringBuildStep:"exit 0"}),()=>previewSettings({...projectFixture,ssoProtection:{deploymentType:"preview"}}));
  bad.push(()=>ci({...ciPage,total_count:ciRows.length-1},e),()=>ci({...ciPage,workflow_runs:ciRows.slice(1),total_count:ciRows.length-1},e),()=>ci({...ciPage,workflow_runs:ciRows.filter(x=>x.name!=="Agency P2 custody offline selftest"),total_count:ciRows.length-1},e),()=>ci({...ciPage,workflow_runs:ciRows.map(x=>x.name==="Agency P2 custody offline selftest"?{...x,conclusion:"skipped"}:x)},e),()=>ci({...ciPage,workflow_runs:ciRows.map((x,i)=>i===0?{...x,head_branch:"audit/wrong-branch"}:x)},e));
  bad.push(()=>aliasBinding({aliases:[]},ae),()=>aliasBinding({aliases:[{alias:"sistema-agenciador-git-peos-postmerge-preview-aoa4.vercel.app"}]},ae),()=>aliasBinding(alias,{APP_BASE_URL:"https://evil.example"}),()=>aliasBinding({...alias,pagination:{next:123}},ae),()=>aliasBinding({aliases:[...alias.aliases,...alias.aliases]},ae));
  const scoped={envs:[{key:"DATABASE_URL",gitBranch:branch,target:["preview"]}]};assert.equal(inventory(scoped).length,1);
  bad.push(()=>inventory({envs:[{key:"DATABASE_URL",gitBranch:null,target:["preview"]}]}),()=>inventory({envs:[{key:"ADMIN_TOKEN",gitBranch:branch,target:["preview"]}]}),()=>inventory({envs:[{key:"DATABASE_URL",gitBranch:branch,target:["preview","production"]}]}),()=>inventory({...scoped,pagination:{next:123}}),()=>inventory({envs:[...scoped.envs,...scoped.envs]}));
  for(const f of bad)assert.throws(f);
- console.log(JSON.stringify({result:"PASS_PREMERGE56_OFFLINE_CONTRACT_ONLY",positive:9,negative:bad.length}));
+ console.log(JSON.stringify({result:"PASS_PREMERGE58_OFFLINE_CONTRACT_ONLY",positive:11,negative:bad.length}));
 }
 try{
  const mode=process.argv[2],e=process.env;
