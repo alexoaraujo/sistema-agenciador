@@ -159,6 +159,7 @@ function classifyFailure(code) {
   if (code === "HOLD_API_DISABLED_AFTER_VALIDATION") return "API_DISABLED_AFTER_VALIDATION";
   if (code === "HOLD_PREVIEW_LEASE_BINDING_MISMATCH") return "PREVIEW_LEASE_BINDING_MISMATCH";
   if (
+    code === "MAIN_PREVIEW_API_STATE_INVALID" ||
     code.startsWith("MAIN_PREVIEW_VARIABLE_") ||
     code.startsWith("MAIN_PREVIEW_ENV_BINDING_") ||
     code.startsWith("MAIN_NEON_LEASE_BINDING_")
@@ -170,7 +171,6 @@ function configVariables(all, e) {
   const api = variable(all, "AGENCY_OPERATIONAL_API_ENABLED", undefined, ["plain"]);
   const apiState = classifyOperationalApi(api.value);
   if (apiState === "API_DISABLED_AFTER_VALIDATION") {
-    console.log("PEOS_CLASSIFICATION: API_DISABLED_AFTER_VALIDATION");
     need(false, "HOLD_API_DISABLED_AFTER_VALIDATION");
   }
 
