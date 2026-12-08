@@ -9,4 +9,4 @@ export function reviewedCandidate(pr){
 }
 
 // Separate post-merge browser target; never accepted by reviewedCandidate().
-export const postMergePreview=Object.freeze({branch:"peos-postmerge-preview",environment:"AGENCY-P2-PostMerge-E2E",origin:"https://sistema-agenciador-git-peos-postmerge-preview-aoa4.vercel.app"});
+export const postMergePreview=Object.freeze({project:"prj_I7D83LpNZQRk3i2ljbeiCFNqTCkx",branch:"peos-postmerge-preview",environment:"AGENCY-P2-PostMerge-E2E"});
