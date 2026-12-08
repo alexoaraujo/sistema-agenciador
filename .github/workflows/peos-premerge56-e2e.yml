@@ -55,6 +55,8 @@ jobs:
       - name: Test trusted controller without credentials
         run: |
           set -euo pipefail
+          python3 -m py_compile scripts/validation/agency-p2-runtime.py
+          python3 scripts/validation/agency-p2-runtime.py selftest
           node scripts/e2e/premerge56-admission.mjs selftest
           node --check scripts/e2e/premerge56-browser.mjs
           node scripts/e2e/premerge56-browser.mjs --scope-selftest
