@@ -5,6 +5,7 @@ on:
       - '.github/workflows/peos-p2-main-probes.yml'
       - 'scripts/validation/peos-p2-main-probes.py'
       - 'scripts/e2e/peos-p2-main-admission.mjs'
+      - 'test/peos-p2-main-admission.test.mjs'
   workflow_dispatch:
     inputs:
       approved_sha:
