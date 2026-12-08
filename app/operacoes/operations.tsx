@@ -1,5 +1,6 @@
 "use client";
-import {useEffect,useState,type FormEvent} from "react";
+import {useEffect,useRef,useState,type FormEvent} from "react";
+import {formatCell,formPayload,localDate} from "./form-utils.mjs";
 type Module="companies"|"drivers"|"vehicles"|"loads"|"freights";
 type Row=Record<string,unknown>&{id:string};
 type Field={key:string;label:string;kind?:"number"|"date"|"select"|"ref";options?:string[];ref?:Module;optional?:boolean;editOnly?:boolean;createOnly?:boolean};
@@ -12,8 +13,7 @@ const modules:Record<Module,{label:string;fields:Field[];columns:string[]}>={
 };
 const labels:Record<string,string>={name:"Nome",city:"Cidade",uf:"UF",availability:"Disponibilidade",documents_checked_at:"Documentos",archived_at:"Arquivado",plate:"Placa",kind:"Tipo",capacity_kg:"Capacidade (kg)",driver_id:"Motorista",origin:"Origem",destination:"Destino",cargo:"Mercadoria",weight_kg:"Peso (kg)",pickup_at:"Coleta",status:"Estado",load_id:"Carga",freight_cents:"Frete",commission_cents:"Comissão",received_cents:"Recebido",delivery_attested_at:"Entrega",available:"Disponível",busy:"Ocupado",unavailable:"Indisponível",negotiating:"Negociando",confirmed:"Confirmado",collecting:"Em coleta",in_transit:"Em trânsito",delivered:"Entregue",closed:"Encerrado",cancelled:"Cancelado",contractor:"Contratante",carrier:"Transportador",other:"Outro"};
 const prefix="/api/private/operations/";
-function display(k:string,v:unknown){if(v===null||v===undefined)return "—";if(k.endsWith("_cents")){const s=String(v);if(/^\d+$/.test(s))return "R$ "+s.padStart(3,"0").slice(0,-2).replace(/\B(?=(\d{3})+(?!\d))/g,".")+","+s.padStart(3,"0").slice(-2);}if(k.endsWith("_at")){const d=new Date(String(v));if(!Number.isNaN(d.valueOf()))return d.toLocaleString("pt-BR");}return labels[String(v)]??String(v);}
-function localDate(v:unknown){if(!v)return "";const d=new Date(String(v));return Number.isNaN(d.valueOf())?"":new Date(d.valueOf()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);}
+function display(k:string,v:unknown){return formatCell(k,v,labels);}
 function recordLabel(r:Row){return String(r.name??r.plate??(r.origin?String(r.origin)+" → "+String(r.destination):r.id));}
 async function api(path:string,method="GET",data?:unknown,signal?:AbortSignal){
  const r=await fetch(prefix+path,{method,cache:"no-store",credentials:"same-origin",signal,...(data===undefined?{}:{headers:{"Content-Type":"application/json"},body:JSON.stringify(data)})});
@@ -24,14 +24,15 @@ export default function Operations(){
  const [module,setModule]=useState<Module>("companies"),[rows,setRows]=useState<Row[]>([]),[refs,setRefs]=useState<Partial<Record<Module,Row[]>>>({}),[offset,setOffset]=useState(0),[revision,setRevision]=useState(0);
  const [editing,setEditing]=useState<Row|null>(null),[form,setForm]=useState<Record<string,string>>({}),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [delivery,setDelivery]=useState<Row|null>(null),[reference,setReference]=useState(""),[file,setFile]=useState<File|null>(null);
+ const mutationLock=useRef(false);
  const spec=modules[module],fields=spec.fields.filter(f=>editing?!f.createOnly:!f.editOnly);
- useEffect(()=>{const c=new AbortController();setLoading(true);setError("");setRows([]);api(module+"?limit=25&offset="+offset,"GET",undefined,c.signal).then(setRows).catch(e=>{if(!c.signal.aborted)setError(e.message);}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();},[module,offset,revision]);
+ useEffect(()=>{const c=new AbortController();setLoading(true);setError("");setRows([]);api(module+"?limit=25&offset="+offset,"GET",undefined,c.signal).then(v=>{if(!c.signal.aborted)setRows(v);}).catch(e=>{if(!c.signal.aborted)setError(e.message);}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();},[module,offset,revision]);
  useEffect(()=>{const c=new AbortController();setRefs({});const targets=[...new Set(modules[module].fields.flatMap(f=>f.ref?[f.ref]:[]))];Promise.all(targets.map(async key=>[key,await api(key+"?limit=100","GET",undefined,c.signal)] as const)).then(v=>{if(!c.signal.aborted)setRefs(Object.fromEntries(v));}).catch(e=>{if(!c.signal.aborted)setError(e.message);});return()=>c.abort();},[module,revision]);
  function reset(){setEditing(null);setForm({});setDelivery(null);setReference("");setFile(null);}
  function change(m:Module){reset();setModule(m);setOffset(0);setRows([]);setNotice("");}
  function edit(r:Row){setEditing(r);setDelivery(null);setForm(Object.fromEntries(spec.fields.map(f=>[f.key,f.kind==="date"?localDate(r[f.key]):String(r[f.key]??"")])));}
- async function perform(run:()=>Promise<unknown>,message:string){if(busy)return;setBusy(true);setError("");setNotice("");try{await run();reset();setRevision(x=>x+1);setNotice(message);}catch(e){setError(e instanceof Error?e.message:"Operação não concluída.");}finally{setBusy(false);}}
- function submit(ev:FormEvent){ev.preventDefault();void perform(async()=>{const payload=Object.fromEntries(fields.map(f=>{const raw=form[f.key]??"";let v:unknown=raw.trim();if(f.optional&&!raw)v=null;else if(f.kind==="number"){if(!/^\d+$/.test(raw)||!Number.isSafeInteger(Number(raw)))throw new Error("Informe um inteiro válido.");v=Number(raw);}else if(f.kind==="date")v=new Date(raw).toISOString();return [f.key,v];}));await api(module+(editing?"/"+editing.id:""),editing?"PUT":"POST",payload);},editing?"Registro atualizado.":"Registro criado.");}
+ async function perform(run:()=>Promise<unknown>,message:string){if(mutationLock.current)return;mutationLock.current=true;setBusy(true);setError("");setNotice("");try{await run();reset();setRevision(x=>x+1);setNotice(message);}catch(e){setError(e instanceof Error?e.message:"Operação não concluída.");}finally{mutationLock.current=false;setBusy(false);}}
+ function submit(ev:FormEvent){ev.preventDefault();void perform(async()=>{const payload=formPayload(fields,form);await api(module+(editing?"/"+editing.id:""),editing?"PUT":"POST",payload);},editing?"Registro atualizado.":"Registro criado.");}
  function action(r:Row,path:string,data:unknown={}){void perform(()=>api(module+"/"+r.id+"/"+path,"POST",data),"Operação registrada.");}
  async function attest(ev:FormEvent){ev.preventDefault();if(!delivery||!file)return;await perform(async()=>{if(file.size===0||file.size>20*1024*1024)throw new Error("Selecione um arquivo de até 20 MB.");const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await file.arrayBuffer())),b=>b.toString(16).padStart(2,"0")).join("");await api("freights/"+delivery.id+"/delivery","POST",{reference:reference.trim(),sha256:digest});},"Atestado de entrega registrado.");}
  return <main className="ops"><header className="ops-head"><div><span className="eyebrow">P2 · ambiente exclusivo de ensaio</span><h1>Sistema Agenciador</h1><p>Use exclusivamente dados sintéticos. Não é um ambiente comercial.</p></div><a href="/auth/logout">Encerrar sessão</a></header>
