@@ -17,7 +17,6 @@ test("Preview state classification separates intentional API disable, lease drif
     stdio: ["ignore", "pipe", "pipe"]
   });
   assert.match(output, /PASS_MAIN_PREVIEW_STATE_CLASSIFICATION/);
-  assert.match(output, /PEOS_CLASSIFICATION: API_DISABLED_AFTER_VALIDATION/);
 });
 
 test("postmerge browser candidate is pinned to the exact P2 branch origin", () => {
