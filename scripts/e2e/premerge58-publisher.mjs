@@ -202,7 +202,7 @@ function verifyStatusReadback(created, combined, head, target) {
 }
 
 function selftest() {
-  const a = "a".repeat(40), h = "b".repeat(40), m = "c".repeat(40), t = "d".repeat(40);
+  const a = "a".repeat(40), h = manifest.reviewed_head, m = "c".repeat(40), t = "d".repeat(40);
   const e = {
     EXECUTOR_SHA: a, CANDIDATE_HEAD: h, APPROVED_SHA: m, CANDIDATE_TREE: t,
     GITHUB_SHA: a, GITHUB_WORKFLOW_SHA: a, GITHUB_REPOSITORY: repo,
