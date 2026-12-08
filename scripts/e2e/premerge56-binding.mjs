@@ -4,13 +4,19 @@ import {operationalBinding} from "../../lib/operational-binding.mjs";
 export const bindingHeader="x-agency-peos-binding";
 export const project="prj_I7D83LpNZQRk3i2ljbeiCFNqTCkx";
 export const branch="peos-postmerge-preview";
-export const branchOrigin="https://sistema-agenciador-peos-p2-git-peos-postmerge-preview-aoa4.vercel.app";
-// Project-specific generated deployment hostname, never a Git branch alias.
+// Accept only the exact branch alias read back for this deployment; never guess it.
+export function branchAliasOrigin(value){
+  try{
+    const u=new URL(value);
+    return u.protocol==="https:"&&!u.username&&!u.password&&!u.port&&u.pathname==="/"&&!u.search&&!u.hash&&/^sistema-agenciador-git-[a-z0-9-]+-aoa4\.vercel\.app$/.test(u.hostname)?u.origin:null;
+  }catch{return null;}
+}
+// Deployment-specific hostname format observed on the isolated P2 project.
 export function deploymentOrigin(host){
-  return typeof host==="string"&&/^sistema-agenciador-peos-p2-[a-z0-9]{6,32}-aoa4\.vercel\.app$/.test(host)?"https://"+host:null;
+  return typeof host==="string"&&/^sistema-agenciador-[a-z0-9]{6,32}-aoa4\.vercel\.app$/.test(host)?"https://"+host:null;
 }
 export function dedicatedOrigin(env){
-  if(env.VERCEL_ENV!=="preview"||env.VERCEL_PROJECT_ID!==project||env.VERCEL_GIT_COMMIT_REF!==branch||env.APP_BASE_URL!==branchOrigin||!/^dpl_[A-Za-z0-9]+$/.test(env.VERCEL_DEPLOYMENT_ID||""))return null;
+  if(env.VERCEL_ENV!=="preview"||env.VERCEL_PROJECT_ID!==project||env.VERCEL_GIT_COMMIT_REF!==branch||!branchAliasOrigin(env.APP_BASE_URL)||!/^dpl_[A-Za-z0-9]+$/.test(env.VERCEL_DEPLOYMENT_ID||""))return null;
   return deploymentOrigin(env.VERCEL_URL);
 }
 export function bindingDigest(v,now=Date.now()){
