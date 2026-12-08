@@ -37,6 +37,7 @@ jobs:
       - run: |
           set -euo pipefail
           node scripts/e2e/peos-p2-main-admission.mjs selftest
+          node --test test/peos-p2-main-admission.test.mjs
           python3 scripts/validation/peos-p2-main-probes.py selftest
           python3 scripts/validation/agency-p2-runtime.py selftest
           python3 scripts/validation/agency-neon-concurrency.py selftest
