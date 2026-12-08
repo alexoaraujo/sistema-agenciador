@@ -303,9 +303,11 @@ try {
   else {
     const e = process.env;
     const checkout = execFileSync("git", ["rev-parse", "HEAD"], {encoding:"utf8",stdio:["ignore","pipe","pipe"]}).trim();
-    const probe = mode === "probe-github";
+    const probe = mode === "probe-inputs" || mode === "probe-github";
     inputs(e, checkout, probe);
-    if (mode === "github" || mode === "probe-github") await github(e, probe);
+    if (mode === "inputs" || mode === "probe-inputs") {
+      console.log(probe ? "PASS_MAIN_ONLY_PROBE_INPUTS" : "PASS_MAIN_ONLY_E2E_INPUTS");
+    } else if (mode === "github" || mode === "probe-github") await github(e, probe);
     else if (mode === "vercel" || mode === "vercel-completion") await vercel(e, mode === "vercel-completion");
     else need(false, "MAIN_ADMISSION_MODE_REJECTED");
   }
