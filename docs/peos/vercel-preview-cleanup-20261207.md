@@ -29,7 +29,7 @@ The CLI emitted a deprecation warning for `--yes`; it did not prevent any remova
 - Production deployment inventory returned 40 records: 37 `CANCELED`, one `READY`, and two `ERROR`.
 - The existing READY Production deployment is `dpl_GrjvxC9ZY1YW7jrcdPXEQoZkKT4Q`, with target `production` and rollback-candidate status true.
 - Readback of that READY Production deployment showed the stable aliases `sistema-agenciador.vercel.app` and `sistema-agenciador-aoa4.vercel.app` still assigned, plus the existing Git branch alias `sistema-agenciador-git-feat-p0-domain-foundation-aoa4.vercel.app`.
-- The Preview deployment list returned its first 100 records (25 READY and 75 CANCELED) and indicated additional pagination. The four individually checked IDs are not retrievable (404); the complete historical Preview inventory was not fully paginated in this check.
+- The complete Preview deployment inventory was paginated across six pages: **516 records** total, comprising **258 READY**, **227 CANCELED**, and **31 ERROR**. The four individually checked IDs are not retrievable (404).
 - No ruleset or GitHub protection setting was changed by this cleanup.
 
 ## PEOS result
@@ -42,11 +42,11 @@ The CLI emitted a deprecation warning for `--yes`; it did not prevent any remova
 | 49 environment-variable records remain present | PASS |
 | All 49 inventoried variables are Preview-only | PASS |
 | Stable Production deployment and aliases remain present | PASS |
-| Full historical Preview pagination | NOT COMPLETED |
+| Full historical Preview pagination (6 pages; 516 records) | PASS |
 | Ruleset preservation | No write performed; readback not part of this cleanup |
 
 ## Evidence boundary
 
-The four CLI success messages were supplied by the maintainer. The 404 responses, project metadata, environment-variable inventory, Production deployment state, and Production alias mapping were independently read from the connected Vercel account during this reconciliation. No secret values were requested, decrypted, or stored.
+The four CLI success messages were supplied by the maintainer. The 404 responses, project metadata, environment-variable inventory, complete six-page Preview deployment inventory, Production deployment state, and Production alias mapping were independently read from the connected Vercel account during this reconciliation. No secret values were requested, decrypted, or stored.
 
 Recorded: 2026-12-07 (local project session, UTC-03:00).
