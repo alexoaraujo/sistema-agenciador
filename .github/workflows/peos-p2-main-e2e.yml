@@ -52,6 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/e2e/peos-p2-main-admission.mjs selftest
+          node --test test/peos-p2-main-admission.test.mjs
           node scripts/e2e/combined-admission.mjs selftest
           python3 scripts/validation/agency-p2-manifest-admission.py verify "$GITHUB_SHA" - operational peos-postmerge-preview-main-20261208-main-20261208
           node --input-type=module -e 'import {diagnosticSelftest} from "./scripts/e2e/combined-diagnostics.mjs"; diagnosticSelftest()'
