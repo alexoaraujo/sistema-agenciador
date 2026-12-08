@@ -81,8 +81,8 @@ function validateInputs(e, checkout) {
     manifest.pr === 58 &&
     manifest.reviewed_head === head &&
     Array.isArray(manifest.files) &&
-    manifest.files.length === 15 &&
-    new Set(manifest.files.map(x => x.path)).size === 15 &&
+    manifest.files.length === 17 &&
+    new Set(manifest.files.map(x => x.path)).size === 17 &&
     manifest.files.every(x => x.mode === "100644" && x.type === "blob" && sha(x.sha)),
     "PUBLISHER_MANIFEST_REJECTED",
   );
