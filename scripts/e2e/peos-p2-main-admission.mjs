@@ -264,6 +264,34 @@ async function vercel(e, completion = false) {
 function selftest() {
   const now = Date.parse("2026-12-08T14:00:00Z");
   const sha = "a".repeat(40);
+  assert.equal(classifyOperationalApi("false"), "API_DISABLED_AFTER_VALIDATION");
+  assert.equal(classifyOperationalApi("true"), "LIVE_E2E_ENABLED");
+  assert.throws(() => classifyOperationalApi("unknown"), /MAIN_PREVIEW_API_STATE_INVALID/);
+  assert.equal(classifyFailure("HOLD_API_DISABLED_AFTER_VALIDATION"), "API_DISABLED_AFTER_VALIDATION");
+  assert.equal(classifyFailure("HOLD_PREVIEW_LEASE_BINDING_MISMATCH"), "PREVIEW_LEASE_BINDING_MISMATCH");
+  assert.equal(classifyFailure("MAIN_PREVIEW_VARIABLE_VALUE_REJECTED_APP_BASE_URL"), "PREVIEW_CONFIGURATION_MISMATCH");
+  assert.equal(classifyFailure("VERCEL_READ_HTTP_403"), "TECHNICAL_FAILURE");
+  const disabledApi = [{
+    key: "AGENCY_OPERATIONAL_API_ENABLED",
+    gitBranch: previewBranch,
+    target: ["preview"],
+    type: "plain",
+    value: "false"
+  }];
+  assert.throws(
+    () => configVariables(disabledApi, {APPROVED_SHA:sha}),
+    error => error?.message === "HOLD_API_DISABLED_AFTER_VALIDATION"
+  );
+  assert.throws(
+    () => variable([{
+      key: "AGENCY_OPERATIONAL_LEASE_EXPIRES_AT",
+      gitBranch: previewBranch,
+      target: ["preview"],
+      value: "2026-12-08T20:44:49Z"
+    }], "AGENCY_OPERATIONAL_LEASE_EXPIRES_AT", "2026-12-08T23:44:49Z", undefined, "HOLD_PREVIEW_LEASE_BINDING_MISMATCH"),
+    error => error?.message === "HOLD_PREVIEW_LEASE_BINDING_MISMATCH"
+  );
+  console.log("PASS_MAIN_PREVIEW_STATE_CLASSIFICATION");
   const e = {
     GITHUB_REPOSITORY: repo,
     GITHUB_EVENT_NAME: "workflow_dispatch",
