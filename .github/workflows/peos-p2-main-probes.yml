@@ -1,0 +1,147 @@
+name: PEOS main-only protected Neon probes
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/peos-p2-main-probes.yml'
+      - 'scripts/validation/peos-p2-main-probes.py'
+      - 'scripts/e2e/peos-p2-main-admission.mjs'
+      - 'test/peos-p2-main-admission.test.mjs'
+      - 'scripts/validation/peos-p2-main-env-setup.sh'
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Exact reviewed current main SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: peos-postmerge-neon-probes
+  cancel-in-progress: false
+env:
+  APPROVED_SHA: ${{ inputs.approved_sha }}
+  CANDIDATE_PR: main-probe
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - if: github.event_name == 'workflow_dispatch'
+        run: node scripts/e2e/peos-p2-main-admission.mjs probe-inputs
+      - run: |
+          set -euo pipefail
+          node scripts/e2e/peos-p2-main-admission.mjs selftest
+          node --test test/peos-p2-main-admission.test.mjs
+          bash -n scripts/validation/peos-p2-main-env-setup.sh
+          python3 scripts/validation/peos-p2-main-probes.py selftest
+          python3 scripts/validation/agency-p2-runtime.py selftest
+          python3 scripts/validation/agency-neon-concurrency.py selftest
+          python3 scripts/validation/agency-p2-manifest-admission.py verify "$GITHUB_SHA" - operational peos-postmerge-preview-main-20261208
+          bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
+          "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
+  admission:
+    needs: contract
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/e2e/peos-p2-main-admission.mjs probe-github
+  preflight:
+    needs: admission
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      manifest_sha: ${{ steps.audit.outputs.manifest_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: audit
+        run: bash scripts/validation/agency-custody-audit.sh "$RUNNER_TEMP/agency-toolchain"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: peos-p2-main-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-toolchain/
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+  protected-probe:
+    needs: preflight
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: AGENCY-P2-PostMerge-Probe
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    env:
+      ENV_APPROVED_SHA: ${{ vars.AGENCY_E2E_APPROVED_SHA }}
+      AGENCY_P2_BRANCH_ID: ${{ vars.AGENCY_P2_BRANCH_ID }}
+      AGENCY_P2_ENDPOINT_ID: ${{ vars.AGENCY_P2_ENDPOINT_ID }}
+      AGENCY_P2_DB_HOST: ${{ vars.AGENCY_P2_DB_HOST }}
+      AGENCY_P2_LEASE_EXPIRES_AT: ${{ vars.AGENCY_P2_LEASE_EXPIRES_AT }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$ENV_APPROVED_SHA" = "$APPROVED_SHA"
+          node scripts/e2e/peos-p2-main-admission.mjs probe-github
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: peos-p2-main-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-toolchain
+      - env:
+          AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.preflight.outputs.manifest_sha }}
+        run: python3 scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/agency-toolchain"
+      - name: Attest direct runtime role, RLS, migration history and TLS
+        env:
+          AGENCY_P2_RUNTIME_DATABASE_URL: ${{ secrets.AGENCY_P2_RUNTIME_DATABASE_URL }}
+          AGENCY_P2_NEON_METADATA_TOKEN: ${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}
+        run: python3 scripts/validation/agency-p2-runtime.py probe
+      - name: Attest advisory lock handoff and rollback without residue
+        env:
+          AGENCY_NEON_CONCURRENCY_DATABASE_URL: ${{ secrets.AGENCY_NEON_CONCURRENCY_DATABASE_URL }}
+          AGENCY_P2_NEON_METADATA_TOKEN: ${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}
+        run: python3 scripts/validation/peos-p2-main-probes.py probe
+      - name: Recheck current main and protected Environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/e2e/peos-p2-main-admission.mjs probe-github
+      - if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/agency-toolchain"
+          test ! -e "$RUNNER_TEMP/agency-toolchain"
