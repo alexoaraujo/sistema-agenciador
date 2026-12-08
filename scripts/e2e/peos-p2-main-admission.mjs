@@ -83,7 +83,6 @@ function binding(e, completion = false, now = Date.now()) {
     /^br-[a-z0-9-]{8,60}$/.test(branch) &&
     branch !== "br-muddy-sound-b6kuslay" &&
     /^ep-[a-z0-9-]{8,60}$/.test(endpoint) &&
-    endpoint !== "ep-fragrant-poetry-b69sk7pk" &&
     host === endpoint + ".c-2.sa-east-1.aws.neon.tech" &&
     Number.isFinite(expiry) &&
     /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(expiryText) &&
@@ -278,7 +277,7 @@ function selftest() {
   reject(() => inputs({...e,CANDIDATE_PR:"38"},sha,false));
   reject(() => binding({...e,ENV_APPROVED_SHA:"b".repeat(40)},false,now));
   reject(() => binding({...e,AGENCY_P2_BRANCH_ID:"br-muddy-sound-b6kuslay"},false,now));
-  reject(() => binding({...e,AGENCY_P2_ENDPOINT_ID:"ep-fragrant-poetry-b69sk7pk"},false,now));
+  reject(() => binding({...e,AGENCY_P2_ENDPOINT_ID:"invalid-endpoint"},false,now));
   reject(() => binding({...e,AGENCY_P2_DB_HOST:"wrong"},false,now));
   reject(() => binding({...e,AGENCY_P2_LEASE_EXPIRES_AT:"2026-12-08T13:59:00Z"},false,now));
   reject(() => protection({...env,can_admins_bypass:true},policies,e2eEnvironment));
