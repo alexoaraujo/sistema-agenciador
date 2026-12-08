@@ -3,8 +3,10 @@ set -u
 
 case "${VERCEL_PROJECT_ID:-}" in
   prj_I7D83LpNZQRk3i2ljbeiCFNqTCkx)
-    if [ "${VERCEL_ENV:-}" = "preview" ] && [ "${VERCEL_GIT_COMMIT_REF:-}" = "peos-postmerge-preview-main-20261208" ]; then
-      echo "PEOS P2: allow main-aligned Preview"
+    if [ "${VERCEL_ENV:-}" = "preview" ] \
+      && [ "${VERCEL_GIT_COMMIT_REF:-}" = "peos-postmerge-preview-main-20261208" ] \
+      && [ "${VERCEL_GIT_COMMIT_SHA:-}" = "9bcbfaa9e6d533157d86c74b9fe4665c5bb51204" ]; then
+      echo "PEOS P2: allow exact main-SHA Preview"
       exit 1
     fi
     echo "PEOS P2: skip non-authorized branch or environment"
