@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/peos-premerge58-live-e2e.yml'
       - 'scripts/e2e/premerge58-*'
+      - 'scripts/validation/agency-p2-runtime-pr58.py'
   workflow_dispatch:
     inputs:
       executor_sha:
@@ -56,8 +57,6 @@ jobs:
       - name: Test trusted controller without credentials
         run: |
           set -euo pipefail
-          python3 -m py_compile scripts/validation/agency-p2-runtime-pr58.py
-          python3 scripts/validation/agency-p2-runtime-pr58.py selftest
           python3 -m py_compile scripts/validation/agency-p2-runtime-pr58.py
           python3 scripts/validation/agency-p2-runtime-pr58.py selftest
           node --check scripts/e2e/premerge58-admission.mjs
