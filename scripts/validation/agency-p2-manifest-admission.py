@@ -28,16 +28,16 @@ def require(ok, code):
         raise Blocked(code)
 
 
-def git(*args, cwd=None):
-    return subprocess.check_output(["git", *args], stderr=subprocess.DEVNULL, timeout=45, cwd=cwd)
+def git(*args):
+    return subprocess.check_output(["git", *args], stderr=subprocess.DEVNULL, timeout=45)
 
 
-def tree(ref, cwd=None):
+def tree(ref):
     require(re.fullmatch(r"[0-9a-f]{40}", ref), "INVALID_COMMIT")
-    require(git("rev-parse", "--verify", ref + "^{commit}", cwd=cwd).decode().strip() == ref,
+    require(git("rev-parse", "--verify", ref + "^{commit}").decode().strip() == ref,
             "COMMIT_MISMATCH")
     entries = {}
-    for record in git("ls-tree", "-rz", "--full-tree", "-r", ref, cwd=cwd).split(b"\0"):
+    for record in git("ls-tree", "-rz", "--full-tree", "-r", ref).split(b"\0"):
         if not record:
             continue
         metadata, name = record.split(b"\t", 1)
@@ -174,20 +174,10 @@ def selftest():
     wrong = {**manifest, "0001": {**manifest["0001"], "sha256": "0" * 64}}
     reject(entries, blobs={**data, key: json.dumps(wrong).encode()})
     reject(entries, blobs={**data, key: b'[]'})
-    with tempfile.TemporaryDirectory() as tmp:
-        root = pathlib.Path(tmp)
-        subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
-        subprocess.run(["git", "config", "user.name", "PEOS selftest"], cwd=tmp, check=True)
-        subprocess.run(["git", "config", "user.email", "peos-selftest@example.invalid"], cwd=tmp, check=True)
-        (root / "db" / "migrations").mkdir(parents=True)
-        (root / "db" / "migrations.sha256.json").write_text("{}\\n")
-        (root / "db" / "migrations" / "0001_test.sql").write_text("-- synthetic\\n")
-        subprocess.run(["git", "add", "."], cwd=tmp, check=True)
-        subprocess.run(["git", "commit", "-m", "nested tree selftest"], cwd=tmp, check=True, stdout=subprocess.DEVNULL)
-        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp).decode().strip()
-        nested = tree(commit, cwd=tmp)
-        require("db/migrations.sha256.json" in nested and "db/migrations/0001_test.sql" in nested,
-                "SELFTEST_TREE_RECURSIVE")
+    current = git("rev-parse", "HEAD").decode().strip()
+    nested = tree(current)
+    require("db/migrations.sha256.json" in nested and "db/migrations/0001_foundation.sql" in nested,
+            "SELFTEST_TREE_RECURSIVE")
     print(json.dumps({"valid": 2, "rejected": rejected, "recursive_tree": "PASS"}))
 
 
