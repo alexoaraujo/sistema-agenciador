@@ -1,4 +1,5 @@
 import test from "node:test";
+import * as premerge56 from "../scripts/e2e/premerge56-binding.mjs";
 import assert from "node:assert/strict";
 import {bindingDigest,runtimeBindingDigest,verifyRequestBinding,project,branch,previewBranchOrigin,deploymentOrigin,dedicatedOrigin} from "../lib/postmerge-runtime-binding.mjs";
 const now=Date.parse("2026-12-07T11:00:00Z"),sha="a".repeat(40),endpoint="ep-synthetic-123",host=endpoint+".c-2.sa-east-1.aws.neon.tech",lease="2026-12-07T12:00:00Z";
@@ -29,4 +30,18 @@ test("dedicated origin requires system deployment URL, exact project and Preview
  for(const patch of [{VERCEL_ENV:"production"},{VERCEL_PROJECT_ID:"wrong"},{VERCEL_DEPLOYMENT_ID:undefined},{VERCEL_URL:undefined},{APP_BASE_URL:undefined}])assert.equal(dedicatedOrigin({...env,...patch}),null);
  assert.equal(bindingDigest({...profile,origin:branchAlias},now),null);
  assert.equal(previewBranchOrigin("https://sistema-agenciador-git-peos-postmerge-preview-aoa4.vercel.app"),null);
+});
+
+test("premerge56 binding matches the real isolated P2 project, branch alias and deployment origin",()=>{
+ assert.equal(premerge56.project,project);
+ assert.equal(premerge56.branch,branch);
+ assert.equal(premerge56.branchOrigin,branchAlias);
+ assert.equal(premerge56.deploymentOrigin(urlHost),profile.origin);
+ assert.equal(premerge56.deploymentOrigin(new URL(branchAlias).hostname),null);
+ assert.equal(premerge56.deploymentOrigin("sistema-agenciador-abc123456-aoa4.vercel.app"),null);
+ assert.equal(premerge56.dedicatedOrigin(env),profile.origin);
+ assert.equal(premerge56.dedicatedOrigin({...env,VERCEL_PROJECT_ID:"prj_nonexistent"}),null);
+ assert.equal(premerge56.dedicatedOrigin({...env,VERCEL_PROJECT_ID:"prj_3vdcS8oG8Hp0UGdbFt6fgWbbeiEP"}),null);
+ assert.equal(premerge56.dedicatedOrigin({...env,APP_BASE_URL:"https://sistema-agenciador-git-peos-postmerge-preview-aoa4.vercel.app"}),null);
+ assert.equal(premerge56.dedicatedOrigin({...env,VERCEL_URL:"sistema-agenciador-abc123456-aoa4.vercel.app"}),null);
 });
