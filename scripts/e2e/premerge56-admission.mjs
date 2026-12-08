@@ -32,7 +32,7 @@ function flat(t){
  return new Map(rows.map(x=>[x.path,[x.mode,x.type,x.sha].join(":")]));
 }
 function exactOverlay(base,head,merged,profile=manifest){
- need(profile.repository===repo&&profile.pr===58&&sha(profile.reviewed_head)&&profile.files.length===14&&new Set(profile.files.map(x=>x.path)).size===14&&profile.files.every(x=>x.mode==="100644"&&x.type==="blob"&&sha(x.sha)),"PREMERGE_MANIFEST_INVALID");
+ need(profile.repository===repo&&profile.pr===58&&sha(profile.reviewed_head)&&profile.files.length===15&&new Set(profile.files.map(x=>x.path)).size===15&&profile.files.every(x=>x.mode==="100644"&&x.type==="blob"&&sha(x.sha)),"PREMERGE_MANIFEST_INVALID");
  const expected=flat(base);
  for(const x of profile.files){const v=[x.mode,x.type,x.sha].join(":");need(expected.get(x.path)!==v,"PREMERGE_ALREADY_IN_BASE");expected.set(x.path,v)}
  for(const t of [head,merged]){const got=flat(t);need(got.size===expected.size&&[...expected].every(([k,v])=>got.get(k)===v),"PREMERGE_TREE_OVERLAY_REJECTED")}
@@ -51,6 +51,9 @@ function binding(e,completion=false,now=Date.now()){
  need(e.ENV_MAIN_SHA===e.EXECUTOR_SHA&&e.ENV_HEAD_SHA===e.CANDIDATE_HEAD&&e.ENV_APPROVED_SHA===e.APPROVED_SHA&&e.ENV_DEPLOYMENT_ID===e.DEPLOYMENT_ID&&e.APP_BASE_URL===branchOrigin,"PREMERGE_PROTECTED_PROFILE_REJECTED");
  const b=e.AGENCY_P2_BRANCH_ID,ep=e.AGENCY_P2_ENDPOINT_ID,l=e.AGENCY_P2_LEASE_EXPIRES_AT,end=Date.parse(l||"");
  need(/^br-[a-z0-9-]{8,60}$/.test(b||"")&&b!=="br-muddy-sound-b6kuslay"&&/^ep-[a-z0-9-]{8,60}$/.test(ep||"")&&ep!=="ep-fragrant-poetry-b69sk7pk"&&e.AGENCY_P2_DB_HOST===ep+".c-2.sa-east-1.aws.neon.tech"&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(l||"")&&Number.isFinite(end)&&new Date(end).toISOString()===l.replace("Z",".000Z")&&end-now>(completion?5:45)*60000&&end-now<=86400000,"PREMERGE_LEASE_REJECTED");
+}
+function aliasBinding(page,e){
+ need(e.APP_BASE_URL===branchOrigin&&Array.isArray(page?.aliases)&&!page.pagination?.next&&page.aliases.filter(x=>(typeof x==="string"?x:x?.alias)===new URL(branchOrigin).hostname).length===1,"PREMERGE_ALIAS_REJECTED");
 }
 function immutable(d,lookup,e){
  const origin=deploymentOrigin(d?.url);
@@ -93,8 +96,8 @@ async function github(e,protectedJob){
 async function vercel(e,completion){
  binding(e,completion);
  const q="?teamId="+team,read=p=>get("https://api.vercel.com"+p,e.VERCEL_READ_TOKEN);
- const [d,page,global]=await Promise.all([read("/v13/deployments/"+e.DEPLOYMENT_ID+q),read("/v9/projects/"+project+"/env"+q+"&gitBranch="+encodeURIComponent(branch)+"&decrypt=false"),read("/v9/projects/"+project+"/env"+q+"&decrypt=false")]);
- inventory(global);
+ const [d,aliases,page,global]=await Promise.all([read("/v13/deployments/"+e.DEPLOYMENT_ID+q),read("/v2/deployments/"+e.DEPLOYMENT_ID+"/aliases"+q),read("/v9/projects/"+project+"/env"+q+"&gitBranch="+encodeURIComponent(branch)+"&decrypt=false"),read("/v9/projects/"+project+"/env"+q+"&decrypt=false")]);
+ aliasBinding(aliases,e);inventory(global);
  need(deploymentOrigin(d.url),"PREMERGE_ORIGIN_REJECTED");
  const origin=immutable(d,await read("/v13/deployments/"+encodeURIComponent(d.url)+q),e);config(page,e);
  if(completion)need(e.BASE_URL===origin&&e.POSTMERGE_VERIFIED_ORIGIN===origin,"PREMERGE_ORIGIN_CHANGED");
@@ -105,9 +108,11 @@ function selftest(){
  const a="a".repeat(40),h="b".repeat(40),m="c".repeat(40),t="d".repeat(40),e={EXECUTOR_SHA:a,CANDIDATE_HEAD:h,APPROVED_SHA:m,CANDIDATE_TREE:t,GITHUB_SHA:a,GITHUB_WORKFLOW_SHA:a,GITHUB_REPOSITORY:repo,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/main",GITHUB_WORKFLOW_REF:repo+"/"+workflow+"@refs/heads/main",GITHUB_RUN_ATTEMPT:"1",GITHUB_ACTOR_ID:String(actor),GITHUB_ACTOR:owner,GITHUB_TRIGGERING_ACTOR:owner,GITHUB_RUN_ID:"42",CANDIDATE_PR:"premerge58",DEPLOYMENT_ID:"dpl_Test"};
  const p={number:58,state:"open",draft:true,merged:false,mergeable:true,base:{ref:"main",sha:a,repo:{full_name:repo}},head:{ref:candidateBranch,sha:h,repo:{full_name:repo}},merge_commit_sha:m},current={ref:"refs/heads/main",object:{sha:a}},commit={sha:m,tree:{sha:t},parents:[{sha:a},{sha:h}]},preview={ref:"refs/heads/"+branch,object:{sha:m}};
  const env={id:1,name:environment,can_admins_bypass:false,protection_rules:[{type:"branch_policy"},{type:"required_reviewers",prevent_self_review:false,reviewers:[{type:"User",reviewer:{id:actor}}]}],deployment_branch_policy:{custom_branch_policies:true,protected_branches:false}},pol={total_count:1,branch_policies:[{type:"branch",name:"main"}]},approvals=[{state:"approved",user:{id:actor,login:owner},environments:[{id:1,name:environment}]}],r={id:42,run_attempt:1,event:"workflow_dispatch",head_branch:"main",head_sha:a,path:workflow,repository:{full_name:repo},head_repository:{full_name:repo},actor:{id:actor},triggering_actor:{id:actor},status:"in_progress"};
- const base={truncated:false,tree:[{path:"README.md",type:"blob",mode:"100644",sha:a}]},merged={truncated:false,tree:[...base.tree,...manifest.files]},d={id:e.DEPLOYMENT_ID,url:"sistema-agenciador-abc123456-aoa4.vercel.app",projectId:project,target:null,readyState:"READY",meta:{githubCommitSha:m,githubCommitRef:branch}};
+ const base={truncated:false,tree:[{path:"README.md",type:"blob",mode:"100644",sha:a}]},merged={truncated:false,tree:[...base.tree,...manifest.files]},d={id:e.DEPLOYMENT_ID,url:"sistema-agenciador-peos-p2-abc123456-aoa4.vercel.app",projectId:project,target:null,readyState:"READY",meta:{githubCommitSha:m,githubCommitRef:branch}};
  inputs(e,a);refs(p,current,commit,e,preview);runIdentity(r,e);protection(env,pol,approvals);exactOverlay(base,merged,merged);assert.equal(immutable(d,d,e),"https://"+d.url);
+ const ae={APP_BASE_URL:branchOrigin},alias={aliases:[{alias:new URL(branchOrigin).hostname}]};aliasBinding(alias,ae);
  const bad=[()=>inputs({...e,GITHUB_REF:"refs/heads/other"},a),()=>refs({...p,head:{...p.head,ref:"audit/wrong-branch"}},current,commit,e),()=>refs({...p,base:{...p.base,ref:"audit/peos-pr54-hardening-validation-20261207"}},current,commit,e),()=>inputs({...e,GITHUB_RUN_ATTEMPT:"2"},a),()=>inputs(e,h),()=>refs({...p,number:54},current,commit,e),()=>refs({...p,draft:false},current,commit,e),()=>refs(p,{...current,object:{sha:h}},commit,e),()=>refs(p,current,{...commit,parents:[...commit.parents].reverse()},e),()=>refs(p,current,commit,e,{...preview,object:{sha:h}}),()=>runIdentity({...r,run_attempt:2},e),()=>runIdentity({...r,actor:{id:1}},e),()=>protection({...env,can_admins_bypass:true},pol),()=>protection(env,{...pol,branch_policies:[{type:"branch",name:"*"}]}),()=>protection(env,pol,[]),()=>protection(env,pol,[...approvals,...approvals]),()=>protection(env,pol,[{...approvals[0],state:"rejected"}]),()=>exactOverlay(base,{...merged,truncated:true},merged),()=>exactOverlay(base,{...merged,tree:merged.tree.slice(1)},merged),()=>exactOverlay(base,merged,{...merged,tree:[...merged.tree,{path:"extra",type:"blob",mode:"100644",sha:a}]}),()=>immutable(d,{...d,id:"dpl_Other"},e),()=>immutable({...d,url:new URL(branchOrigin).hostname},d,e),()=>immutable(d,{...d,target:"production"},e),()=>immutable(d,{...d,meta:{...d.meta,githubCommitSha:h}},e)];
+ bad.push(()=>aliasBinding({aliases:[]},ae),()=>aliasBinding({aliases:[{alias:"sistema-agenciador-git-peos-postmerge-preview-aoa4.vercel.app"}]},ae),()=>aliasBinding(alias,{APP_BASE_URL:"https://evil.example"}),()=>aliasBinding({...alias,pagination:{next:123}},ae),()=>aliasBinding({aliases:[...alias.aliases,...alias.aliases]},ae));
  const scoped={envs:[{key:"DATABASE_URL",gitBranch:branch,target:["preview"]}]};assert.equal(inventory(scoped).length,1);
  bad.push(()=>inventory({envs:[{key:"DATABASE_URL",gitBranch:null,target:["preview"]}]}),()=>inventory({envs:[{key:"ADMIN_TOKEN",gitBranch:branch,target:["preview"]}]}),()=>inventory({envs:[{key:"DATABASE_URL",gitBranch:branch,target:["preview","production"]}]}),()=>inventory({...scoped,pagination:{next:123}}),()=>inventory({envs:[...scoped.envs,...scoped.envs]}));
  for(const f of bad)assert.throws(f);
