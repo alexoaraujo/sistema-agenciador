@@ -7,7 +7,7 @@ const owner = "alexoaraujo";
 const actor = 325264809;
 const workflow = ".github/workflows/peos-premerge58-live-e2e.yml";
 const candidateBranch = "audit/peos-p2-project-adaptation-20261207";
-const context = "peos-protected-admission";
+const context = "auth0-neon-e2e";
 const marker = "PASS_PREMERGE58_E2E_AND_CLEANUP";
 const manifest = JSON.parse(readFileSync(new URL("./premerge58-manifest.json", import.meta.url), "utf8"));
 const ciNames = [
@@ -328,7 +328,7 @@ async function publish() {
   const created = await api("/statuses/" + e.CANDIDATE_HEAD, token, "POST", {
     state: "success",
     context,
-    description: "PR58 Live E2E and cleanup verified",
+    description: "PR58 Auth0 and Neon Live E2E plus cleanup verified",
     target_url: target,
   });
   const after = await api("/commits/" + e.CANDIDATE_HEAD + "/status?per_page=100", token);
