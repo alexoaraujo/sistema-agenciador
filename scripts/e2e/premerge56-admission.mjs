@@ -56,7 +56,7 @@ function projectIdentity(p){
  need(p?.id===project&&p?.name===projectName&&p?.accountId===team,"PREMERGE_PROJECT_IDENTITY_REJECTED");
 }
 function previewSettings(p){
- const normalize=x=>typeof x==="string"?x.trim().replace(/\\s+/g," ").replace(/\\s*([;{}])\\s*/g,"$1"):"";
+ const normalize=x=>typeof x==="string"?x.trim().replace(/\s+/g," ").replace(/\s*([;{}])\s*/g,"$1"):"";
  need(p?.productionBranch==="main"&&p?.previewDeploymentsDisabled===false&&normalize(p?.commandForIgnoringBuildStep)===normalize(previewBuildCommand)&&p?.ssoProtection?.deploymentType==="all","PREMERGE_PREVIEW_SETTINGS_REJECTED");
 }
 function aliasBinding(page,e){
