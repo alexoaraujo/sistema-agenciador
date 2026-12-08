@@ -134,7 +134,7 @@ function immutableOrigin(d, lookup, e) {
   return origin;
 }
 
-function variable(branchEnv, key, expected, typeCheck) {
+function variable(branchEnv, key, expected, typeCheck, mismatchCode) {
   const matches = branchEnv.filter(x =>
     x.key === key &&
     x.gitBranch === previewBranch &&
@@ -142,28 +142,61 @@ function variable(branchEnv, key, expected, typeCheck) {
     x.target[0] === "preview"
   );
   need(matches.length === 1, "MAIN_PREVIEW_VARIABLE_MISSING_OR_DUPLICATE_" + key);
-  if (expected !== undefined) need(matches[0].value === expected, "MAIN_PREVIEW_VARIABLE_VALUE_REJECTED_" + key);
+  if (expected !== undefined) {
+    need(matches[0].value === expected, mismatchCode || "MAIN_PREVIEW_VARIABLE_VALUE_REJECTED_" + key);
+  }
   if (typeCheck) need(typeCheck.includes(matches[0].type), "MAIN_PREVIEW_VARIABLE_TYPE_REJECTED_" + key);
   return matches[0];
 }
 
+function classifyOperationalApi(value) {
+  if (value === "false") return "API_DISABLED_AFTER_VALIDATION";
+  if (value === "true") return "LIVE_E2E_ENABLED";
+  need(false, "MAIN_PREVIEW_API_STATE_INVALID");
+}
+
+function classifyFailure(code) {
+  if (code === "HOLD_API_DISABLED_AFTER_VALIDATION") return "API_DISABLED_AFTER_VALIDATION";
+  if (code === "HOLD_PREVIEW_LEASE_BINDING_MISMATCH") return "PREVIEW_LEASE_BINDING_MISMATCH";
+  if (
+    code.startsWith("MAIN_PREVIEW_VARIABLE_") ||
+    code.startsWith("MAIN_PREVIEW_ENV_BINDING_") ||
+    code.startsWith("MAIN_NEON_LEASE_BINDING_")
+  ) return "PREVIEW_CONFIGURATION_MISMATCH";
+  return "TECHNICAL_FAILURE";
+}
+
 function configVariables(all, e) {
+  const api = variable(all, "AGENCY_OPERATIONAL_API_ENABLED", undefined, ["plain"]);
+  const apiState = classifyOperationalApi(api.value);
+  if (apiState === "API_DISABLED_AFTER_VALIDATION") {
+    console.log("PEOS_CLASSIFICATION: API_DISABLED_AFTER_VALIDATION");
+    need(false, "HOLD_API_DISABLED_AFTER_VALIDATION");
+  }
+
   for (const [key, value] of Object.entries({
     APP_BASE_URL: previewOrigin,
-    AGENCY_OPERATIONAL_API_ENABLED: "true",
     AGENCY_OPERATIONAL_APPROVED_SHA: e.APPROVED_SHA,
     AGENCY_OPERATIONAL_BRANCH_ID: e.AGENCY_P2_BRANCH_ID,
     AGENCY_OPERATIONAL_ENDPOINT_ID: e.AGENCY_P2_ENDPOINT_ID,
     AGENCY_OPERATIONAL_DB_HOST: e.AGENCY_P2_DB_HOST,
-    AGENCY_DB_HOST: e.AGENCY_P2_DB_HOST,
-    AGENCY_OPERATIONAL_LEASE_EXPIRES_AT: e.AGENCY_P2_LEASE_EXPIRES_AT
+    AGENCY_DB_HOST: e.AGENCY_P2_DB_HOST
   })) variable(all, key, value);
+
+  variable(
+    all,
+    "AGENCY_OPERATIONAL_LEASE_EXPIRES_AT",
+    e.AGENCY_P2_LEASE_EXPIRES_AT,
+    undefined,
+    "HOLD_PREVIEW_LEASE_BINDING_MISMATCH"
+  );
   variable(all, "AUTH0_DOMAIN", "web-sistema-agenciador.us.auth0.com");
   variable(all, "AUTH0_ISSUER", "https://web-sistema-agenciador.us.auth0.com/");
   variable(all, "AGENCY_OWNER_SUB");
   for (const key of ["AUTH0_CLIENT_ID", "AUTH0_CLIENT_SECRET", "AUTH0_SECRET", "DATABASE_URL"]) {
     variable(all, key, undefined, ["encrypted", "sensitive"]);
   }
+  console.log("PEOS_CLASSIFICATION: LIVE_E2E_ENABLED");
 }
 
 async function get(url, token, code, github = false) {
@@ -313,6 +346,7 @@ try {
   }
 } catch (error) {
   const code = /^[A-Z0-9_]{1,100}$/.test(error?.message || "") ? error.message : "MAIN_ADMISSION_VALIDATION_FAILED";
+  console.error("PEOS_CLASSIFICATION: " + classifyFailure(code));
   console.error("HOLD " + code);
   process.exitCode = 1;
 }
