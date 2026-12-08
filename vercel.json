@@ -1,4 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "peos/p2-isolated-controller-20261208": false,
+      "audit/peos-pr54-hardening-validation-20261207": false,
+      "peos-postmerge-preview": false
+    }
+  },
   "ignoreCommand": "if [ \"\u0024{VERCEL_ENV:-}\" = \"preview\" ]; then echo \"PEOS_HOLD: Preview deployment allowed\"; exit 1; else echo \"PEOS_HOLD: non-Preview deployment blocked (VERCEL_ENV=\u0024{VERCEL_ENV:-unset})\"; exit 0; fi"
 }
