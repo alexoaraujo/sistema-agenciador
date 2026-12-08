@@ -15,8 +15,9 @@ jobs:
           persist-credentials: false
       - name: Validate B2 environment provisioning helper
         run: |
-          bash -n scripts/admin/agency-b2-environments.sh
+          bash -n scripts/admin/agency-b2-environments.sh scripts/listar_gh_environments.sh
           bash scripts/admin/agency-b2-environments.sh --self-test
+          python3 scripts/validation/agency-gh-environment-inventory-test.py
       - run: python3 scripts/validation/agency-external-backup.py selftest
       - run: python3 scripts/validation/agency-b2-scope-test.py
       - name: Audit and exercise corrected PG19 and age with simulated B2
