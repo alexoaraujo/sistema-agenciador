@@ -216,12 +216,13 @@ async function vercel(e, completion = false) {
   deployment(d, aliases, e);
   need(Array.isArray(branchData.envs) && !branchData.pagination?.next, "MAIN_PREVIEW_ENV_INVENTORY_REJECTED");
   configVariables(branchData.envs, e);
-  const origin = immutableOrigin(d, await read("/v13/deployments/" + encodeURIComponent(d.url) + query), e);
+  const deploymentUrlOrigin = immutableOrigin(d, await read("/v13/deployments/" + encodeURIComponent(d.url) + query), e);
+  need(deploymentUrlOrigin !== null, "MAIN_IMMUTABLE_DEPLOYMENT_ORIGIN_REJECTED");
   if (completion) {
-    need(e.BASE_URL === origin && e.POSTMERGE_VERIFIED_ORIGIN === origin, "MAIN_IMMUTABLE_ORIGIN_CHANGED");
+    need(e.BASE_URL === previewOrigin && e.POSTMERGE_VERIFIED_ORIGIN === previewOrigin, "MAIN_IMMUTABLE_BRANCH_ORIGIN_CHANGED");
   } else {
     need(typeof e.GITHUB_ENV === "string" && e.GITHUB_ENV.length > 0, "MAIN_RUNNER_ENV_MISSING");
-    appendFileSync(e.GITHUB_ENV, "BASE_URL=" + origin + "\nPOSTMERGE_VERIFIED_ORIGIN=" + origin + "\n", { encoding: "utf8" });
+    appendFileSync(e.GITHUB_ENV, "BASE_URL=" + previewOrigin + "\nPOSTMERGE_VERIFIED_ORIGIN=" + previewOrigin + "\n", { encoding: "utf8" });
   }
   console.log("PASS_MAIN_EXACT_READY_PREVIEW_AND_BRANCH_SCOPED_ENVIRONMENT");
   console.log("PASS_MAIN_IMMUTABLE_DEPLOYMENT_ORIGIN");
