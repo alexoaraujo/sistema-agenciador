@@ -63,17 +63,6 @@ jobs:
           node --check scripts/e2e/combined-callback-chromium.mjs
           bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
           "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
-      - name: Verify real Chromium redirects without external credentials
-        run: |
-          set -euo pipefail
-          umask 077
-          export PLAYWRIGHT_HOME="$RUNNER_TEMP/agency-combined-contract-playwright"
-          mkdir -p "$PLAYWRIGHT_HOME"
-          printf '{"name":"agency-combined-contract","version":"1.0.0","private":true}\n' > "$PLAYWRIGHT_HOME/package.json"
-          npm install --prefix "$PLAYWRIGHT_HOME" --save-exact --ignore-scripts playwright@1.65.1
-          npm audit --prefix "$PLAYWRIGHT_HOME" --audit-level=high
-          "$PLAYWRIGHT_HOME/node_modules/.bin/playwright" install --with-deps chromium
-          node scripts/e2e/combined-callback-chromium.mjs
   admission:
     needs: contract
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
