@@ -132,7 +132,7 @@ jobs:
           assert "refs/heads/main" in workflow and "workflow_dispatch" in workflow
           assert "secrets.AGENCY_P2_RUNTIME_DATABASE_URL" in workflow
           assert "secrets.AGENCY_P2_NEON_METADATA_TOKEN" in workflow
-          for name in ("AGENCY_P2_BRANCH_ID", "AGENCY_P2_ENDPOINT_ID", "AGENCY_P2_DB_HOST", "AGENCY_P2_LEASE_EXPIRES_AT"):
+          for name in ("AGENCY_P2_NEON_PROJECT_ID", "AGENCY_P2_BRANCH_ID", "AGENCY_P2_ENDPOINT_ID", "AGENCY_P2_DB_HOST", "AGENCY_P2_LEASE_EXPIRES_AT"):
               assert f"vars.{name}" in workflow
           concurrency=Path(".github/workflows/agency-neon-concurrency.yml").read_text()
           assert "environment: AGENCY-P2-PreMerge-Probe" in concurrency
@@ -372,6 +372,7 @@ jobs:
           APPROVED_SHA: ${{ inputs.approved_sha }}
           AGENCY_P2_RUNTIME_DATABASE_URL: ${{ secrets.AGENCY_P2_RUNTIME_DATABASE_URL }}
           AGENCY_P2_NEON_METADATA_TOKEN: ${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}
+          AGENCY_P2_NEON_PROJECT_ID: ${{ vars.AGENCY_P2_NEON_PROJECT_ID }}
           AGENCY_P2_BRANCH_ID: ${{ vars.AGENCY_P2_BRANCH_ID }}
           AGENCY_P2_ENDPOINT_ID: ${{ vars.AGENCY_P2_ENDPOINT_ID }}
           AGENCY_P2_DB_HOST: ${{ vars.AGENCY_P2_DB_HOST }}

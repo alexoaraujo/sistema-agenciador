@@ -113,6 +113,7 @@ jobs:
       ENV_APPROVED_SHA: ${{ vars.AGENCY_E2E_APPROVED_SHA }}
       ENV_DEPLOYMENT_ID: ${{ vars.AGENCY_E2E_DEPLOYMENT_ID }}
       APP_BASE_URL: ${{ vars.APP_BASE_URL }}
+      AGENCY_P2_NEON_PROJECT_ID: ${{ vars.AGENCY_P2_NEON_PROJECT_ID }}
       AGENCY_P2_BRANCH_ID: ${{ vars.AGENCY_P2_BRANCH_ID }}
       AGENCY_P2_ENDPOINT_ID: ${{ vars.AGENCY_P2_ENDPOINT_ID }}
       AGENCY_P2_DB_HOST: ${{ vars.AGENCY_P2_DB_HOST }}
@@ -160,15 +161,15 @@ jobs:
           python3 - <<'PY'
           import datetime as dt, os, runpy
           m=runpy.run_path("scripts/validation/agency-p2-runtime.py")
-          keys=("AGENCY_P2_BRANCH_ID","AGENCY_P2_ENDPOINT_ID","AGENCY_P2_DB_HOST","AGENCY_P2_LEASE_EXPIRES_AT")
-          b,e,h,x=(os.environ.get(k,"") for k in keys)
+          keys=("AGENCY_P2_NEON_PROJECT_ID","AGENCY_P2_BRANCH_ID","AGENCY_P2_ENDPOINT_ID","AGENCY_P2_DB_HOST","AGENCY_P2_LEASE_EXPIRES_AT")
+          p,b,e,h,x=(os.environ.get(k,"") for k in keys)
           now=dt.datetime.now(dt.timezone.utc)
           try:
-              m["binding"](b,e,h,x,now)
+              m["binding"](p,b,e,h,x,now)
               m["require"](m["instant"](x)-now > dt.timedelta(minutes=45),"E2E_LEASE_TOO_SHORT")
               token=os.environ.get("AGENCY_P2_NEON_METADATA_TOKEN","")
               m["require"](bool(token),"NEON_TOKEN_MISSING")
-              m["attest"](b,e,h,x,token)
+              m["attest"](p,b,e,h,x,token)
           except Exception:
               raise SystemExit("BLOCKED_COMBINED_NEON_METADATA") from None
           print("PASS_PREMERGE56_NEON_LEASE_METADATA")
@@ -236,15 +237,15 @@ jobs:
           python3 - <<'PY'
           import datetime as dt, os, runpy
           m=runpy.run_path("scripts/validation/agency-p2-runtime.py")
-          keys=("AGENCY_P2_BRANCH_ID","AGENCY_P2_ENDPOINT_ID","AGENCY_P2_DB_HOST","AGENCY_P2_LEASE_EXPIRES_AT")
-          b,e,h,x=(os.environ.get(k,"") for k in keys)
+          keys=("AGENCY_P2_NEON_PROJECT_ID","AGENCY_P2_BRANCH_ID","AGENCY_P2_ENDPOINT_ID","AGENCY_P2_DB_HOST","AGENCY_P2_LEASE_EXPIRES_AT")
+          p,b,e,h,x=(os.environ.get(k,"") for k in keys)
           now=dt.datetime.now(dt.timezone.utc)
           try:
-              m["binding"](b,e,h,x,now)
+              m["binding"](p,b,e,h,x,now)
               m["require"](m["instant"](x)-now > dt.timedelta(minutes=5),"E2E_LEASE_TOO_SHORT")
               token=os.environ.get("AGENCY_P2_NEON_METADATA_TOKEN","")
               m["require"](bool(token),"NEON_TOKEN_MISSING")
-              m["attest"](b,e,h,x,token)
+              m["attest"](p,b,e,h,x,token)
           except Exception:
               raise SystemExit("BLOCKED_COMBINED_NEON_METADATA") from None
           print("PASS_PREMERGE56_NEON_POSTCHECK")
