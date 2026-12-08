@@ -283,7 +283,7 @@ ROLLBACK;"""
             require(remaining.returncode == 0 and not remaining.stdout.strip(), "CLIENT_CONTAINER_RESIDUE")
     require(not pathlib.Path(temp_dir).exists(), "ENV_FILE_RESIDUE")
 
-    checked("NEON_POSTCHECK", attest, branch, endpoint, host, expires, token)
+    checked("NEON_POSTCHECK", attest, PROJECT, branch, endpoint, host, expires, token)
     print("PASS_P2_DIRECT_TLS_PG19_RUNTIME_RLS_MANIFEST_READ_ONLY")
 
 def selftest():
