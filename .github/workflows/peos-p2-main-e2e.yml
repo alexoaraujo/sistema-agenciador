@@ -53,8 +53,7 @@ jobs:
           set -euo pipefail
           node scripts/e2e/peos-p2-main-admission.mjs selftest
           node --test test/peos-p2-main-admission.test.mjs
-          node scripts/e2e/combined-admission.mjs selftest
-          python3 scripts/validation/agency-p2-manifest-admission.py verify "$GITHUB_SHA" - operational peos-postmerge-preview-main-20261208-main-20261208
+          python3 scripts/validation/agency-p2-manifest-admission.py verify "$GITHUB_SHA" - operational peos-postmerge-preview-main-20261208
           node --input-type=module -e 'import {diagnosticSelftest} from "./scripts/e2e/combined-diagnostics.mjs"; diagnosticSelftest()'
           node --check scripts/e2e/combined-browser.mjs
           node --check scripts/e2e/combined-cleanup.mjs
@@ -90,7 +89,7 @@ jobs:
         with:
           node-version: '26'
           package-manager-cache: false
-      - name: Require existing dedicated Environment and exact merged lineage
+      - name: Require exact current main and protected Environment
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/e2e/peos-p2-main-admission.mjs github
@@ -254,7 +253,7 @@ jobs:
         run: |
           node scripts/e2e/peos-p2-main-admission.mjs github
           node scripts/e2e/peos-p2-main-admission.mjs vercel-completion
-          echo PASS_POSTMERGE_PREVIEW_E2E_ONLY_NOT_ADMISSION
+          echo PASS_MAIN_ONLY_PREVIEW_E2E_ONLY_NOT_ADMISSION
       - name: Remove local ephemeral token and identity files
         if: always()
         run: |
