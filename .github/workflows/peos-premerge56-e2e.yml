@@ -57,6 +57,7 @@ jobs:
           set -euo pipefail
           node scripts/e2e/premerge56-admission.mjs selftest
           node --check scripts/e2e/premerge56-browser.mjs
+          node scripts/e2e/premerge56-browser.mjs --scope-selftest
           node --check scripts/e2e/premerge56-binding.mjs
           node --check scripts/e2e/combined-cleanup.mjs
           bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
