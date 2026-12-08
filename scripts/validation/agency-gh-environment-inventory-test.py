@@ -21,17 +21,17 @@ class InventorySafetyTest(unittest.TestCase):
             gh.write_text(
                 """#!/usr/bin/env bash
 set -euo pipefail
-printf '%s\\n' "$*" >> "$GH_CALL_LOG"
+echo "$*" >> "$GH_CALL_LOG"
 case "$1 $2" in
   "auth status") exit 0 ;;
   "api --paginate")
-    printf 'AGENCY-Backup-Custody\\nAGENCY-B2-Readback\\n'
+    printf 'AGENCY-Backup-Custody\nAGENCY-B2-Readback\n'
     ;;
   "variable list")
-    printf 'APP_BASE_URL\\t2026-12-07T00:00:00Z\\n'
+    printf 'APP_BASE_URL\t2026-12-07T00:00:00Z\n'
     ;;
   "secret list")
-    printf 'AUTH0_SECRET\\t2026-12-07T00:00:00Z\\n'
+    printf 'AUTH0_SECRET\t2026-12-07T00:00:00Z\n'
     ;;
   *)
     echo "UNEXPECTED_GH_COMMAND" >&2
