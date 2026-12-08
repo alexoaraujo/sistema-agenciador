@@ -32,7 +32,7 @@ function flat(t){
  return new Map(rows.map(x=>[x.path,[x.mode,x.type,x.sha].join(":")]));
 }
 function exactOverlay(base,head,merged,profile=manifest){
- need(profile.repository===repo&&profile.pr===58&&sha(profile.reviewed_head)&&profile.files.length===17&&new Set(profile.files.map(x=>x.path)).size===15&&profile.files.every(x=>x.mode==="100644"&&x.type==="blob"&&sha(x.sha)),"PREMERGE_MANIFEST_INVALID");
+ need(profile.repository===repo&&profile.pr===58&&sha(profile.reviewed_head)&&profile.files.length===17&&new Set(profile.files.map(x=>x.path)).size===17&&profile.files.every(x=>x.mode==="100644"&&x.type==="blob"&&sha(x.sha)),"PREMERGE_MANIFEST_INVALID");
  const expected=flat(base);
  for(const x of profile.files){const v=[x.mode,x.type,x.sha].join(":");need(expected.get(x.path)!==v,"PREMERGE_ALREADY_IN_BASE");expected.set(x.path,v)}
  for(const t of [head,merged]){const got=flat(t);need(got.size===expected.size&&[...expected].every(([k,v])=>got.get(k)===v),"PREMERGE_TREE_OVERLAY_REJECTED")}
