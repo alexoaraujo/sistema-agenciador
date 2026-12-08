@@ -2,7 +2,7 @@ name: PEOS trusted premerge PR58 (E2E only, not admission)
 on:
   pull_request:
     paths:
-      - '.github/workflows/peos-premerge58-e2e.yml'
+      - '.github/workflows/peos-premerge56-e2e.yml'
       - 'scripts/e2e/premerge56-*'
   workflow_dispatch:
     inputs:
