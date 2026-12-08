@@ -20,7 +20,7 @@ jobs:
       - run: python3 scripts/admin/agency-p2-runtime-environment.py selftest
       - run: python3 scripts/validation/agency-external-backup.py selftest
       - run: python3 scripts/validation/agency-b2-scope-test.py
-      - run: docker run --rm --network none amazon/aws-cli@sha256:1f09692d3f91a0f41f76c286329fd5ca424b41b586b1853b4206414fb9ca4ac3 --version
+      - run: docker run --rm --network none amazon/aws-cli@sha256:79d2d254422e8fb753fc8b7622effe5f3a79fc5a47706bd5c1c10bbf0d1a4a7b --version
       - run: |
           bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
           "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
