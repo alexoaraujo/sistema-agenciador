@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/peos-p2-main-e2e.yml'
       - 'scripts/e2e/peos-p2-main-admission.mjs'
+      - 'test/peos-p2-main-admission.test.mjs'
       - 'scripts/e2e/combined-browser.mjs'
       - 'scripts/e2e/combined-candidates.mjs'
       - 'scripts/e2e/combined-cleanup.mjs'
