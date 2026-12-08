@@ -1,7 +1,7 @@
 {
   "repository": "alexoaraujo/sistema-agenciador",
   "pr": 58,
-  "reviewed_head": "1d7af21ad116ff8e833f243cc9c0273abde832a2",
+  "reviewed_head": "6628a8e8a4310611fb41a320e37ab7a312244b6d",
   "files": [
     {
       "path": ".github/workflows/peos-postmerge-e2e.yml",
@@ -49,13 +49,25 @@
       "path": "scripts/e2e/combined-candidates.mjs",
       "mode": "100644",
       "type": "blob",
-      "sha": "7b376e9485fd3f05c97e21242bb720214f070b07"
+      "sha": "904876db1c1279ef8386ee0ac26f68aca0d240da"
     },
     {
       "path": "scripts/e2e/postmerge-admission.mjs",
       "mode": "100644",
       "type": "blob",
       "sha": "f4c4a7a35d77517680d4c5e31240e23b350cf3b6"
+    },
+    {
+      "path": "scripts/e2e/premerge56-admission.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0bec8fdbecf0f96e2e0a8b69f6a7a1de5ecddd45"
+    },
+    {
+      "path": "scripts/e2e/premerge56-binding.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "820159621acde0082ec943c63e3804dd060f5ebf"
     },
     {
       "path": "scripts/validation/agency-p2-custody.py",
@@ -91,7 +103,7 @@
       "path": "test/postmerge-runtime-binding.test.mjs",
       "mode": "100644",
       "type": "blob",
-      "sha": "b6960a6b00699ad314ff091f80d8aae831ea9bd2"
+      "sha": "f8106734201a3504002756d85a3075c3443f5f84"
     }
   ]
 }
