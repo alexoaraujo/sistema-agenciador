@@ -50,7 +50,7 @@ function ci(page,e){
 function binding(e,completion=false,now=Date.now()){
  need(e.ENV_MAIN_SHA===e.EXECUTOR_SHA&&e.ENV_HEAD_SHA===e.CANDIDATE_HEAD&&e.ENV_APPROVED_SHA===e.APPROVED_SHA&&e.ENV_DEPLOYMENT_ID===e.DEPLOYMENT_ID&&e.APP_BASE_URL===branchOrigin,"PREMERGE_PROTECTED_PROFILE_REJECTED");
  const np=e.AGENCY_P2_NEON_PROJECT_ID,b=e.AGENCY_P2_BRANCH_ID,ep=e.AGENCY_P2_ENDPOINT_ID,l=e.AGENCY_P2_LEASE_EXPIRES_AT,end=Date.parse(l||"");
- need(np===neonProject&&b===neonBranch&&ep===neonEndpoint&&e.AGENCY_P2_DB_HOST===neonHost&&/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$/.test(l||"")&&Number.isFinite(end)&&new Date(end).toISOString()===l.replace("Z",".000Z")&&end-now>(completion?5:45)*60000&&end-now<=86400000,"PREMERGE_LEASE_REJECTED");
+ need(np===neonProject&&b===neonBranch&&ep===neonEndpoint&&e.AGENCY_P2_DB_HOST===neonHost&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(l||"")&&Number.isFinite(end)&&new Date(end).toISOString()===l.replace("Z",".000Z")&&end-now>(completion?5:45)*60000&&end-now<=86400000,"PREMERGE_LEASE_REJECTED");
 }
 function projectIdentity(p){
  need(p?.id===project&&p?.name===projectName&&p?.accountId===team,"PREMERGE_PROJECT_IDENTITY_REJECTED");
