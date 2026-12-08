@@ -196,7 +196,6 @@ function configVariables(all, e) {
   for (const key of ["AUTH0_CLIENT_ID", "AUTH0_CLIENT_SECRET", "AUTH0_SECRET", "DATABASE_URL"]) {
     variable(all, key, undefined, ["encrypted", "sensitive"]);
   }
-  console.log("PEOS_CLASSIFICATION: LIVE_E2E_ENABLED");
 }
 
 async function get(url, token, code, github = false) {
@@ -257,6 +256,7 @@ async function vercel(e, completion = false) {
     need(typeof e.GITHUB_ENV === "string" && e.GITHUB_ENV.length > 0, "MAIN_RUNNER_ENV_MISSING");
     appendFileSync(e.GITHUB_ENV, "BASE_URL=" + previewOrigin + "\nPOSTMERGE_VERIFIED_ORIGIN=" + previewOrigin + "\n", { encoding: "utf8" });
   }
+  console.log("PEOS_CLASSIFICATION: LIVE_E2E_ENABLED");
   console.log("PASS_MAIN_EXACT_READY_PREVIEW_AND_BRANCH_SCOPED_ENVIRONMENT");
   console.log("PASS_MAIN_IMMUTABLE_DEPLOYMENT_ORIGIN");
 }
