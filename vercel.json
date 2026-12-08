@@ -1,4 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "ignoreCommand": "if [ \"\u0024{VERCEL_ENV:-}\" = \"preview\" ]; then echo \"PEOS_HOLD: Preview deployment allowed\"; exit 1; else echo \"PEOS_HOLD: non-Preview deployment blocked (VERCEL_ENV=\u0024{VERCEL_ENV:-unset})\"; exit 0; fi"
+  "ignoreCommand": "bash scripts/vercel/ignore-build-step.sh"
 }
