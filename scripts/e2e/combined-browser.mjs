@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { attachCallbackBoundary } from "./combined-callback.mjs";
-import { safeDiagnostic } from "./combined-diagnostics.mjs";
+import { assertOperationalHttpStatus, safeDiagnostic } from "./combined-diagnostics.mjs";
 import { reviewedCandidate } from "./combined-candidates.mjs";
 
 const required = [
@@ -219,7 +219,7 @@ async function operationalRequest(context, method, path, payload, expected, labe
     new URL(path, base).href,
     options,
   );
-  assert.equal(response.status(), expected, label + ": unexpected HTTP status");
+  assertOperationalHttpStatus(response.status(), expected);
   return response.json();
 }
 
