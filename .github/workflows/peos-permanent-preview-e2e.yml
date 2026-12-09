@@ -1,0 +1,121 @@
+name: PEOS permanent Preview E2E configuration preflight
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/peos-permanent-preview-e2e.yml'
+      - 'scripts/e2e/permanent-e2e-*.mjs'
+      - 'scripts/e2e/permanent-probe-*.mjs'
+      - 'scripts/e2e/permanent-neon-contract.mjs'
+      - 'scripts/validation/peos-permanent-e2e-*.py'
+      - 'test/peos-permanent-*.test.mjs'
+  workflow_dispatch:
+    inputs:
+      approved_main_sha:
+        description: Exact reviewed main executor SHA
+        required: true
+        type: string
+      candidate_sha:
+        description: Exact permanent Preview SHA
+        required: true
+        type: string
+      deployment_id:
+        description: Exact E2E deployment ID
+        required: true
+        type: string
+      probe_deployment_id:
+        description: Exact previous Probe deployment ID
+        required: true
+        type: string
+      probe_run_id:
+        description: Successful protected Probe run ID
+        required: true
+        type: string
+      probe_run_attempt:
+        description: Successful protected Probe attempt
+        required: true
+        type: string
+      probe_receipt_sha256:
+        description: Independent Probe receipt SHA-256
+        required: true
+        type: string
+      auth0_client_id_sha256:
+        description: Approved dedicated Auth0 client ID SHA-256
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: peos-permanent-preview-e2e-${{ github.event_name == 'workflow_dispatch' && 'protected' || github.ref }}
+  cancel-in-progress: false
+env:
+  APPROVED_MAIN_SHA: ${{ inputs.approved_main_sha }}
+  CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+  DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+  PROBE_DEPLOYMENT_ID: ${{ inputs.probe_deployment_id }}
+  PROBE_RUN_ID: ${{ inputs.probe_run_id }}
+  PROBE_RUN_ATTEMPT: ${{ inputs.probe_run_attempt }}
+  PROBE_RECEIPT_SHA256: ${{ inputs.probe_receipt_sha256 }}
+  AUTH0_CLIENT_ID_SHA256: ${{ inputs.auth0_client_id_sha256 }}
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Reject mismatched dispatch before protected credentials
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          node --input-type=module <<'NODE'
+          import {verifyPreparedE2EDispatch} from "./scripts/e2e/permanent-e2e-executor.mjs";
+          verifyPreparedE2EDispatch();
+          NODE
+      - name: Verify offline contracts
+        run: node --test test/peos-permanent-e2e-*.test.mjs
+  protected-configuration:
+    needs: contract
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_main_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: AGENCY-P2-Permanent-Preview-E2E
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Verify configuration and immutable prerequisite evidence only
+        env:
+          PEOS_GITHUB_READ_TOKEN: ${{ secrets.PEOS_GITHUB_READ_TOKEN }}
+          VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
+          AGENCY_P2_NEON_METADATA_TOKEN: ${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}
+          PEOS_RUNTIME_ATTESTATION_KEY: ${{ secrets.PEOS_RUNTIME_ATTESTATION_KEY }}
+          PEOS_PERMANENT_E2E_AUTHORIZATION: ${{ vars.PEOS_PERMANENT_E2E_AUTHORIZATION }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {runPreparedE2EPreflight} from "./scripts/e2e/permanent-e2e-executor.mjs";
+          try {
+            const r=await runPreparedE2EPreflight();
+            if(r.result!=="PASS_E2E_PROTECTED_CONFIGURATION_ONLY" || r.liveExecutionAuthorized!==false)throw Error("HOLD");
+            console.log("PASS_E2E_PROTECTED_CONFIGURATION_ONLY");
+          } catch {
+            console.error("HOLD_E2E_PROTECTED_CONFIGURATION");
+            process.exitCode=1;
+          }
+          NODE
+      - name: Explicitly block operational E2E until complete executor is reviewed
+        run: |
+          echo HOLD_E2E_LIVE_EXECUTOR_NOT_INSTALLED
+          exit 1
