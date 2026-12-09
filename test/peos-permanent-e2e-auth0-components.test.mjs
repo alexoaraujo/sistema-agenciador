@@ -79,3 +79,19 @@ test("guard revogado durante aquisição do token bloqueia envio após intençã
  await assert.rejects(exercisePermanentCrud(f.ctx,f.options),/HOLD_PERMANENT_CRUD_OR_CLEANUP/);
  assert.equal(f.calls.length,0);assert.deepEqual(f.journal.map(v=>v.phase),["CREATE_INTENT"]);
 });
+
+test("falha de custódia do ID impede cleanup de toda cadeia dependente",async()=>{
+ const f=fixture(),record=f.options.journal;
+ f.options.journal=async v=>{if(v.phase==="CREATED"&&v.resource==="vehicles")throw Error("synthetic custody loss");return record(v)};
+ await assert.rejects(exercisePermanentCrud(f.ctx,f.options),/HOLD_PERMANENT_CRUD_OR_CLEANUP/);
+ assert.deepEqual(f.calls.filter(c=>c[1]==="POST"&&!c[2]).map(c=>c[0]),["companies","drivers","vehicles"]);
+ assert.equal(f.calls.filter(c=>c[1]==="DELETE").length,0);
+ assert.equal(f.journal.at(-1).phase,"CREATE_INTENT");assert.equal(f.journal.at(-1).resource,"vehicles");
+});
+test("perda do checkpoint de archive impede exclusões ancestrais e retries",async()=>{
+ const f=fixture(),record=f.options.journal;
+ f.options.journal=async v=>{if(v.phase==="ARCHIVED_OR_CANCELLED"&&v.resource==="freights")throw Error("synthetic custody loss");return record(v)};
+ await assert.rejects(exercisePermanentCrud(f.ctx,f.options),/HOLD_PERMANENT_CRUD_OR_CLEANUP/);
+ assert.deepEqual(f.calls.filter(c=>c[1]==="DELETE").map(c=>c[0]),["freights"]);
+ assert.equal(f.journal.length,10);
+});
