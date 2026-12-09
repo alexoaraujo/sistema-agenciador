@@ -49,10 +49,13 @@ export function verifyProbePrerequisite(r,x,now){
 
 // Recebe exclusivamente metadados verificados de um deployment imutável,
 // nunca o inventário atual do painel como substituto do snapshot de build.
+export function expectedE2EBindings(x,authorization){
+ const host=e2eScope.neonEndpoint+".c-2.sa-east-1.aws.neon.tech";
+ return Object.freeze({PEOS_PREVIEW_BUILD_APPROVED_SHA:x.candidate,AGENCY_OPERATIONAL_APPROVED_SHA:x.candidate,AGENCY_RUNTIME_PROFILE:"permanent-preview",AGENCY_OPERATIONAL_API_ENABLED:"true",AGENCY_OPERATIONAL_BRANCH_ID:e2eScope.neonBranch,AGENCY_OPERATIONAL_ENDPOINT_ID:e2eScope.neonEndpoint,AGENCY_DB_HOST:host,AGENCY_OPERATIONAL_DB_HOST:host,APP_BASE_URL:"https://"+e2eScope.alias,AGENCY_OPERATIONAL_AUTHORIZATION_ISSUED_AT:authorization.issuedAt,AGENCY_OPERATIONAL_LEASE_EXPIRES_AT:authorization.expiresAt});
+}
 export function verifyE2EDeployment(d,x,authorization,now){
  need(d?.id===x.deployment&&d.projectId===e2eScope.project&&d.readyState==="READY"&&(d.target===null||d.target==="preview")&&d.meta?.githubCommitSha===x.candidate&&d.meta?.githubCommitRef==="preview"&&d.meta?.githubOrg==="alexoaraujo"&&d.meta?.githubRepo==="sistema-agenciador"&&Array.isArray(d.aliases)&&d.aliases.includes(e2eScope.alias),"E2E_DEPLOYMENT_REJECTED");
- const b=d.buildBindings,host=e2eScope.neonEndpoint+".c-2.sa-east-1.aws.neon.tech";
- const expected={PEOS_PREVIEW_BUILD_APPROVED_SHA:x.candidate,AGENCY_OPERATIONAL_APPROVED_SHA:x.candidate,AGENCY_RUNTIME_PROFILE:"permanent-preview",AGENCY_OPERATIONAL_API_ENABLED:"true",AGENCY_OPERATIONAL_BRANCH_ID:e2eScope.neonBranch,AGENCY_OPERATIONAL_ENDPOINT_ID:e2eScope.neonEndpoint,AGENCY_DB_HOST:host,AGENCY_OPERATIONAL_DB_HOST:host,APP_BASE_URL:"https://"+e2eScope.alias,AGENCY_OPERATIONAL_AUTHORIZATION_ISSUED_AT:authorization.issuedAt,AGENCY_OPERATIONAL_LEASE_EXPIRES_AT:authorization.expiresAt};
+ const b=d.buildBindings,expected=expectedE2EBindings(x,authorization);
  need(exact(b,Object.keys(expected))&&Object.entries(expected).every(([k,v])=>b[k]===v),"E2E_BUILD_BINDING_REJECTED");
  need(Number.isFinite(now)&&time(authorization.issuedAt)<=now&&time(authorization.expiresAt)-now>600000&&time(authorization.expiresAt)-time(authorization.issuedAt)<=3600000,"E2E_BUILD_TIME_REJECTED");
  return Object.freeze({result:"PASS_E2E_DEPLOYMENT_SHAPE_ONLY",operationalAdmission:"NOT_ATTESTED"});

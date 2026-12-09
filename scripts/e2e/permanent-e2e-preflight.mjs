@@ -4,6 +4,7 @@ import {e2eScope as s,verifyE2EExecutor,verifyE2EAuthorization} from "./permanen
 import {verifyProtection} from "./permanent-probe-admission.mjs";
 import {verifyPermanentNeonReadback} from "./permanent-neon-contract.mjs";
 import {recoverProbeReceipt} from "./permanent-probe-artifact.mjs";
+import {readRuntimeAttestation} from "./permanent-e2e-runtime-readback.mjs";
 const KEY="PEOS_PERMANENT_E2E_AUTHORIZATION";
 const TEAM="team_oZwyOnhX8Gfx4JNflFubUelo";
 const need=(v,reason)=>{if(!v)throw Error(reason)};
@@ -62,10 +63,15 @@ export async function readE2EPrerequisites(e,checkout,x,{fetcher=fetch,clock=Dat
   need(receipt.result==="PASS_PROBE_RECEIPT_ARTIFACT_RECOVERY_ONLY"&&receipt.operationalAdmission==="NOT_ATTESTED","E2E_PROBE_RECEIPT_REJECTED");
   const after=await snapshot(e,x,raw,fetcher,clock);
   need(first.origin===after.origin,"E2E_DEPLOYMENT_CHANGED");
+  const authorization=verifyE2EAuthorization(raw,e[KEY],x,clock());
+  // Sem chave dedicada, a evidência continua indisponível; não consultar a rota.
+  if(!e.PEOS_RUNTIME_ATTESTATION_KEY)return Object.freeze({result:"HOLD_E2E_IMMUTABLE_BINDINGS_UNATTESTED",identity:"PASS",probeReceipt:"PASS",artifactId:receipt.artifactId,operationalAdmission:"NOT_ATTESTED",liveExecutionAuthorized:false});
+  const attestation=await readRuntimeAttestation(e,x,after.origin,authorization,{fetcher,clock});
+  need(attestation.result==="PASS_RUNTIME_CONFIGURATION_ATTESTATION_ONLY","E2E_ATTESTATION_REJECTED");
+  const final=await snapshot(e,x,raw,fetcher,clock);
+  need(final.origin===after.origin,"E2E_DEPLOYMENT_CHANGED");
   verifyE2EAuthorization(raw,e[KEY],x,clock());
-  // O GET de deployment não fornece snapshot confiável dos valores de runtime
-  // neste conector. Não aceitar buildBindings fornecido pelo operador, meta
-  // arbitrário, inventário atual ou status READY como substituto da evidência.
-  return Object.freeze({result:"HOLD_E2E_IMMUTABLE_BINDINGS_UNATTESTED",identity:"PASS",probeReceipt:"PASS",artifactId:receipt.artifactId,operationalAdmission:"NOT_ATTESTED",liveExecutionAuthorized:false});
+  // A prova HMAC não substitui validação administrativa Auth0 e demais gates.
+  return Object.freeze({result:"PASS_E2E_PREREQUISITES_CONFIGURATION_ONLY",identity:"PASS",probeReceipt:"PASS",runtimeConfiguration:"PASS",artifactId:receipt.artifactId,operationalAdmission:"NOT_ATTESTED",liveExecutionAuthorized:false});
  }catch{throw Error("HOLD_PERMANENT_E2E_PREFLIGHT")}
 }
