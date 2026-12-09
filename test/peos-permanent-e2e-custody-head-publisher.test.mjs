@@ -17,6 +17,7 @@ const head={nextSeq:1,manifestSha256,reference:{key:journalObjectKey(x,1,manifes
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),"peos-publisher-"));await chmod(root,0o700);t.after(()=>rm(root,{recursive:true,force:true}));
  initializeCustodyLedger(root);let ledger=openCustodyLedger(root);t.after(()=>ledger.close());
+ ledger.reserveUpload(x,null,{nextSeq:head.nextSeq,manifestSha256:head.manifestSha256,key:head.reference.key,ciphertextSha256:head.reference.ciphertextSha256,ciphertextSize:head.reference.ciphertextSize});
  const {publicKey,privateKey}=generateKeyPairSync("ed25519");
  const principal=Object.freeze({synthetic:true});
  let authorized=true,validObject=true,checks=0;
