@@ -1,7 +1,8 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {verifyNaturalSessionExpiry} from "../scripts/e2e/permanent-e2e-auth0-browser.mjs";
-import {verifyFixtureAudit,exercisePermanentCrud} from "../scripts/e2e/permanent-e2e-crud.mjs";
+import {verifyFixtureAudit,exercisePermanentCrud,exerciseRenewablePermanentCrud} from "../scripts/e2e/permanent-e2e-crud.mjs";
+import {createRenewableOwnerSession} from "../scripts/e2e/permanent-e2e-owner-renewal.mjs";
 import {resources} from "../scripts/e2e/permanent-e2e-contract.mjs";
 const now=Date.parse("2026-12-09T18:20:00Z"),owner="synthetic|owner";
 const uuid=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
@@ -35,3 +36,46 @@ function fixture(fail=false){
 }
 test("CRUD das cinco APIs, journal e limpeza reversa",async()=>{const f=fixture();const r=await exercisePermanentCrud(f.ctx,f.options);assert.equal(r.fixtureCleanup,"PASS");assert.equal(r.liveExecutionAuthorized,false);assert.deepEqual(f.calls.filter(c=>c[1]==="DELETE").map(c=>c[0]),[...resources].reverse());assert.equal(f.journal.length,15)});
 test("falha de atualização exige limpeza e não aprova",async()=>{const f=fixture(true);await assert.rejects(exercisePermanentCrud(f.ctx,f.options),/HOLD_PERMANENT_CRUD_OR_CLEANUP/);assert.deepEqual(f.calls.filter(c=>c[1]==="DELETE").map(c=>c[0]),["loads","vehicles","drivers","companies"])});
+
+test("CRUD integrado renova sessão antes da próxima operação e mantém sequência sem retry",async()=>{
+ const f=fixture(),contexts=[],used=[];let logins=0,probes=0;
+ const browser={newContext:async()=>{
+  const c={closed:false,request:{fetch:async(url,o)=>{
+   assert.equal(c.closed,false);
+   if(new URL(url).pathname==="/api/private/authorization"){
+    assert.equal(o.method,"GET");probes++;
+    return {url:()=>url,status:()=>probes===3?401:200,dispose:async()=>{}};
+   }
+   used.push(c);return f.ctx.request.fetch(url,o);
+  }},close:async()=>{c.closed=true}};
+  contexts.push(c);return c;
+ }};
+ const session=createRenewableOwnerSession(browser,{guard:f.options.guard,getToken:f.options.getToken,establish:async()=>{},login:async()=>{logins++}});
+ try{
+  const r=await exerciseRenewablePermanentCrud(session,f.options);
+  assert.equal(r.fixtureCleanup,"PASS");assert.equal(r.liveExecutionAuthorized,false);
+  assert.equal(logins,2);assert.equal(contexts.length,2);assert.equal(contexts[0].closed,true);
+  assert.equal(used[0],contexts[0]);assert.equal(used[1],contexts[0]);assert.equal(used[2],contexts[1]);
+  assert.equal(f.calls.filter(c=>c[1]==="POST"&&!c[2]).length,5);
+  assert.equal(f.calls.filter(c=>c[1]==="PUT").length,5);
+  assert.deepEqual(f.calls.filter(c=>c[1]==="DELETE").map(c=>c[0]),[...resources].reverse());
+  assert.equal(f.journal.length,15);
+ }finally{await session.close()}
+ assert.ok(contexts.every(c=>c.closed));
+});
+test("401 após POST não permite renovar e repetir criação ambígua",async()=>{
+ const f=fixture(),original=f.ctx.request.fetch;
+ f.ctx.request.fetch=async(url,o)=>{const r=await original(url,o);return o.method==="POST"?{...r,status:()=>401}:r};
+ let ensured=0;
+ const session={ensure:async()=>{ensured++;return f.ctx},close:async()=>{}};
+ await assert.rejects(exerciseRenewablePermanentCrud(session,f.options),/HOLD_PERMANENT_CRUD_OR_CLEANUP/);
+ assert.equal(ensured,1);assert.equal(f.calls.length,1);assert.equal(f.calls[0][1],"POST");
+ assert.deepEqual(f.journal.map(v=>v.phase),["CREATE_INTENT"]);
+});
+test("guard revogado durante aquisição do token bloqueia envio após intenção",async()=>{
+ const f=fixture();let revoked=false;
+ f.options.guard=async()=>{if(revoked)throw Error("synthetic revoked")};
+ f.options.getToken=async()=>{revoked=true;return "synthetic-token"};
+ await assert.rejects(exercisePermanentCrud(f.ctx,f.options),/HOLD_PERMANENT_CRUD_OR_CLEANUP/);
+ assert.equal(f.calls.length,0);assert.deepEqual(f.journal.map(v=>v.phase),["CREATE_INTENT"]);
+});
