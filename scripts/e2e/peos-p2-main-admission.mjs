@@ -149,14 +149,15 @@ function variable(branchEnv, key, expected, typeCheck, mismatchCode) {
   return matches[0];
 }
 
+// O valor false comprova apenas que a API está desativada, não uma validação anterior.
 function classifyOperationalApi(value) {
-  if (value === "false") return "API_DISABLED_AFTER_VALIDATION";
+  if (value === "false") return "API_DISABLED";
   if (value === "true") return "LIVE_E2E_ENABLED";
   need(false, "MAIN_PREVIEW_API_STATE_INVALID");
 }
 
 function classifyFailure(code) {
-  if (code === "HOLD_API_DISABLED_AFTER_VALIDATION") return "API_DISABLED_AFTER_VALIDATION";
+  if (code === "HOLD_API_DISABLED") return "API_DISABLED";
   if (code === "HOLD_PREVIEW_LEASE_BINDING_MISMATCH") return "PREVIEW_LEASE_BINDING_MISMATCH";
   if (
     code === "MAIN_PREVIEW_API_STATE_INVALID" ||
@@ -170,8 +171,8 @@ function classifyFailure(code) {
 function configVariables(all, e) {
   const api = variable(all, "AGENCY_OPERATIONAL_API_ENABLED", undefined, ["plain"]);
   const apiState = classifyOperationalApi(api.value);
-  if (apiState === "API_DISABLED_AFTER_VALIDATION") {
-    need(false, "HOLD_API_DISABLED_AFTER_VALIDATION");
+  if (apiState === "API_DISABLED") {
+    need(false, "HOLD_API_DISABLED");
   }
 
   for (const [key, value] of Object.entries({
@@ -264,10 +265,10 @@ async function vercel(e, completion = false) {
 function selftest() {
   const now = Date.parse("2026-12-08T14:00:00Z");
   const sha = "a".repeat(40);
-  assert.equal(classifyOperationalApi("false"), "API_DISABLED_AFTER_VALIDATION");
+  assert.equal(classifyOperationalApi("false"), "API_DISABLED");
   assert.equal(classifyOperationalApi("true"), "LIVE_E2E_ENABLED");
   assert.throws(() => classifyOperationalApi("unknown"), /MAIN_PREVIEW_API_STATE_INVALID/);
-  assert.equal(classifyFailure("HOLD_API_DISABLED_AFTER_VALIDATION"), "API_DISABLED_AFTER_VALIDATION");
+  assert.equal(classifyFailure("HOLD_API_DISABLED"), "API_DISABLED");
   assert.equal(classifyFailure("HOLD_PREVIEW_LEASE_BINDING_MISMATCH"), "PREVIEW_LEASE_BINDING_MISMATCH");
   assert.equal(classifyFailure("MAIN_PREVIEW_VARIABLE_VALUE_REJECTED_APP_BASE_URL"), "PREVIEW_CONFIGURATION_MISMATCH");
   assert.equal(classifyFailure("VERCEL_READ_HTTP_403"), "TECHNICAL_FAILURE");
@@ -280,7 +281,7 @@ function selftest() {
   }];
   assert.throws(
     () => configVariables(disabledApi, {APPROVED_SHA:sha}),
-    error => error?.message === "HOLD_API_DISABLED_AFTER_VALIDATION"
+    error => error?.message === "HOLD_API_DISABLED"
   );
   assert.throws(
     () => variable([{

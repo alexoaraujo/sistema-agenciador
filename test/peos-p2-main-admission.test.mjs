@@ -11,7 +11,7 @@ test("main-only postmerge admission selftest rejects invalid bindings", () => {
   assert.match(output, /PASS_MAIN_ONLY_POSTMERGE_ADMISSION_CONTRACT/);
 });
 
-test("Preview state classification separates intentional API disable, lease drift and technical failures", () => {
+test("Preview state classification distingue API desativada (sem atestar validação anterior), divergência de lease e falhas técnicas", () => {
   const output = execFileSync(process.execPath, ["scripts/e2e/peos-p2-main-admission.mjs", "selftest"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"]
