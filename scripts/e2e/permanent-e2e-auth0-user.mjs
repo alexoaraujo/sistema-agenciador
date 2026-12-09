@@ -54,7 +54,8 @@ export async function withTemporaryNonOwner(e,{guard,journal,operation,fetcher=f
    need(created.status===201);
    const user=await json(created);need(identity(user));id=user.user_id;
    await journal({phase:"AUTH0_CREATED",...intent,userId:id});
-   const readback=await byId(id);need(readback.status===200&&identity(await json(readback)));
+   const readback=await byId(id);need(readback.status===200);
+   const observed=await json(readback);need(identity(observed)&&observed.user_id===id);
    await guard();
    result=await operation(credentials);
   }catch{primaryFailed=true}
@@ -68,7 +69,8 @@ export async function withTemporaryNonOwner(e,{guard,journal,operation,fetcher=f
     if(!id)id=await recover();
     need(userId(id)&&id!==e.AGENCY_OWNER_SUB);
     const check=await byId(id);
-    need(check.status===200&&identity(await json(check)));
+    need(check.status===200);
+    const observed=await json(check);need(identity(observed)&&observed.user_id===id);
     const deleted=await request("/api/v2/users/"+encodeURIComponent(id),"DELETE");
     need(deleted.status===204);
     const absent=await byId(id);need(absent.status===404);
