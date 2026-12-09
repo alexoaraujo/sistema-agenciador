@@ -28,6 +28,7 @@ footer { max-width: 720px; text-align: center; font-size: .8rem; color: #65748a;
 .ops legend{font-weight:700}.ops-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:1rem}
 .ops label{display:grid;gap:.4rem;font-weight:600;font-size:.88rem;margin-bottom:.7rem}
 .ops input,.ops select{width:100%;min-width:0;font:inherit;padding:.6rem;border:1px solid #b4c5d6;border-radius:6px;color:#15253d;background:white}
+.ops-search{display:flex;align-items:end;gap:.75rem;flex-wrap:wrap;margin:1rem 0}.ops-search label{flex:1;min-width:min(100%,260px);margin-bottom:0}
 .ops-table{overflow:auto;margin-bottom:1rem}.ops table{border-collapse:collapse;width:100%;font-size:.88rem}
 .ops th,.ops td{padding:.7rem;text-align:left;border-bottom:1px solid #e7edf3;max-width:260px;overflow-wrap:anywhere}
 .ops th{background:#f2f5f9;white-space:nowrap}.ops-error{color:#8c2030;background:#fff1f2;padding:.8rem;border-radius:6px}.ops-hint{font-size:.8rem;color:#405571}

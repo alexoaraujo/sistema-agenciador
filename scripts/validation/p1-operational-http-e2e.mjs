@@ -85,6 +85,28 @@ try{
  const freight=(await req("POST","freights",201,{load_id:load,...freightFields})).id;
  assert.equal((await req("GET","freights/"+freight,200)).freight_cents,"100000");
  assert.ok((await req("GET","freights",200)).some(x=>x.id===freight));
+ // Busca real nos cinco módulos, com identidade sintética e SQL protegido.
+ const beforeSearch=auditCount();
+ for(const [resource,term,expectedId] of [
+  ["companies","HTTP COMPANY UPDATED",company],
+  ["drivers","HTTP DRIVER UPDATED",driver],
+  ["vehicles","zzz9z95",vehicle],
+  ["loads","SYNTHETIC CARGO",load],
+  ["freights",freight,freight]
+ ]){
+  const query=resource+"?q="+encodeURIComponent(term)+"&limit=100";
+  const matches=await req("GET",query,200);
+  assert.ok(matches.some(row=>row.id===expectedId),resource+" deve localizar o registro");
+  await req("GET",query,401,undefined,"anonymous");
+  await req("GET",query,403,undefined,"db-denied");
+  assert.deepEqual(await req("GET",resource+"?q="+encodeURIComponent("PEOS-NOMATCH-"+freight),200),[]);
+ }
+ // A entrada deve ser tratada literalmente, nunca como expressão SQL.
+ assert.deepEqual(await req("GET","companies?q="+encodeURIComponent("' OR 1=1 --"),200),[]);
+ assert.deepEqual(await req("GET","companies?q="+encodeURIComponent("%"),200),[]);
+ await req("GET","companies?q=x&q=y",400);
+ assert.equal(auditCount(),beforeSearch);
+ console.log("PASS_HTTP_PG19_SEARCH_5_RESOURCES_RLS_LITERAL_QUERY_AND_NO_WRITES");
  const afterCreate=auditCount();
  await req("POST","freights",400,{load_id:load,...freightFields,freight_cents:100,commission_cents:101});
  await req("PUT","freights/"+freight,400,{...freightFields,freight_cents:100,commission_cents:101});
@@ -113,6 +135,15 @@ try{
  await req("POST","vehicles/"+v2+"/documents",200,{});
  const l2=(await req("POST","loads",201,{...l,company_id:second})).id;
  const f2=(await req("POST","freights",201,{load_id:l2,...freightFields,driver_id:d2,vehicle_id:v2})).id;
+ // Paginação determinística sobre o conjunto filtrado, sem novas escritas.
+ const searchBefore=auditCount();
+ const allMatches=await req("GET","companies?q=HTTP&limit=100",200);
+ assert.ok(allMatches.some(row=>row.id===company));
+ assert.ok(allMatches.some(row=>row.id===second));
+ assert.deepEqual(await req("GET","companies?q=HTTP&limit=1&offset=0",200),allMatches.slice(0,1));
+ assert.deepEqual(await req("GET","companies?q=HTTP&limit=1&offset=1",200),allMatches.slice(1,2));
+ assert.equal(auditCount(),searchBefore);
+ console.log("PASS_HTTP_PG19_FILTERED_PAGINATION");
  await req("POST","freights/"+f2+"/confirm",200,{});
  await req("POST","freights/"+f2+"/advance",200,{status:"collecting"});
  await req("POST","freights/"+f2+"/advance",200,{status:"in_transit"});
