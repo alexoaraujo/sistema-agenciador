@@ -12,25 +12,30 @@ function verifyOrigin(origin){
 }
 // Usa a APIRequestContext do mesmo BrowserContext da sessão.
 // Não habilitar redirects, cookies externos, retry ou respostas em log.
-export async function expectSessionStatus(context,origin,path,method,status){
+export async function expectSessionStatus(context,origin,path,method,status,{guard,getToken}={}){
  try{
   verifyOrigin(origin);
   need(allowedPaths.has(path)&&["GET","POST"].includes(method)&&permittedStatuses.has(status));
   // POST somente teste de negativa de autorização; nunca criar fixture aqui.
   need(method==="GET"||path!==api&&[401,403].includes(status));
-  const response=await context.request.fetch(origin+path,{method,maxRedirects:0,maxRetries:0,timeout:15000,failOnStatusCode:false,...(method==="POST"?{data:{}}:{})});
+  const headers={};
+  if(guard!==undefined){need(typeof guard==="function");await guard()}
+  if(getToken!==undefined){need(typeof getToken==="function");const token=await getToken();need(typeof token==="string"&&token.length>0&&token.length<=8192&&!/\s|[\u0000-\u001f\u007f]/.test(token));headers["x-vercel-trusted-oidc-idp-token"]=token}
+  if(method==="POST")headers.Origin=origin;
+  if(guard!==undefined)await guard();
+  const response=await context.request.fetch(origin+path,{method,headers,maxRedirects:0,maxRetries:0,timeout:15000,failOnStatusCode:false,...(method==="POST"?{data:{}}:{})});
   try{need(response.url()===origin+path&&response.status()===status)}finally{await response.dispose()}
   return status;
  }catch{throw Error("HOLD_PERMANENT_BROWSER_STATUS")}
 }
-export async function verifySessionDenials(context,origin,status){
+export async function verifySessionDenials(context,origin,status,options){
  need(status===401||status===403);
- await expectSessionStatus(context,origin,api,"GET",status);
+ await expectSessionStatus(context,origin,api,"GET",status,options);
  const observed={};
  for(const r of resources){
   const path=operations+r;
-  await expectSessionStatus(context,origin,path,"GET",status);
-  await expectSessionStatus(context,origin,path,"POST",status);
+  await expectSessionStatus(context,origin,path,"GET",status,options);
+  await expectSessionStatus(context,origin,path,"POST",status,options);
   observed[r]=status;
  }
  return Object.freeze(observed);
