@@ -14,9 +14,9 @@ import {createJournalAwsCli} from "./permanent-e2e-journal-aws-cli.mjs";
 import {openSignedCustodiedJournal} from "./permanent-e2e-journal-signed-coordinator.mjs";
 const need=v=>{if(!v)throw Error("REJECTED")};
 const hash=b=>createHash("sha256").update(b).digest("hex");
-async function privateDir(d){
+async function privateDir(d,root=false){
  need(typeof d==="string"&&isAbsolute(d)&&resolve(d)===d&&await realpath(d)===d);
- const st=await lstat(d);need(st.isDirectory()&&!st.isSymbolicLink()&&st.uid===process.getuid()&&(st.mode&0o7777)===0o700);
+ const st=await lstat(d);need(st.isDirectory()&&!st.isSymbolicLink()&&st.uid===process.getuid()&&(root?(st.mode&0o7022)===0:(st.mode&0o7777)===0o700));
 }
 async function readAgeDigest(directory,expected){
  const fd=await open(join(directory,"manifest.json"),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
@@ -38,7 +38,7 @@ export async function openPreparedCustody(e=process.env){
   const r=await readE2EPrerequisites(e,checkout,x);
   need(r.result==="PASS_E2E_PREREQUISITES_CONFIGURATION_ONLY"&&r.liveExecutionAuthorized===false);
   const toolchain=join(e.RUNNER_TEMP,"peos-permanent-e2e-toolchain"),directory=join(e.RUNNER_TEMP,"peos-permanent-e2e-private-"+x.runId+"-"+x.attempt);
-  await privateDir(e.RUNNER_TEMP);await privateDir(toolchain);await privateDir(directory);
+  await privateDir(e.RUNNER_TEMP,true);await privateDir(toolchain);await privateDir(directory);
   const sealed=await verifySealedToolchain(toolchain,e,x);need(sealed.manifestSha===cfg.toolchainManifestSha256);
   const age=await readAgeDigest(toolchain,sealed.manifestSha);
   const configGuard=createE2EConfigurationGuard(e,checkout,x);
@@ -58,6 +58,6 @@ export async function openPreparedCustody(e=process.env){
   const adapters=(mode,credentials)=>async(b,seq,manifest)=>createJournalAwsCli(e,checkout,x,seq,manifest,{mode,credentials,expectedImageId:cfg.expectedImageId,guard});
   // Nenhum callback de transporte ou criptografia vindo do chamador.
   await guard();
-  return openSignedCustodiedJournal(directory,binding,{guard,origin:cfg.origin,expectedOriginSha256:cfg.expectedOriginSha256,publicKey:cfg.publicKey,expectedPublicKeySha256:cfg.expectedPublicKeySha256,getIdentityToken:issuer,createWriterAdapters:adapters("write",cfg.writer),createReaderAdapters:adapters("read",cfg.reader),recipient:cfg.recipient,expectedRecipientSha256:cfg.expectedRecipientSha256,encrypt:createLocalAgeEncryptor(toolchain,age)});
+  return await openSignedCustodiedJournal(directory,binding,{guard,origin:cfg.origin,expectedOriginSha256:cfg.expectedOriginSha256,publicKey:cfg.publicKey,expectedPublicKeySha256:cfg.expectedPublicKeySha256,getIdentityToken:issuer,createWriterAdapters:adapters("write",cfg.writer),createReaderAdapters:adapters("read",cfg.reader),recipient:cfg.recipient,expectedRecipientSha256:cfg.expectedRecipientSha256,encrypt:createLocalAgeEncryptor(toolchain,age)});
  }catch{throw Error("HOLD_PREPARED_CUSTODY")}
 }
