@@ -1,5 +1,12 @@
 name: PEOS protected admission staging
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/peos-protected-admission.yml'
+      - 'scripts/validation/peos-protected-admission.mjs'
+      - 'scripts/validation/peos-protected-evidence.mjs'
+      - 'test/peos-protected-admission-contract.test.mjs'
+      - 'docs/peos/protected-admission-independent-infrastructure.md'
   workflow_dispatch:
     inputs:
       mode:
@@ -18,8 +25,30 @@ concurrency:
   group: peos-protected-admission-pr38
   cancel-in-progress: false
 jobs:
+  contract:
+    name: peos-protected-admission-contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Validate protected admission contracts without credentials
+        run: |
+          set -euo pipefail
+          node --check scripts/validation/peos-protected-admission.mjs
+          node --check scripts/validation/peos-protected-evidence.mjs
+          node --test test/peos-protected-admission-contract.test.mjs
   protected-admission-controller:
     name: peos-protected-admission-controller
+    needs: contract
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'alexoaraujo/sistema-agenciador'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
