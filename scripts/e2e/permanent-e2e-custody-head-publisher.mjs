@@ -2,13 +2,13 @@
 // authorize e verifyCandidate devem ser adaptadores fixos do serviço externo,
 // não callbacks vindos da requisição. Nunca entregar chave privada ao cliente.
 import {createHash} from "node:crypto";
-import {validateCustodyHeadRequest,signCustodyHeadResponse} from "./permanent-e2e-custody-head-protocol.mjs";
+import {validateCustodyHeadRequest,signCustodyHeadResponse,signUploadReservation} from "./permanent-e2e-custody-head-protocol.mjs";
 const need=v=>{if(!v)throw Error("REJECTED")};
 const canonical=v=>JSON.stringify(v,(_,o)=>o&&typeof o==="object"&&!Array.isArray(o)?Object.fromEntries(Object.keys(o).sort().map(k=>[k,o[k]])):o);
 const hash=b=>createHash("sha256").update(b).digest("hex");
 export function createCustodyHeadPublisher({ledger,privateKey,authorize,verifyCandidate,clock=Date.now}={}){
  try{
-  need(typeof ledger?.read==="function"&&typeof ledger.compareAndSet==="function"&&privateKey?.type==="private"&&privateKey.asymmetricKeyType==="ed25519"&&[authorize,verifyCandidate,clock].every(f=>typeof f==="function"));
+  need(typeof ledger?.read==="function"&&typeof ledger.compareAndSet==="function"&&typeof ledger.reserveUpload==="function"&&privateKey?.type==="private"&&privateKey.asymmetricKeyType==="ed25519"&&[authorize,verifyCandidate,clock].every(f=>typeof f==="function"));
   return async(request,principal)=>{
    try{
     const q=structuredClone(request);
@@ -21,6 +21,13 @@ export function createCustodyHeadPublisher({ledger,privateKey,authorize,verifyCa
     };
     await guard();
     let head=ledger.read(q.binding);
+    if(q.operation==="reserve"){
+     need(canonical(head)===canonical(q.previous));
+     const reserved=ledger.reserveUpload(q.binding,q.previous,q.candidate);
+     need(reserved?.result==="PASS_UPLOAD_RESERVATION_CONTRACT_ONLY"&&reserved.operationalAdmission==="NOT_ATTESTED"&&canonical(reserved.reservation)===canonical(q.candidate));
+     await guard();need(canonical(ledger.read(q.binding))===canonical(head));
+     return signUploadReservation(q,reserved.reservation,privateKey,clock());
+    }
     if(q.operation==="cas"){
      need(canonical(head)===canonical(q.previous));
      // A verificação independente deve recuperar a versão explícita do B2,
