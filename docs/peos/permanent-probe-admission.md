@@ -43,3 +43,7 @@ A candidata adiciona o workflow independente peos-permanent-preview-probe.yml. E
 ## Etapa 7 — inventário Vercel fail-closed
 
 Cada snapshot autenticado consulta o inventário completo do projeto P2 com decrypt=false. Exige os bindings exclusivos da branch preview, API false, perfil permanente, SHA de build exato, alias, identidade Neon, tipo sensitive das quatro credenciais e domínio/issuer Auth0 coerentes. Rejeita duplicatas, paginação, escopo genérico Preview para chaves do perfil, ausência ou divergência. Preserva bindings específicos de outras branches e Production. Os testes são sintéticos; o readback de metadados não comprova valores de secrets, associação histórica a deployment imutável, nem guard administrativo. Ainda exigir essas evidências antes de qualquer dispatch. Em 09/12/2026, o inventário real tem 14 bindings específicos e três credenciais Auth0 genéricas; PEOS_PREVIEW_BUILD_APPROVED_SHA ausente. Não remover credenciais históricas nem criar autorização artificial. Production HOLD.
+
+## Etapa 8 — contrato E2E independente
+
+Adicionado permanent-e2e-contract.mjs e documentação própria. Separação de autorizações, deployments e Environments; recibo Probe anterior vinculado ao SHA e Neon, prazo curto e prova de limpeza; contrato das cinco APIs e retorno final a deployment desativado. Testes exclusivamente offline. O Probe ainda precisa emitir recibo verificável; transporte E2E, browser, custódia e comprovação de revogação operacional permanecem pendentes.
