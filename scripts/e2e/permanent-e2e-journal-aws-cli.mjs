@@ -11,7 +11,7 @@ export const AWS_IMAGE="amazon/aws-cli@sha256:562a106d365f102923e0b9f78b1ab3f732
 const need=v=>{if(!v)throw Error("REJECTED")};
 const exact=(o,keys)=>o&&typeof o==="object"&&!Array.isArray(o)&&Object.keys(o).sort().join(",")===[...keys].sort().join(",");
 const hash=(b,algo="sha256",encoding="hex")=>createHash(algo).update(b).digest(encoding);
-const version=v=>typeof v==="string"&&v.length>0&&v.length<=1024&&v!=="null"&&/^[A-Za-z0-9._~+=/-]+$/.test(v);
+const version=v=>typeof v==="string"&&v.length>0&&v.length<=1024&&v!=="null"&&!v.startsWith("-")&&/^[A-Za-z0-9._~+=/-]+$/.test(v);
 const secret=v=>typeof v==="string"&&v.length>0&&v.length<=8192&&/^[\x21-\x7e]+$/.test(v)&&!v.includes(":");
 const safeEnv=Object.freeze({PATH:"/usr/bin:/bin",HOME:"/nonexistent",LANG:"C",LC_ALL:"C"});
 const HEADER=Buffer.from("age-encryption.org/v1\n");
@@ -81,7 +81,8 @@ export function createJournalAwsCli(e,checkout,x,seq,manifest,{mode,credentials,
       docker(["container","rm","-f",name]);
      }
     }
-   }finally{if(dir)await rm(dir,{recursive:true,force:true})}
+   }catch{throw Error("HOLD_JOURNAL_AWS_CLI_CLEANUP")}
+   finally{if(dir)try{await rm(dir,{recursive:true,force:true})}catch{throw Error("HOLD_JOURNAL_AWS_CLI_CLEANUP")}}
   }
  };
  return Object.freeze({readScope,...(mode==="write"?{putObject:(args,bytes)=>run("put-object",args,bytes)}:{getObject:args=>run("get-object",args),getRetention:args=>run("get-object-retention",args)})});
