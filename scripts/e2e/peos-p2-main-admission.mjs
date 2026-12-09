@@ -134,7 +134,7 @@ function immutableOrigin(d, lookup, e) {
   return origin;
 }
 
-function variable(branchEnv, key, expected, typeCheck) {
+function variable(branchEnv, key, expected, typeCheck, mismatchCode) {
   const matches = branchEnv.filter(x =>
     x.key === key &&
     x.gitBranch === previewBranch &&
@@ -142,22 +142,55 @@ function variable(branchEnv, key, expected, typeCheck) {
     x.target[0] === "preview"
   );
   need(matches.length === 1, "MAIN_PREVIEW_VARIABLE_MISSING_OR_DUPLICATE_" + key);
-  if (expected !== undefined) need(matches[0].value === expected, "MAIN_PREVIEW_VARIABLE_VALUE_REJECTED_" + key);
+  if (expected !== undefined) {
+    need(matches[0].value === expected, mismatchCode || "MAIN_PREVIEW_VARIABLE_VALUE_REJECTED_" + key);
+  }
   if (typeCheck) need(typeCheck.includes(matches[0].type), "MAIN_PREVIEW_VARIABLE_TYPE_REJECTED_" + key);
   return matches[0];
 }
 
+// O valor false comprova apenas que a API está desativada, não uma validação anterior.
+function classifyOperationalApi(value) {
+  if (value === "false") return "API_DISABLED";
+  if (value === "true") return "LIVE_E2E_ENABLED";
+  need(false, "MAIN_PREVIEW_API_STATE_INVALID");
+}
+
+function classifyFailure(code) {
+  if (code === "HOLD_API_DISABLED") return "API_DISABLED";
+  if (code === "HOLD_PREVIEW_LEASE_BINDING_MISMATCH") return "PREVIEW_LEASE_BINDING_MISMATCH";
+  if (
+    code === "MAIN_PREVIEW_API_STATE_INVALID" ||
+    code.startsWith("MAIN_PREVIEW_VARIABLE_") ||
+    code.startsWith("MAIN_PREVIEW_ENV_BINDING_") ||
+    code.startsWith("MAIN_NEON_LEASE_BINDING_")
+  ) return "PREVIEW_CONFIGURATION_MISMATCH";
+  return "TECHNICAL_FAILURE";
+}
+
 function configVariables(all, e) {
+  const api = variable(all, "AGENCY_OPERATIONAL_API_ENABLED", undefined, ["plain"]);
+  const apiState = classifyOperationalApi(api.value);
+  if (apiState === "API_DISABLED") {
+    need(false, "HOLD_API_DISABLED");
+  }
+
   for (const [key, value] of Object.entries({
     APP_BASE_URL: previewOrigin,
-    AGENCY_OPERATIONAL_API_ENABLED: "true",
     AGENCY_OPERATIONAL_APPROVED_SHA: e.APPROVED_SHA,
     AGENCY_OPERATIONAL_BRANCH_ID: e.AGENCY_P2_BRANCH_ID,
     AGENCY_OPERATIONAL_ENDPOINT_ID: e.AGENCY_P2_ENDPOINT_ID,
     AGENCY_OPERATIONAL_DB_HOST: e.AGENCY_P2_DB_HOST,
-    AGENCY_DB_HOST: e.AGENCY_P2_DB_HOST,
-    AGENCY_OPERATIONAL_LEASE_EXPIRES_AT: e.AGENCY_P2_LEASE_EXPIRES_AT
+    AGENCY_DB_HOST: e.AGENCY_P2_DB_HOST
   })) variable(all, key, value);
+
+  variable(
+    all,
+    "AGENCY_OPERATIONAL_LEASE_EXPIRES_AT",
+    e.AGENCY_P2_LEASE_EXPIRES_AT,
+    undefined,
+    "HOLD_PREVIEW_LEASE_BINDING_MISMATCH"
+  );
   variable(all, "AUTH0_DOMAIN", "web-sistema-agenciador.us.auth0.com");
   variable(all, "AUTH0_ISSUER", "https://web-sistema-agenciador.us.auth0.com/");
   variable(all, "AGENCY_OWNER_SUB");
@@ -224,6 +257,7 @@ async function vercel(e, completion = false) {
     need(typeof e.GITHUB_ENV === "string" && e.GITHUB_ENV.length > 0, "MAIN_RUNNER_ENV_MISSING");
     appendFileSync(e.GITHUB_ENV, "BASE_URL=" + previewOrigin + "\nPOSTMERGE_VERIFIED_ORIGIN=" + previewOrigin + "\n", { encoding: "utf8" });
   }
+  console.log("PEOS_CLASSIFICATION: LIVE_E2E_ENABLED");
   console.log("PASS_MAIN_EXACT_READY_PREVIEW_AND_BRANCH_SCOPED_ENVIRONMENT");
   console.log("PASS_MAIN_IMMUTABLE_DEPLOYMENT_ORIGIN");
 }
@@ -231,6 +265,34 @@ async function vercel(e, completion = false) {
 function selftest() {
   const now = Date.parse("2026-12-08T14:00:00Z");
   const sha = "a".repeat(40);
+  assert.equal(classifyOperationalApi("false"), "API_DISABLED");
+  assert.equal(classifyOperationalApi("true"), "LIVE_E2E_ENABLED");
+  assert.throws(() => classifyOperationalApi("unknown"), /MAIN_PREVIEW_API_STATE_INVALID/);
+  assert.equal(classifyFailure("HOLD_API_DISABLED"), "API_DISABLED");
+  assert.equal(classifyFailure("HOLD_PREVIEW_LEASE_BINDING_MISMATCH"), "PREVIEW_LEASE_BINDING_MISMATCH");
+  assert.equal(classifyFailure("MAIN_PREVIEW_VARIABLE_VALUE_REJECTED_APP_BASE_URL"), "PREVIEW_CONFIGURATION_MISMATCH");
+  assert.equal(classifyFailure("VERCEL_READ_HTTP_403"), "TECHNICAL_FAILURE");
+  const disabledApi = [{
+    key: "AGENCY_OPERATIONAL_API_ENABLED",
+    gitBranch: previewBranch,
+    target: ["preview"],
+    type: "plain",
+    value: "false"
+  }];
+  assert.throws(
+    () => configVariables(disabledApi, {APPROVED_SHA:sha}),
+    error => error?.message === "HOLD_API_DISABLED"
+  );
+  assert.throws(
+    () => variable([{
+      key: "AGENCY_OPERATIONAL_LEASE_EXPIRES_AT",
+      gitBranch: previewBranch,
+      target: ["preview"],
+      value: "2026-12-08T20:44:49Z"
+    }], "AGENCY_OPERATIONAL_LEASE_EXPIRES_AT", "2026-12-08T23:44:49Z", undefined, "HOLD_PREVIEW_LEASE_BINDING_MISMATCH"),
+    error => error?.message === "HOLD_PREVIEW_LEASE_BINDING_MISMATCH"
+  );
+  console.log("PASS_MAIN_PREVIEW_STATE_CLASSIFICATION");
   const e = {
     GITHUB_REPOSITORY: repo,
     GITHUB_EVENT_NAME: "workflow_dispatch",
@@ -313,6 +375,7 @@ try {
   }
 } catch (error) {
   const code = /^[A-Z0-9_]{1,100}$/.test(error?.message || "") ? error.message : "MAIN_ADMISSION_VALIDATION_FAILED";
+  console.error("PEOS_CLASSIFICATION: " + classifyFailure(code));
   console.error("HOLD " + code);
   process.exitCode = 1;
 }

@@ -43,6 +43,14 @@ for (const resource of ["COMPANY", "DRIVER", "VEHICLE", "LOAD", "FREIGHT",
 phases.add("NON-OWNER_AFTER_LOGOUT_LOGOUT");
 phases.add("OWNER_AFTER_LOGOUT_LOGOUT");
 
+// Apenas códigos HTTP numéricos; nunca propagar corpo, URL, headers ou valores SQL.
+const httpStatus = value => Number.isInteger(value) && value >= 100 && value <= 599;
+
+export function assertOperationalHttpStatus(actual, expected) {
+  if (!httpStatus(actual) || !httpStatus(expected)) throw new Error("OPERATIONAL_HTTP_STATUS_INVALID");
+  if (actual !== expected) throw new Error("OPERATIONAL_HTTP_STATUS_" + actual + "_EXPECTED_" + expected);
+}
+
 export function safeDiagnostic(error, source) {
   const rawPhase = typeof source === "string" ? source.toUpperCase().replaceAll(" ", "_") : "";
   const phase = phases.has(rawPhase) ? rawPhase : "UNKNOWN_PHASE";
@@ -51,6 +59,7 @@ export function safeDiagnostic(error, source) {
   if (error?.name === "TimeoutError") code = "PLAYWRIGHT_TIMEOUT";
   else if (error?.code === "ERR_ASSERTION") code = "ASSERTION_FAILED";
   else if (fixedCodes.has(message)) code = message;
+  else if (message === "OPERATIONAL_HTTP_STATUS_INVALID" || /^OPERATIONAL_HTTP_STATUS_[1-5][0-9]{2}_EXPECTED_[1-5][0-9]{2}$/.test(message)) code = message;
   else if (httpPrefixes.some(prefix => message.startsWith(prefix) &&
     /^[1-5][0-9]{2}$/.test(message.slice(prefix.length)))) code = message;
   else if (message.startsWith("P2_FIXTURE_CLEANUP_FAILED_")) code = "P2_FIXTURE_CLEANUP_FAILED";
