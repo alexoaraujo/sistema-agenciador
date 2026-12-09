@@ -89,6 +89,7 @@ export async function openLocalJournal(directory,x){
     }catch{broken=true;throw Error("HOLD_LOCAL_JOURNAL_APPEND")}finally{busy=false}
    },
    inspect:()=>{need(!broken&&!busy);return inspectJournal(bytes,x)},
+   snapshotBytes:()=>{need(!closed&&!broken&&!busy);inspectJournal(bytes,x);return Buffer.from(bytes)},
    close:async()=>{need(!busy&&!closed);closed=true;await f.close()}
   });
  }catch{throw Error("HOLD_LOCAL_JOURNAL_OPEN")}
