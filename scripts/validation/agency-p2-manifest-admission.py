@@ -37,7 +37,7 @@ def tree(ref):
     require(git("rev-parse", "--verify", ref + "^{commit}").decode().strip() == ref,
             "COMMIT_MISMATCH")
     entries = {}
-    for record in git("ls-tree", "-rz", "--full-tree", ref).split(b"\0"):
+    for record in git("ls-tree", "-rz", "--full-tree", "-r", ref).split(b"\0"):
         if not record:
             continue
         metadata, name = record.split(b"\t", 1)
@@ -174,7 +174,11 @@ def selftest():
     wrong = {**manifest, "0001": {**manifest["0001"], "sha256": "0" * 64}}
     reject(entries, blobs={**data, key: json.dumps(wrong).encode()})
     reject(entries, blobs={**data, key: b'[]'})
-    print(json.dumps({"valid": 2, "rejected": rejected}))
+    current = git("rev-parse", "HEAD").decode().strip()
+    nested = tree(current)
+    require("db/migrations.sha256.json" in nested and "db/migrations/0001_foundation.sql" in nested,
+            "SELFTEST_TREE_RECURSIVE")
+    print(json.dumps({"valid": 2, "rejected": rejected, "recursive_tree": "PASS"}))
 
 
 def main():

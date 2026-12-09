@@ -7,6 +7,22 @@ import { attachCallbackBoundary } from "./combined-callback.mjs";
 import { safeDiagnostic } from "./combined-diagnostics.mjs";
 import { bindingDigest, bindingHeader, deploymentOrigin } from "./premerge56-binding.mjs";
 
+// The same fail-closed scope guard runs in both the live and offline paths.
+function requireCandidateScope(value) {
+  if (value !== "premerge58") throw new Error("PREMERGE58_SCOPE_REJECTED");
+  return true;
+}
+const postmerge = requireCandidateScope(process.env.CANDIDATE_PR);
+if (process.argv.length === 3 && process.argv[2] === "--scope-selftest") {
+  assert.equal(postmerge, true);
+  for (const invalid of ["premerge56", "premerge38", "58", "", undefined, "PREMERGE58", "premerge58 "]) {
+    assert.throws(() => requireCandidateScope(invalid), { message: "PREMERGE58_SCOPE_REJECTED" });
+  }
+  console.log("PASS_PREMERGE58_BROWSER_SCOPE_OFFLINE_ONLY");
+  process.exit(0);
+}
+if (process.argv.length !== 2) throw new Error("PREMERGE58_BROWSER_MODE_REJECTED");
+
 const required = [
   "BASE_URL",
   "CANDIDATE_PR",
@@ -35,8 +51,6 @@ const emailDomain = process.env.AUTH0_E2E_EMAIL_DOMAIN.toLowerCase();
 const idFile = process.env.AUTH0_E2E_USER_ID_FILE;
 let currentPhase = "INITIALIZATION";
 let preservedFailurePhase = null;
-const postmerge=process.env.CANDIDATE_PR==="premerge56";
-if(!postmerge)throw Error("PREMERGE56_SCOPE_REJECTED");
 const expectedBinding=postmerge?bindingDigest({origin:base.origin,deployment:process.env.DEPLOYMENT_ID,sha:process.env.APPROVED_SHA,neonBranch:process.env.AGENCY_P2_BRANCH_ID,endpoint:process.env.AGENCY_P2_ENDPOINT_ID,host:process.env.AGENCY_P2_DB_HOST,lease:process.env.AGENCY_P2_LEASE_EXPIRES_AT}):null;
 if(postmerge&&!expectedBinding)throw new Error("POSTMERGE_RUNTIME_BINDING_EXPECTATION_REJECTED");
 function requireBinding(response){

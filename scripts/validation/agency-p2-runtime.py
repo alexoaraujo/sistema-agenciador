@@ -14,8 +14,11 @@ import urllib.parse
 import urllib.request
 import uuid
 
-PROJECT = "shiny-waterfall-35503890"
-PRODUCTION = "br-muddy-sound-b6kuslay"
+PROJECT = "steep-fog-20143280"
+BASELINE = "br-jolly-queen-b6lebjzw"
+RUNTIME_BRANCH = "br-rapid-poetry-b6elpw4l"
+RUNTIME_ENDPOINT = "ep-bitter-cherry-b659o58n"
+RUNTIME_HOST = "ep-bitter-cherry-b659o58n.c-2.sa-east-1.aws.neon.tech"
 EXPECTED_MIGRATIONS = {
     "0001": "1667fd31ba9bbb1a556c52a7892e99f25cd7f9503df9566471dcfc385bc1ef25",
     "0002": "a1be30ccda5361cdf133d500272c7458490a224a495152ea0ca7b7378d04d6c9",
@@ -68,10 +71,11 @@ def instant(value):
     require(bool(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z", value)), "INVALID_LEASE")
     return dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
 
-def binding(branch, endpoint, host, expires, now):
-    require(re.fullmatch(r"br-[a-z0-9-]{8,60}", branch) and branch != PRODUCTION, "BRANCH_REJECTED")
-    require(re.fullmatch(r"ep-[a-z0-9-]{8,60}", endpoint), "ENDPOINT_REJECTED")
-    require(host == endpoint + ".c-2.sa-east-1.aws.neon.tech", "HOST_REJECTED")
+def binding(project, branch, endpoint, host, expires, now):
+    require(project == PROJECT, "PROJECT_REJECTED")
+    require(branch == RUNTIME_BRANCH, "BRANCH_REJECTED")
+    require(endpoint == RUNTIME_ENDPOINT, "ENDPOINT_REJECTED")
+    require(host == RUNTIME_HOST and host == endpoint + ".c-2.sa-east-1.aws.neon.tech", "HOST_REJECTED")
     require(dt.timedelta(minutes=5) < instant(expires) - now <= dt.timedelta(hours=24), "LEASE_REJECTED")
 
 def config(url, host):
@@ -81,7 +85,7 @@ def config(url, host):
         parsed.scheme in ("postgres", "postgresql")
         and parsed.hostname == host
         and parsed.port in (None, 5432)
-        and parsed.path == "/agenciador_db"
+        and parsed.path == "/agenciador"
         and parsed.username == "agenciador_runtime_login"
         and bool(password)
         and "\n" not in password
@@ -94,7 +98,7 @@ def config(url, host):
     return {
         "PGHOST": host,
         "PGPORT": "5432",
-        "PGDATABASE": "agenciador_db",
+        "PGDATABASE": "agenciador",
         "PGUSER": "agenciador_runtime_login",
         "PGPASSWORD": password,
         "PGSSLMODE": "verify-full",
@@ -122,14 +126,15 @@ def read_neon(path, token):
     with opener.open(request, timeout=15) as response:
         return json.loads(response.read(1024 * 1024))
 
-def attest(branch, endpoint, host, expires, token):
+def attest(project, branch, endpoint, host, expires, token):
+    require(project == PROJECT, "PROJECT_REJECTED")
     branch_data = checked("NEON_BRANCH", read_neon, "/branches/" + branch, token).get("branch", {})
     require(
         branch_data["id"] == branch
-        and branch_data["project_id"] == PROJECT
-        and branch_data["parent_id"] == PRODUCTION
+        and branch_data["project_id"] == project
+        and branch_data["parent_id"] == BASELINE
         and branch_data["default"] is False
-        and branch_data["name"].startswith("peos-p2-")
+        and branch_data["name"] == "peos-p2-runtime-20261208"
         and branch_data["current_state"] == "ready"
         and instant(branch_data["expires_at"]) == instant(expires),
         "BRANCH_READBACK_REJECTED",
@@ -138,7 +143,7 @@ def attest(branch, endpoint, host, expires, token):
     require(
         endpoint_data["id"] == endpoint
         and endpoint_data["branch_id"] == branch
-        and endpoint_data["project_id"] == PROJECT
+        and endpoint_data["project_id"] == project
         and endpoint_data["host"] == host
         and endpoint_data["type"] == "read_write"
         and endpoint_data["disabled"] is False,
@@ -160,21 +165,22 @@ def run():
         and env.get("APPROVED_SHA") == env["GITHUB_SHA"],
         "CONTEXT_REJECTED",
     )
-    branch, endpoint, host, expires = (
+    project, branch, endpoint, host, expires = (
         env[key] for key in (
+            "AGENCY_P2_NEON_PROJECT_ID",
             "AGENCY_P2_BRANCH_ID",
             "AGENCY_P2_ENDPOINT_ID",
             "AGENCY_P2_DB_HOST",
             "AGENCY_P2_LEASE_EXPIRES_AT",
         )
     )
-    checked("BINDING", binding, branch, endpoint, host, expires, dt.datetime.now(dt.timezone.utc))
+    checked("BINDING", binding, project, branch, endpoint, host, expires, dt.datetime.now(dt.timezone.utc))
     token = env.get("AGENCY_P2_NEON_METADATA_TOKEN", "")
     require(bool(token) and not any(ch.isspace() for ch in token), "METADATA_TOKEN_MISSING_OR_INVALID")
     url = env.get("AGENCY_P2_RUNTIME_DATABASE_URL", "")
     require(bool(url), "RUNTIME_URL_MISSING")
     config_values = checked("RUNTIME_URL", config, url, host)
-    checked("NEON_METADATA", attest, branch, endpoint, host, expires, token)
+    checked("NEON_METADATA", attest, project, branch, endpoint, host, expires, token)
     print("PASS_P2_METADATA_AND_URL_CONTRACT", flush=True)
     image = env["AGENCY_PG_IMAGE_ID"]
     require(bool(re.fullmatch(r"sha256:[0-9a-f]{64}", image)), "IMAGE_REJECTED")
@@ -191,7 +197,7 @@ SET LOCAL ROLE agenciador_runtime;
 SELECT
  session_user='agenciador_runtime_login'
  AND current_user='agenciador_runtime'
- AND current_database()='agenciador_db'
+ AND current_database()='agenciador'
  AND current_setting('server_version_num')::int BETWEEN 190000 AND 199999
  AND (SELECT count(*)=2 AND coalesce(bool_and(
       NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb
@@ -282,77 +288,56 @@ ROLLBACK;"""
 
 def selftest():
     now = dt.datetime(2026, 11, 30, 12, tzinfo=dt.timezone.utc)
-    branch = "br-synthetic-123"
-    endpoint = "ep-synthetic-123"
-    host = endpoint + ".c-2.sa-east-1.aws.neon.tech"
+    branch, endpoint, host = RUNTIME_BRANCH, RUNTIME_ENDPOINT, RUNTIME_HOST
     expiry = "2026-11-30T13:00:00Z"
-    binding(branch, endpoint, host, expiry, now)
-    url = "postgresql://agenciador_runtime_login:synthetic@" + host + "/agenciador_db?sslmode=verify-full&channel_binding=require"
+    binding(PROJECT, branch, endpoint, host, expiry, now)
+    url = "postgresql://agenciador_runtime_login:synthetic@" + host + "/agenciador?sslmode=verify-full&channel_binding=require"
     tls_config = config(url, host)
     require(all(tls_config[key] == value for key, value in {
-        "PGSSLROOTCERT": "system",
-        "PGSSLMODE": "verify-full",
-        "PGCHANNELBINDING": "require",
-        "PGGSSENCMODE": "disable",
+        "PGSSLROOTCERT": "system", "PGSSLMODE": "verify-full",
+        "PGCHANNELBINDING": "require", "PGGSSENCMODE": "disable",
         "PGSSLMINPROTOCOLVERSION": "TLSv1.2",
     }.items()), "SELFTEST")
-    for bad in (
-        url.replace("verify-full", "require"),
-        url.replace(endpoint, endpoint + "-pooler"),
-        url + "&options=x",
-        url.replace("agenciador_runtime_login", "agenciador_owner"),
-        url.replace("&channel_binding=require", ""),
-    ):
-        try:
-            config(bad, host)
-        except ValueError:
-            continue
+    for bad in (url.replace("verify-full", "require"), url.replace(endpoint, endpoint+"-pooler"),
+                url+"&options=x", url.replace("agenciador_runtime_login","agenciador_owner"),
+                url.replace("&channel_binding=require",""), url.replace("/agenciador","/agenciador_db")):
+        try: config(bad,host)
+        except ValueError: continue
         raise ValueError("UNSAFE_URL_ACCEPTED")
-    for args in (
-        (PRODUCTION, endpoint, host, expiry, now),
-        (branch, endpoint, host, "2026-11-30T11:00:00Z", now),
-        (branch, endpoint, host + "-pooler", expiry, now),
-    ):
-        try:
-            binding(*args)
-        except ValueError:
-            continue
-        raise ValueError("UNSAFE_LEASE_ACCEPTED")
-    # Independent expected parent from Neon project readback, not the constant under test.
+    for args in (("wrong-project",branch,endpoint,host,expiry,now),
+                 (PROJECT,BASELINE,endpoint,host,expiry,now),
+                 (PROJECT,branch,"ep-wrong",host,expiry,now),
+                 (PROJECT,branch,endpoint,host+"-pooler",expiry,now),
+                 (PROJECT,branch,endpoint,host,"2026-11-30T11:00:00Z",now)):
+        try: binding(*args)
+        except ValueError: continue
+        raise ValueError("UNSAFE_BINDING_ACCEPTED")
     from unittest.mock import patch
-    expected_parent = "br-muddy-sound-b6kuslay"
-    require(PRODUCTION == expected_parent, "PRODUCTION_ID_MISMATCH")
-    def reject(operation, code, *args):
-        try:
-            operation(*args)
-        except PreflightBlocked as error:
-            require(str(error) == code, "UNEXPECTED_REJECTION")
-        else:
-            raise ValueError("UNSAFE_METADATA_ACCEPTED")
-    reject(binding, "BRANCH_REJECTED", expected_parent, endpoint, host, expiry, now)
-    bd = {"id": branch, "project_id": PROJECT, "parent_id": expected_parent,
-          "default": False, "name": "peos-p2-synthetic", "current_state": "ready",
-          "expires_at": expiry}
-    ed = {"id": endpoint, "project_id": PROJECT, "branch_id": branch,
-          "host": host, "type": "read_write", "disabled": False}
-    def mock_attest(branch_data, endpoint_data):
-        with patch(__name__ + ".read_neon", side_effect=[{"branch": branch_data}, {"endpoint": endpoint_data}]):
-            attest(branch, endpoint, host, expiry, "synthetic")
-    mock_attest(bd, ed)
-    for changes in ({"parent_id": "br-muddy-snow-b6kuslay"}, {"default": True},
-                    {"parent_id": branch}, {"project_id": "wrong-project"},
-                    {"expires_at": "2026-11-30T14:00:00Z"}):
-        reject(mock_attest, "BRANCH_READBACK_REJECTED", {**bd, **changes}, ed)
-    for changes in ({"branch_id": expected_parent}, {"host": host+"-pooler"},
-                    {"disabled": True}, {"type": "read_only"}):
-        reject(mock_attest, "ENDPOINT_READBACK_REJECTED", bd, {**ed, **changes})
-    print("PASS_P2_NEON_PARENT_AND_ENDPOINT_METADATA_SYNTHETIC")
+    expected_parent=BASELINE
+    def reject(operation,code,*args):
+        try: operation(*args)
+        except PreflightBlocked as error: require(str(error)==code,"UNEXPECTED_REJECTION")
+        else: raise ValueError("UNSAFE_METADATA_ACCEPTED")
+    bd={"id":branch,"project_id":PROJECT,"parent_id":expected_parent,"default":False,
+        "name":"peos-p2-runtime-20261208","current_state":"ready","expires_at":expiry}
+    ed={"id":endpoint,"project_id":PROJECT,"branch_id":branch,"host":host,"type":"read_write","disabled":False}
+    def mock_attest(branch_data,endpoint_data):
+        with patch(__name__+".read_neon",side_effect=[{"branch":branch_data},{"endpoint":endpoint_data}]):
+            attest(PROJECT,branch,endpoint,host,expiry,"synthetic")
+    mock_attest(bd,ed)
+    for changes in ({"parent_id":"br-muddy-sound-b6kuslay"},{"default":True},{"parent_id":branch},
+                    {"project_id":"wrong-project"},{"name":"peos-p2-other"},{"expires_at":"2026-11-30T14:00:00Z"}):
+        reject(mock_attest,"BRANCH_READBACK_REJECTED",{**bd,**changes},ed)
+    for changes in ({"project_id":"wrong-project"},{"branch_id":expected_parent},{"host":host+"-pooler"},
+                    {"disabled":True},{"type":"read_only"}):
+        reject(mock_attest,"ENDPOINT_READBACK_REJECTED",bd,{**ed,**changes})
+    print("PASS_P2_NEON_CLEAN_PARENT_AND_ENDPOINT_METADATA_SYNTHETIC")
     manifest_contract()
-    sensitive = "synthetic-secret-never-emit"
-    require(reason_code(ValueError(sensitive), "RUNTIME_URL") == "RUNTIME_URL_ERROR", "SELFTEST")
-    require(reason_code(urllib.error.HTTPError("https://example.invalid/" + sensitive, 401, sensitive, None, None), "NEON_BRANCH") == "NEON_BRANCH_HTTP_401", "SELFTEST")
-    require(reason_code(urllib.error.URLError(sensitive), "NEON_ENDPOINT") == "NEON_ENDPOINT_TRANSPORT", "SELFTEST")
-    require(reason_code(PreflightBlocked("URL_REJECTED"), "RUNTIME_URL") == "URL_REJECTED", "SELFTEST")
+    sensitive="synthetic-secret-never-emit"
+    require(reason_code(ValueError(sensitive),"RUNTIME_URL")=="RUNTIME_URL_ERROR","SELFTEST")
+    require(reason_code(urllib.error.HTTPError("https://example.invalid/"+sensitive,401,sensitive,None,None),"NEON_BRANCH")=="NEON_BRANCH_HTTP_401","SELFTEST")
+    require(reason_code(urllib.error.URLError(sensitive),"NEON_ENDPOINT")=="NEON_ENDPOINT_TRANSPORT","SELFTEST")
+    require(reason_code(PreflightBlocked("URL_REJECTED"),"RUNTIME_URL")=="URL_REJECTED","SELFTEST")
     print("PASS_P2_DIRECT_RUNTIME_BINDING_SYNTHETIC")
 
 if __name__ == "__main__":

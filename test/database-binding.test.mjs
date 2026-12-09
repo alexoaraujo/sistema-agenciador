@@ -5,7 +5,7 @@ import { runtimeDatabaseBinding } from "../lib/database-binding.mjs";
 
 const host = "ep-synthetic-123.c-2.sa-east-1.aws.neon.tech";
 const url = "postgresql://agenciador_runtime_login:synthetic@" + host +
-  "/agenciador_db?sslmode=verify-full&channel_binding=require";
+  "/agenciador?sslmode=verify-full&channel_binding=require";
 const valid = { DATABASE_URL: url, AGENCY_DB_HOST: host };
 
 test("accepts only the exact direct PostgreSQL runtime binding", () => {
@@ -27,7 +27,7 @@ test("rejects privileged identities, poolers, alternate databases and ports", ()
   for (const bad of [
     url.replace("agenciador_runtime_login", "agenciador_owner"),
     url.replace(host, host.replace("ep-synthetic-123", "ep-synthetic-123-pooler")),
-    url.replace("/agenciador_db", "/other"),
+    url.replace("/agenciador", "/other"),
     url.replace(host, host + ":5432"),
     url.replace("postgresql:", "https:"),
     url.replace("synthetic@", "@"),
