@@ -2,12 +2,12 @@
 import {createHash} from "node:crypto";
 import {operationalBinding} from "../../lib/operational-binding.mjs";
 export const bindingHeader="x-agency-peos-binding";
-export const project="prj_3vdcS8oG8Hp0UGdbFt6fgWbbeiEP";
+export const project="prj_I7D83LpNZQRk3i2ljbeiCFNqTCkx";
 export const branch="peos-postmerge-preview";
-export const branchOrigin="https://sistema-agenciador-git-peos-postmerge-preview-aoa4.vercel.app";
+export const branchOrigin="https://sistema-agenciador-peos-p2-git-peos-postmerge-preview-aoa4.vercel.app";
 // Project-specific generated deployment hostname, never a Git branch alias.
 export function deploymentOrigin(host){
-  return typeof host==="string"&&/^sistema-agenciador-[a-z0-9]{6,32}-aoa4\.vercel\.app$/.test(host)?"https://"+host:null;
+  return typeof host==="string"&&/^sistema-agenciador-peos-p2-[a-z0-9]{6,32}-aoa4\.vercel\.app$/.test(host)?"https://"+host:null;
 }
 export function dedicatedOrigin(env){
   if(env.VERCEL_ENV!=="preview"||env.VERCEL_PROJECT_ID!==project||env.VERCEL_GIT_COMMIT_REF!==branch||env.APP_BASE_URL!==branchOrigin||!/^dpl_[A-Za-z0-9]+$/.test(env.VERCEL_DEPLOYMENT_ID||""))return null;

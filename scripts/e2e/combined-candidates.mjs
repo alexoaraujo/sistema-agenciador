@@ -8,3 +8,6 @@ export function reviewedCandidate(pr){
   if(typeof pr!=="string" || !Object.hasOwn(candidates,pr)) throw new Error("CANDIDATE_PR_NOT_ALLOWLISTED");
   return candidates[pr];
 }
+
+// Separate PR58 post-merge browser target; never accepted by reviewedCandidate().
+export const postMergePreview=Object.freeze({project:"prj_I7D83LpNZQRk3i2ljbeiCFNqTCkx",branch:"peos-postmerge-preview",environment:"AGENCY-P2-PostMerge-E2E"});
