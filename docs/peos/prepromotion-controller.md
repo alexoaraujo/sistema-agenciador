@@ -1,0 +1,13 @@
+# Protected prepromotion readback controller — staging
+
+The controller performs authenticated GET-only readbacks of the promotion PR, exact main and preview refs, candidate and prospective merge, protected Environment and current run, approval variable, dedicated Vercel deployment and immutable origin/alias, and permanent Neon metadata. It re-reads all of these before returning a readback-only result. It has no status writer, deploy, merge, SQL, or secret management capability.
+
+The planned environment AGENCY-P2-PrePromotion-Identity must be created and verified separately with sole maintainer reviewer, no administrator bypass, main-only branch policy and manual approval. The controller is not runnable in production yet: no workflow is installed on main, and no Environment or credentials are created by this PR. The exact workflow name is peos-prepromotion-identity.yml, to be introduced only after review. Authenticated APIs must supply the documented shapes; if unavailable, the result is HOLD.
+
+The environment variable PEOS_PREPROMOTION_AUTHORIZATION must be canonical compact JSON with keys in lexical order, tied to the reviewed main, preview candidate, prospective merge, promotion PR, exact deployment, project, Neon branch/endpoint, expected alias, run ID and attempt, issuance and expiry (maximum one hour), and revoked=false. The operator may set it after dispatch and before approval. Recheck the variable and all identity bindings before any later live operation or status publication. A readback result is not a durable authorization: changes and expiry invalidate it. The expected alias is a proposed provider-default name and must be confirmed by real deployment readback before use; no alias is created here.
+
+The live runtime still accepts legacy agenciador_db only. Permanent runtime profile, credential isolation, actual authenticated Probe and E2E, cleanup, custody evidence and protected publisher remain separate gates. Do not use this result to authorize merge or Production release.
+
+## Native wait timer reconciliation
+
+Maintainer readback on 2026-12-09 identified one native wait_timer with wait_timer=60, along with branch_policy and required_reviewers. Preserve the administrative rule. The controller requires exactly one timer at the observed duration; missing, duplicate, malformed, shorter, longer and unknown rules fail closed. The separate 60-minute maximum authorization lifetime is unchanged. Wait for the native delay before issuing the short-lived authorization, and recheck it before releasing the approved job. No secrets or Environment protections are changed by this source correction.
