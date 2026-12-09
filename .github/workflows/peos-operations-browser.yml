@@ -1,0 +1,59 @@
+name: PEOS synthetic operations browser
+on:
+  pull_request:
+    paths:
+      - 'app/operacoes/**'
+      - 'lib/operational-http.mjs'
+      - 'scripts/validation/p1-operations-browser.mjs'
+      - '.github/workflows/peos-operations-browser.yml'
+permissions:
+  contents: read
+jobs:
+  cursor-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Testar componente real em Chromium com APIs simuladas
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture="$(mktemp -d)"
+          pid=
+          cleanup() {
+            if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+            rm -rf -- "$fixture"
+            test ! -e "$fixture"
+          }
+          trap cleanup EXIT
+          git archive HEAD | tar -x -C "$fixture"
+          export PLAYWRIGHT_HOME="$fixture/browser-tools"
+          npm install --prefix "$PLAYWRIGHT_HOME" --save-exact --ignore-scripts playwright@1.65.1
+          npm audit --prefix "$PLAYWRIGHT_HOME" --audit-level=high
+          "$PLAYWRIGHT_HOME/node_modules/.bin/playwright" install --with-deps chromium
+          cd "$fixture"
+          npm ci --no-audit --no-fund
+          test ! -e app/peos-ui-fixture
+          mkdir app/peos-ui-fixture
+          printf '%s\n' 'import Operations from "../operacoes/operations";' 'export default function Page(){return <Operations/>;}' > app/peos-ui-fixture/page.tsx
+          unset VERCEL VERCEL_ENV DATABASE_URL AGENCY_DB_HOST AUTH0_DOMAIN AUTH0_ISSUER AUTH0_CLIENT_ID AUTH0_CLIENT_SECRET AUTH0_SECRET APP_BASE_URL AGENCY_OWNER_SUB
+          export NEXT_TELEMETRY_DISABLED=1
+          node node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3007 > "$fixture/next.log" 2>&1 &
+          pid=$!
+          ready=false
+          for _ in $(seq 1 90); do
+            if curl -fsS -o /dev/null http://127.0.0.1:3007/peos-ui-fixture; then ready=true; break; fi
+            kill -0 "$pid"
+            sleep 1
+          done
+          test "$ready" = true
+          node scripts/validation/p1-operations-browser.mjs
+          cd "$GITHUB_WORKSPACE"
+          test ! -e app/peos-ui-fixture
