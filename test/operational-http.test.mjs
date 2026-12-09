@@ -123,3 +123,22 @@ test('HTTP handler denies before database access and never leaks internal errors
   assert.equal(unavailable.status, 503);
   assert.deepEqual(await unavailable.json(), {error: 'unavailable'});
 });
+
+test('HTTP boundary caps request bodies and requires bodyless DELETE', async () => {
+  const oversized = jsonRequest('https://app.invalid/companies',
+    {name: 'Empresa', city: 'Santos', uf: 'SP'}, {'content-length': '16385'});
+  await assert.rejects(operation(oversized, ['companies']), /invalid request/);
+
+  const validDelete = await operation(new Request('https://app.invalid/companies/' + companyId, {
+    method: 'DELETE'
+  }), ['companies', companyId]);
+  assert.equal(validDelete.status, 200);
+  assert.deepEqual(validDelete.values, [companyId]);
+
+  const invalidDelete = new Request('https://app.invalid/companies/' + companyId, {
+    method: 'DELETE',
+    headers: {'content-length': '2'},
+    body: '{}'
+  });
+  await assert.rejects(operation(invalidDelete, ['companies', companyId]), /invalid request/);
+});
