@@ -1,9 +1,9 @@
-# Permanent Neon identity — offline contract
+# Identidade permanente Neon — contrato offline
 
-This isolated stage pins the audited clean project and exact sibling branches/endpoints for preview and development. Both use database agenciador (not legacy agenciador_db). The legacy disposable profile retains its original project, parent, database, metadata expiry and all existing live checks.
+O contrato identifica o projeto isolado auditado e as branches irmãs preview e development com seus endpoints exatos. Ambas usam o banco agenciador, não o legado agenciador_db. O perfil descartável legado conserva projeto, ancestralidade, banco, expiração de metadados e verificações reais existentes.
 
-Permanent branches intentionally have no Neon expiry. A future trusted main-only controller must enforce an independent short-lived authorization bound to the exact candidate, deployment, environment and branch, with expiry and revocation checked at execution and publication. Do not fabricate Neon expires_at or substitute this module for the live lease guard.
+As branches permanentes não têm expiração Neon. Exigir autorização independente de curta duração, ligada à candidata, deployment, Environment e branch, com verificação de expiração e revogação na execução e na publicação. Não inventar expires_at nem substituir o controle de lease real.
 
-The concurrency roles were created NOLOGIN with no membership or agency schema usage. Enable only after secure credential rotation and branch-specific secret delivery; verify direct libpq TLS and channel binding, transaction READ ONLY, exact session roles, runtime ACL and forced RLS, independent connections and cleanup. No credential may be printed. Identity and URL-format checks alone do not attest connectivity, custody, authorization or operational admission.
+O registro histórico informa que as roles de concorrência foram criadas NOLOGIN, sem associação ou uso do schema agency; revalidar o estado atual antes de habilitar. Rotacionar credenciais com segurança, entregar secrets exclusivos da branch e comprovar TLS direto libpq, channel binding, transação READ ONLY, roles da sessão, ACL de runtime, RLS forçada, conexões independentes e limpeza. Não imprimir credenciais.
 
-The deployment admission controller and live execution are intentionally not included here. Production and the legacy profile remain unchanged.
+O controlador de identidade main-only está instalado na main consultada em 09/12/2026, mas identidade e formato de URL não comprovam conectividade, custódia, autorização ou admissão operacional. Production e perfil legado não são alterados por este documento.
