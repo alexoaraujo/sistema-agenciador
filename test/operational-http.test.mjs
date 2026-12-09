@@ -176,3 +176,28 @@ test('GET search rejects duplicate, oversized, untrimmed and control-character q
     'https://app.invalid/companies?q=bad%0Aquery'
   ]) await assert.rejects(operation(new Request(url), ['companies']), /invalid request/);
 });
+
+
+test('cursor opcional preserva busca literal e parâmetros nos cinco módulos', async () => {
+  for (const resource of ['companies','drivers','vehicles','loads','freights']) {
+    const q = "Santos%' OR 1=1 --";
+    const params = new URLSearchParams({limit:'10',after:companyId,q});
+    const op = await operation(new Request('https://app.invalid/'+resource+'?'+params),[resource]);
+    assert.deepEqual(op.values,[10,companyId,q]);
+    assert.match(op.select,/id>\$2::uuid AND \(/);
+    assert.match(op.select,/\$3::text/);
+    assert.match(op.select,/ORDER BY id LIMIT \$1::integer/);
+    assert.doesNotMatch(op.select,/OFFSET/);
+    assert.ok(!op.select.includes(q));
+    assert.match(guardedQuery(op),/CASE WHEN restricted AND schema_ready AND allowed THEN/);
+  }
+  const op=await operation(new Request('https://app.invalid/companies?after='+companyId),['companies']);
+  assert.deepEqual(op.values,[50,companyId]);
+  assert.doesNotMatch(op.select,/\$3/);
+});
+test('cursor rejeita UUID inválido, duplicidade e combinação com offset', async () => {
+  for (const query of ['after=','after=invalid','after='+companyId+'&after='+companyId,'after='+companyId+'&offset=0','after='+companyId+'&offset=1','after='+companyId+'&limit=101']) {
+    await assert.rejects(operation(new Request('https://app.invalid/companies?'+query),['companies']),/invalid request/);
+  }
+  await assert.rejects(operation(new Request('https://app.invalid/companies/'+companyId+'?after='+companyId),['companies',companyId]),/invalid request/);
+});

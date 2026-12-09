@@ -78,3 +78,30 @@ for(const [resource,kind,common] of resources){
 }
 assert.equal(measured,20);
 console.log("PASS_SYNTHETIC_PG19_SEARCH_EXPLAIN_20_CASES_NOT_PRODUCTION_SLA");
+
+
+// Comparação pareada na mesma carga, mesmo filtro e mesma página lógica.
+// A obtenção prévia do cursor não faz parte da latência da página seguinte.
+let pairs=0;
+for(const [resource,,common] of resources){
+ const build=async params=>operation(new Request("https://synthetic.invalid/"+resource+"?"+new URLSearchParams(params)),[resource]);
+ const previous=execute(await build({q:common,limit:"1",offset:"4999"}));
+ assert.equal(previous.ready,true);assert.equal(previous.allowed,true);assert.equal(previous.payload.length,1);
+ const offset=await build({q:common,limit:"100",offset:"5000"});
+ const cursor=await build({q:common,limit:"100",after:previous.payload[0].id});
+ const expected=execute(offset),actual=execute(cursor);
+ assert.equal(expected.ready,true);assert.equal(expected.allowed,true);
+ assert.equal(expected.payload.length,100);assert.deepEqual(actual,expected);
+ const results={offset:[],cursor:[]};
+ for(let trial=0;trial<3;trial++){
+  for(const mode of trial%2===0?["offset","cursor"]:["cursor","offset"]){
+   const stats=execute(mode==="offset"?offset:cursor,true)[0],plan=stats.Plan;
+   assert.ok(Number.isFinite(stats["Execution Time"])&&Number.isFinite(plan["Total Cost"]));
+   results[mode].push({ms:stats["Execution Time"],cost:plan["Total Cost"],hit:plan["Shared Hit Blocks"],read:plan["Shared Read Blocks"],nodes:planNodes(plan).filter(n=>n.relation===resource)});
+  }
+ }
+ console.log("PEOS_CURSOR_COMPARISON "+JSON.stringify({resource,offset:5000,limit:100,trials:3,results}));
+ pairs++;
+}
+assert.equal(pairs,5);
+console.log("PASS_SYNTHETIC_PG19_CURSOR_EQUIVALENCE_5_RESOURCES_30_MEASUREMENTS");
