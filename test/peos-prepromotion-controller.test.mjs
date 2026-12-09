@@ -14,7 +14,7 @@ function fixture(){
  pr:{number:e.pr,state:"open",draft:false,mergeable:true,merge_commit_sha:e.merge,base:{ref:"main",sha:e.main,repo:{full_name:repo}},head:{ref:"preview",sha:e.candidate,repo:{full_name:repo}}},
  candidateCommit:{sha:e.candidate,tree:{...tree}},mergeCommit:{sha:e.merge,tree:{...tree},parents:[{sha:e.main},{sha:e.candidate}]},
  deployment,originLookup:structuredClone(deployment),aliases:{aliases:[{alias}]},
- environment:{name:environment,can_admins_bypass:false,protection_rules:[{type:"required_reviewers",prevent_self_review:false,reviewers:[{type:"User",reviewer:{id:325264809}}]}],deployment_branch_policy:{custom_branch_policies:true,protected_branches:false}},
+ environment:{name:environment,can_admins_bypass:false,protection_rules:[{type:"branch_policy"},{type:"required_reviewers",prevent_self_review:false,reviewers:[{type:"User",reviewer:{id:325264809}}]},{type:"wait_timer",wait_timer:60}],deployment_branch_policy:{custom_branch_policies:true,protected_branches:false}},
  policies:{total_count:1,branch_policies:[{name:"main",type:"branch"}]},
  run:{id:e.runId,run_attempt:e.attempt,event:"workflow_dispatch",head_branch:"main",head_sha:e.main,path:".github/workflows/peos-prepromotion-identity.yml",status:"in_progress",repository:{full_name:repo},head_repository:{full_name:repo}},
  authorization:{value:canonical(auth())},neonBranch:{id:p.branch,project_id:p.project,parent_id:p.parent,name:"preview",default:false,current_state:"ready",expires_at:null},
@@ -27,3 +27,16 @@ for(const [name,mutate] of [["revoked",a=>a.revoked=true],["wrong deployment",a=
 test("reject missing or changed authorization",()=>assert.throws(()=>verifyAuthorization(canonical(auth()),undefined,e,now)));
 test("reject duplicate JSON fields",()=>{const raw=canonical(auth()).replace('"version":1','"version":1,"version":1');assert.throws(()=>verifyAuthorization(raw,raw,e,now))});
 for(const [name,mutate] of [["bypass",d=>d.environment.can_admins_bypass=true],["reviewer removed",d=>d.environment.protection_rules=[]],["wrong branch policy",d=>d.policies.branch_policies[0].name="preview"],["wrong run",d=>d.run.run_attempt=2],["fork run",d=>d.run.head_repository.full_name="other/repo"],["missing alias",d=>d.aliases.aliases=[]],["origin mismatch",d=>d.originLookup.id="dpl_Other"],["neon endpoint mismatch",d=>d.neonEndpoint.id="ep-other"],["main moved",d=>d.main.object.sha=e.candidate]])test("reject readback "+name,()=>{const d=fixture();const raw=d.authorization.value;mutate(d);assert.throws(()=>verifyReadback(d,e,raw,now))});
+
+test("observed 60-minute timer protection is accepted without operational admission",()=>{const d=fixture();assert.doesNotThrow(()=>verifyProtection(d.environment,d.policies));assert.equal(verifyReadback(d,e,d.authorization.value,now).operationalAdmission,"NOT_ATTESTED")});
+for(const [label,mutate] of [
+ ["missing timer",rules=>rules.splice(rules.findIndex(r=>r.type==="wait_timer"),1)],
+ ["duplicate timer",rules=>rules.push({type:"wait_timer",wait_timer:60})],
+ ["zero timer",rules=>rules.find(r=>r.type==="wait_timer").wait_timer=0],
+ ["shorter timer",rules=>rules.find(r=>r.type==="wait_timer").wait_timer=59],
+ ["different longer timer",rules=>rules.find(r=>r.type==="wait_timer").wait_timer=61],
+ ["string timer",rules=>rules.find(r=>r.type==="wait_timer").wait_timer="60"],
+ ["unknown rule",rules=>rules.push({type:"custom_rule"})],
+ ["duplicate branch policy",rules=>rules.push({type:"branch_policy"})],
+ ["duplicate reviewer",rules=>rules.push(structuredClone(rules.find(r=>r.type==="required_reviewers")))]
+])test("reject protection "+label,()=>{const d=fixture();mutate(d.environment.protection_rules);assert.throws(()=>verifyProtection(d.environment,d.policies))});
