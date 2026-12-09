@@ -63,6 +63,12 @@ AGENCY_HTTP_TEST_CONTAINER="$name" node scripts/validation/p1-operational-http-e
 psql_db postgres -c 'DROP DATABASE agency_http_test' >/dev/null
 test "$(psql_db postgres -Atc "SELECT count(*) FROM pg_database WHERE datname='agency_http_test'")" = 0
 echo PASS_HTTP_FIXTURE_DATABASE_REMOVED
+# Benchmark separado: clone sintético, nunca o banco usado na validação financeira.
+psql_db postgres -c 'CREATE DATABASE agency_search_bench TEMPLATE agenciador_db' >/dev/null
+AGENCY_HTTP_TEST_CONTAINER="$name" node scripts/validation/p1-search-benchmark.mjs
+psql_db postgres -c 'DROP DATABASE agency_search_bench' >/dev/null
+test "$(psql_db postgres -Atc "SELECT count(*) FROM pg_database WHERE datname='agency_search_bench'")" = 0
+echo PASS_SEARCH_BENCHMARK_DATABASE_REMOVED
 # Run first connection until it is demonstrably holding the row lock during pg_sleep.
 cat > "$tmp/winner.sql" <<'SQL'
 SET application_name='peos-winner';
