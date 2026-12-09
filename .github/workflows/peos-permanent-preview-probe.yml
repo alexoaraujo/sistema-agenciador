@@ -9,6 +9,8 @@ on:
       - 'scripts/validation/peos-permanent-probe-cleanup.sh'
       - 'test/peos-permanent-*.test.mjs'
       - 'test/peos-permanent-preview-pg19.py'
+      - 'scripts/e2e/permanent-e2e-*.mjs'
+      - 'test/peos-journal-age-roundtrip.test.mjs'
   workflow_dispatch:
     inputs:
       approved_main_sha:
@@ -62,6 +64,18 @@ jobs:
           bash -n scripts/validation/peos-permanent-probe-cleanup.sh
           bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
           "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
+      - name: Exercise real age with disposable synthetic journal
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          tools="$(mktemp -d)"
+          trap 'rm -rf -- "$tools"; test ! -e "$tools"' EXIT
+          bash scripts/validation/agency-install-tool.sh age "$tools"
+          export PEOS_SYNTHETIC_AGE_DIR="$tools"
+          export PEOS_SYNTHETIC_AGE_SHA256="$(sha256sum "$tools/age" | cut -d ' ' -f 1)"
+          node --test test/peos-journal-age-roundtrip.test.mjs
   audit:
     needs: contract
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_main_sha == github.sha
