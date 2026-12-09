@@ -24,12 +24,12 @@ export function verifyFixtureAudit(rows,ids,owner,start,end){
  need(used.size===rows.length);
  return Object.freeze({result:"PASS_FIXTURE_AUDIT_CONTRACT_ONLY",operationalAdmission:"NOT_ATTESTED"});
 }
-export async function exercisePermanentCrud(context,{guard,journal,auditRead,owner,runId,attempt,clock=Date.now,getToken}){
+export async function exercisePermanentCrud(context,{guard,journal,auditRead,owner,runId,attempt,clock=Date.now,getToken,ensureContext=async()=>context}){
  const ids={},archived=new Set(),pending=new Set();
  let failed=false;
  const result={};
  try{
-  need([guard,journal,auditRead,getToken].every(v=>typeof v==="function")&&Number.isSafeInteger(runId)&&runId>0&&Number.isSafeInteger(attempt)&&attempt>0&&typeof owner==="string"&&owner.length>0);
+  need([guard,journal,auditRead,getToken,ensureContext].every(v=>typeof v==="function")&&Number.isSafeInteger(runId)&&runId>0&&Number.isSafeInteger(attempt)&&attempt>0&&typeof owner==="string"&&owner.length>0);
   const start=clock();need(Number.isFinite(start));
   const label="PEOS E2E "+runId+"-"+attempt+"-"+randomBytes(8).toString("hex");
   const plate=()=>{const b=randomBytes(6);return [0,1,2].map(i=>String.fromCharCode(65+b[i]%26)).join("")+(b[3]%10)+String.fromCharCode(65+b[4]%26)+String(b[5]%100).padStart(2,"0")};
@@ -38,9 +38,14 @@ export async function exercisePermanentCrud(context,{guard,journal,auditRead,own
   const request=async(r,method,id,body,status,action)=>{
    need(resources.includes(r)&&(!id||uuid(id))&&(!action||action==="documents"&&["drivers","vehicles"].includes(r)));
    await guard();
-   const token=await getToken();need(typeof token==="string"&&token.length>0&&token.length<=8192&&!/\s/.test(token));
+   // A renovação é exclusivamente anterior à requisição. Respostas 401 ou
+   // falhas de transporte após envio não permitem repetir uma mutação.
+   const active=await ensureContext();need(active&&typeof active.request?.fetch==="function");
+   await guard();
+   const token=await getToken();need(typeof token==="string"&&token.length>0&&token.length<=8192&&!/\s|[\u0000-\u001f\u007f]/.test(token));
+   await guard();
    const url=base+r+(id?"/"+id:"")+(action?"/"+action:"");
-   const response=await context.request.fetch(url,{method,headers:{"x-vercel-trusted-oidc-idp-token":token,...(method!=="GET"?{Origin:origin}:{})},maxRedirects:0,maxRetries:0,timeout:15000,failOnStatusCode:false,...(body!==undefined?{data:body}:{})});
+   const response=await active.request.fetch(url,{method,headers:{"x-vercel-trusted-oidc-idp-token":token,...(method!=="GET"?{Origin:origin}:{})},maxRedirects:0,maxRetries:0,timeout:15000,failOnStatusCode:false,...(body!==undefined?{data:body}:{})});
    try{
     need(response.url()===url&&response.status()===status);
     const raw=await response.body();need(raw.length<=65536);
@@ -96,4 +101,11 @@ export async function exercisePermanentCrud(context,{guard,journal,auditRead,own
   for(const r of resources)result[r].audit="PASS";
   return Object.freeze({result:"PASS_PERMANENT_CRUD_COMPONENT_ONLY",resources:result,fixtureCleanup:"PASS",operationalAdmission:"NOT_ATTESTED",liveExecutionAuthorized:false});
  }catch{throw Error("HOLD_PERMANENT_CRUD_OR_CLEANUP")}
+}
+
+// Liga o CRUD sequencial ao componente de renovação. O controlador é dono
+// do ciclo de vida da sessão e deve garantir logout/close em finally.
+export async function exerciseRenewablePermanentCrud(session,options){
+ if(typeof session?.ensure!=="function"||typeof session?.close!=="function")throw Error("HOLD_PERMANENT_CRUD_OR_CLEANUP");
+ return exercisePermanentCrud(null,{...options,ensureContext:()=>session.ensure()});
 }
