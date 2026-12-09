@@ -19,7 +19,7 @@ test("AWS CLI readback somente versão explícita e faixa limitada",()=>{
  const r=journalAwsArguments("read","get-object",x,seq,manifest,get,undefined,now);
  assert.deepEqual(r.slice(-5),["--version-id",get.versionId,"--range","bytes=0-262143","/custody.age"]);
  assert.deepEqual(journalAwsArguments("read","get-object-retention",x,seq,manifest,get,undefined,now).slice(-2),["--version-id",get.versionId]);
- for(const versionId of ["","null","bad\nversion"]){
+ for(const versionId of ["","null","--region","bad\nversion"]){
   assert.throws(()=>journalAwsArguments("read","get-object",x,seq,manifest,{...get,versionId},undefined,now));
  }
  for(const [mode,op,args,input] of [["read","put-object",put,bytes],["write","get-object",get,undefined],["read","delete-object",get,undefined],["write","put-object-retention",put,bytes],["read","get-object",get,bytes]])assert.throws(()=>journalAwsArguments(mode,op,x,seq,manifest,args,input,now));
