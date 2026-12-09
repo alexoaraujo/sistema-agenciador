@@ -10,7 +10,8 @@ on:
       - 'test/peos-permanent-*.test.mjs'
       - 'test/peos-permanent-preview-pg19.py'
       - 'scripts/e2e/permanent-e2e-*.mjs'
-      - 'test/peos-journal-age-roundtrip.test.mjs'
+      - 'scripts/validation/peos-journal-age-roundtrip.mjs'
+      - 'scripts/validation/peos-permanent-e2e-*.py'
   workflow_dispatch:
     inputs:
       approved_main_sha:
@@ -74,8 +75,9 @@ jobs:
           trap 'rm -rf -- "$tools"; test ! -e "$tools"' EXIT
           bash scripts/validation/agency-install-tool.sh age "$tools"
           export PEOS_SYNTHETIC_AGE_DIR="$tools"
-          export PEOS_SYNTHETIC_AGE_SHA256="$(sha256sum "$tools/age" | cut -d ' ' -f 1)"
-          node --test test/peos-journal-age-roundtrip.test.mjs
+          PEOS_SYNTHETIC_AGE_SHA256="$(sha256sum "$tools/age" | cut -d ' ' -f 1)"
+          export PEOS_SYNTHETIC_AGE_SHA256
+          node --test scripts/validation/peos-journal-age-roundtrip.mjs
   audit:
     needs: contract
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_main_sha == github.sha
