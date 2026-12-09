@@ -75,3 +75,37 @@ export async function readE2EPrerequisites(e,checkout,x,{fetcher=fetch,clock=Dat
   return Object.freeze({result:"PASS_E2E_PREREQUISITES_CONFIGURATION_ONLY",identity:"PASS",probeReceipt:"PASS",runtimeConfiguration:"PASS",artifactId:receipt.artifactId,operationalAdmission:"NOT_ATTESTED",liveExecutionAuthorized:false});
  }catch{throw Error("HOLD_PERMANENT_E2E_PREFLIGHT")}
 }
+
+// Guard de configuração recorrente, não substitui Probe recuperado,
+// validação administrativa Auth0, custódia ou autorização operacional.
+// O controlador futuro deve executar readE2EPrerequisites antes de criá-lo.
+export function createE2EConfigurationGuard(e,checkout,x,{fetcher=fetch,clock=Date.now}={}){
+ const expected=Object.freeze({...x}),raw=e[KEY];
+ const fields=["PEOS_GITHUB_READ_TOKEN","VERCEL_READ_TOKEN","AGENCY_P2_NEON_METADATA_TOKEN","PEOS_RUNTIME_ATTESTATION_KEY","PEOS_VERCEL_AUTOMATION_BYPASS","AUTH0_SECRET"];
+ const bound=Object.freeze(Object.fromEntries(fields.map(k=>[k,e[k]])));
+ let busy=false,failed=false,origin;
+ const check=()=>{
+  verifyE2EExecutor(e,checkout,expected);
+  need(fields.every(k=>bound[k]===e[k]),"E2E_GUARD_BINDINGS_CHANGED");
+  need(fields.slice(0,3).every(k=>token(bound[k]))&&/^[a-f0-9]{64}$/.test(bound.PEOS_RUNTIME_ATTESTATION_KEY??""),"E2E_GUARD_CREDENTIAL_REJECTED");
+  return verifyE2EAuthorization(raw,e[KEY],expected,clock());
+ };
+ return async()=>{
+  if(busy||failed)throw Error("HOLD_E2E_CONFIGURATION_GUARD");
+  busy=true;
+  try{
+   check();
+   const first=await snapshot(e,expected,raw,fetcher,clock);
+   need(origin===undefined||origin===first.origin,"E2E_GUARD_ORIGIN_CHANGED");
+   const authorization=check();
+   const proof=await readRuntimeAttestation(e,expected,first.origin,authorization,{fetcher,clock});
+   need(proof.result==="PASS_RUNTIME_CONFIGURATION_ATTESTATION_ONLY"&&proof.operationalAdmission==="NOT_ATTESTED","E2E_GUARD_PROOF_REJECTED");
+   check();
+   const last=await snapshot(e,expected,raw,fetcher,clock);
+   need(first.origin===last.origin,"E2E_GUARD_ORIGIN_CHANGED");
+   check();origin=last.origin;
+   return Object.freeze({result:"PASS_E2E_CONFIGURATION_GUARD_ONLY",operationalAdmission:"NOT_ATTESTED",liveExecutionAuthorized:false});
+  }catch{failed=true;throw Error("HOLD_E2E_CONFIGURATION_GUARD")}
+  finally{busy=false}
+ };
+}
