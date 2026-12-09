@@ -6,6 +6,8 @@ import importlib.util
 import json
 import pathlib
 import re
+import os
+import sys
 
 LIMIT = 16384
 REPOSITORY = "alexoaraujo/sistema-agenciador"
@@ -63,6 +65,27 @@ def execute(data, env):
     except Exception:
         raise ValueError("HOLD_PERMANENT_E2E_AUDIT_BRIDGE") from None
 
+def contract_only(data, env):
+    """Valida transporte e formato, sem Docker, conexão ou SQL executado."""
+    context(env)
+    v = request(data)
+    path = pathlib.Path(__file__).with_name("peos-permanent-e2e-audit.py")
+    spec = importlib.util.spec_from_file_location("permanent_audit_contract", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.config(v["url"])
+    module.query(v["ids"])
+    return {"result": "PASS_AUDIT_SUBPROCESS_CONTRACT_ONLY",
+            "operationalAdmission": "NOT_ATTESTED", "liveExecutionAuthorized": False}
+
+
 if __name__ == "__main__":
-    # CLI permanece fechada até a instalação revisada do controlador.
-    raise SystemExit("HOLD_PERMANENT_E2E_AUDIT_NO_EXECUTOR")
+    # O modo live continua indisponível. A CLI aceita somente validação de formato.
+    if sys.argv[1:] != ["--contract-only"]:
+        raise SystemExit("HOLD_PERMANENT_E2E_AUDIT_NO_EXECUTOR")
+    try:
+        result = contract_only(sys.stdin.buffer.read(LIMIT + 1), os.environ)
+        print(json.dumps(result, separators=(",", ":")))
+    except Exception:
+        print("HOLD_PERMANENT_E2E_AUDIT_SUBPROCESS", file=sys.stderr)
+        sys.exit(1)
