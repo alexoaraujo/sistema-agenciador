@@ -53,5 +53,13 @@ export function formPayload(fields, form) {
   if (typeof payload.freight_cents === 'number' && typeof payload.commission_cents === 'number' && payload.commission_cents > payload.freight_cents) {
     throw new Error('A comissão não pode exceder o valor do frete.');
   }
+  if (Object.hasOwn(payload, 'driver_id') && Object.hasOwn(payload, 'vehicle_id') &&
+      (payload.driver_id === null) !== (payload.vehicle_id === null)) {
+    throw new Error('Motorista e veículo devem ser informados em conjunto.');
+  }
+  if (typeof payload.pickup_at === 'string' && typeof payload.delivery_due_at === 'string' &&
+      Date.parse(payload.delivery_due_at) < Date.parse(payload.pickup_at)) {
+    throw new Error('A previsão de entrega não pode anteceder a coleta.');
+  }
   return payload;
 }

@@ -37,6 +37,20 @@ test('numeric bounds match the operational HTTP contract', () => {
   assert.throws(() => formPayload(money, {freight_cents: '99', commission_cents: '100'}), /comissão/);
 });
 
+test('driver and vehicle references must be selected together', () => {
+  const fields = [field('driver_id', 'ref', true), field('vehicle_id', 'ref', true)];
+  assert.deepEqual(formPayload(fields, {driver_id: '', vehicle_id: ''}), {driver_id: null, vehicle_id: null});
+  assert.deepEqual(formPayload(fields, {driver_id: 'driver-1', vehicle_id: 'vehicle-1'}), {driver_id: 'driver-1', vehicle_id: 'vehicle-1'});
+  assert.throws(() => formPayload(fields, {driver_id: 'driver-1', vehicle_id: ''}), /em conjunto/);
+  assert.throws(() => formPayload(fields, {driver_id: '', vehicle_id: 'vehicle-1'}), /em conjunto/);
+});
+
+test('delivery deadline cannot precede pickup', () => {
+  const fields = [field('pickup_at', 'date'), field('delivery_due_at', 'date', true)];
+  assert.throws(() => formPayload(fields, {pickup_at: '2026-12-09T10:00', delivery_due_at: '2026-12-08T10:00'}), /anteceder/);
+  assert.doesNotThrow(() => formPayload(fields, {pickup_at: '2026-12-09T10:00', delivery_due_at: '2026-12-09T10:00'}));
+});
+
 test('local dates round-trip and impossible dates are rejected', () => {
   const fields = [field('pickup_at', 'date'), field('delivery_due_at', 'date', true)];
   const pickup_at = '2026-12-08T10:30';
