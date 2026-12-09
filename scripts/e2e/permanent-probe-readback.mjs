@@ -1,6 +1,7 @@
 // Transporte de leitura, sem CLI, sem workflow live e sem acesso SQL.
 // Recebe tokens restritos somente quando integrado a um executor protegido revisado.
 import {scope,verifyExecutor,verifyAuthorization,verifyReadback} from "./permanent-probe-admission.mjs";
+import {verifyProbeInventory} from "./permanent-probe-inventory.mjs";
 
 const TEAM="team_oZwyOnhX8Gfx4JNflFubUelo";
 const KEY="PEOS_PERMANENT_PROBE_AUTHORIZATION";
@@ -52,14 +53,15 @@ async function snapshot(e,expected,checkout,raw,fetcher,clock){
  const g="/repos/"+scope.repository,env=g+"/environments/"+scope.environment;
  const v=p=>vc(p+(p.includes("?")?"&":"?")+"teamId="+TEAM);
  const n="/api/v2/projects/"+scope.neonProject;
- const [main,preview,environment,policies,run,authorization,deployment,aliases,nb,ne,roleData]=await Promise.all([
+ const [main,preview,environment,policies,run,authorization,deployment,aliases,nb,ne,roleData,inventory]=await Promise.all([
   gh(g+"/git/ref/heads/main"),gh(g+"/git/ref/heads/preview"),
   gh(env),gh(env+"/deployment-branch-policies?per_page=100"),gh(g+"/actions/runs/"+expected.runId),
   gh(env+"/variables/"+KEY),v("/v13/deployments/"+expected.deployment),v("/v2/deployments/"+expected.deployment+"/aliases"),
   neon(n+"/branches/"+scope.neonBranch),neon(n+"/endpoints/"+scope.neonEndpoint),
-  neon(n+"/branches/"+scope.neonBranch+"/roles")
+  neon(n+"/branches/"+scope.neonBranch+"/roles"),v("/v9/projects/"+scope.project+"/env?decrypt=false")
  ]);
  need(authorization?.name===KEY&&!policies?.pagination?.next&&!aliases?.pagination?.next&&!roleData?.pagination?.next&&!roleData?.pagination?.cursor,"READBACK_INCOMPLETE");
+ verifyProbeInventory(inventory,expected.candidate);
  // Valida identidade antes de usar qualquer hostname retornado como segmento de caminho.
  need(deploymentMatches(deployment,expected),"DEPLOYMENT_REJECTED");
  const [originLookup,aliasLookup]=await Promise.all([
