@@ -28,8 +28,11 @@ export function verifyExecutor(e,checkout){
 export function verifyProtection(env,policies){
  const rules=env?.protection_rules;
  need(env?.name===ENV&&env.can_admins_bypass===false&&Array.isArray(rules)&&
- rules.every(r=>["required_reviewers","branch_policy"].includes(r?.type))&&
+ rules.every(r=>["required_reviewers","branch_policy","wait_timer"].includes(r?.type))&&
  rules.filter(r=>r.type==="branch_policy").length<=1,"ENVIRONMENT_REJECTED");
+ const timers=rules.filter(r=>r.type==="wait_timer");
+ // Preserve the Environment delay observed in the maintainer readback.
+ need(timers.length===1&&timers[0].wait_timer===60,"WAIT_TIMER_POLICY_REJECTED");
  const reviewers=rules.filter(r=>r.type==="required_reviewers");
  need(reviewers.length===1&&reviewers[0].prevent_self_review===false&&
  reviewers[0].reviewers?.length===1&&reviewers[0].reviewers[0].type==="User"&&
