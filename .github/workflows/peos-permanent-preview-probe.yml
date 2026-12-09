@@ -138,7 +138,8 @@ jobs:
           NODE
           python3 -B scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/peos-permanent-probe-toolchain"
           mkdir -m 700 -- "$RUNNER_TEMP/peos-permanent-probe-private-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-      - name: Protected read-only runtime and advisory lock Probe
+      - id: probe
+        name: Protected read-only runtime and advisory lock Probe
         env:
           PEOS_GITHUB_READ_TOKEN: ${{ secrets.PEOS_GITHUB_READ_TOKEN }}
           VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
@@ -156,7 +157,30 @@ jobs:
             console.log("PASS_PERMANENT_PREVIEW_PROBE_ONLY_NOT_ADMISSION");
           }catch{console.error("HOLD_PERMANENT_PREVIEW_PROBE");process.exitCode=1}
           NODE
-      - name: Independently clean only this run and attempt
+      - id: cleanup
+        name: Independently clean only this run and attempt
         if: always()
         timeout-minutes: 3
         run: bash scripts/validation/peos-permanent-probe-cleanup.sh
+      - id: receipt
+        name: Seal Probe receipt after successful cleanup
+        if: success() && steps.probe.outcome == 'success' && steps.cleanup.outcome == 'success'
+        env:
+          PROBE_OUTCOME: ${{ steps.probe.outcome }}
+          CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
+        run: |
+          set -euo pipefail
+          umask 077
+          node --input-type=module <<'NODE'
+          import {emitProbeReceipt} from "./scripts/e2e/permanent-probe-receipt.mjs";
+          await emitProbeReceipt();
+          NODE
+      - name: Upload immutable Probe receipt
+        if: success() && steps.receipt.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: peos-permanent-probe-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/peos-permanent-probe-receipt/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: false

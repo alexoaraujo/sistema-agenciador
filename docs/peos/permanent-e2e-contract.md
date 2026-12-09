@@ -11,3 +11,6 @@ A etapa E2E usa Environment próprio AGENCY-P2-Permanent-Preview-E2E e workflow 
 6. Custódia, verificação independente e admissão protegida permanecem gates separados.
 
 As funções da presente PR recebem fixtures sintéticos. Não implementam transporte, emissão/recuperação autenticada de recibo, browser ou ativação. O futuro executor deve comprovar origem de cada evidência e adaptar status HTTP específicos ao contrato real das APIs, sem relaxar segurança. O digest de recibo é vínculo esperado obtido de fonte independente, não autoatestado pelo documento. A disponibilidade de uma prova autenticada dos bindings efetivos de deployment é uma pendência técnica. Se indisponível, HOLD. Production HOLD.
+
+## Evolução do recibo
+A candidata agora propõe emissão canônica após Probe e cleanup e verificação de metadados por run/attempt e digest de conteúdo. O download autenticado, verificação do ZIP e integração no executor E2E continuam pendentes. A emissão não foi executada em ambiente real.
