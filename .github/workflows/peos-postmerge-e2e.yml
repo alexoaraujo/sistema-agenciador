@@ -1,0 +1,261 @@
+name: PEOS protected post-merge Preview E2E
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/peos-postmerge-e2e.yml'
+      - 'scripts/e2e/postmerge-admission.mjs'
+      - 'scripts/validation/peos-postmerge-evidence.mjs'
+      - 'scripts/validation/peos-postmerge-cleanup.mjs'
+      - 'scripts/e2e/combined-browser.mjs'
+      - 'scripts/e2e/combined-candidates.mjs'
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Exact reviewed current main and dedicated Preview SHA
+        required: true
+        type: string
+      deployment_id:
+        description: Exact READY dedicated Preview deployment ID
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: peos-postmerge-preview-e2e
+  cancel-in-progress: false
+env:
+  APPROVED_SHA: ${{ inputs.approved_sha }}
+  CANDIDATE_PR: postmerge
+  DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+jobs:
+  # PR runs remain credential-free; protected live gates are main-only workflow_dispatch.
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Reject non-main or mismatched dispatch
+        if: github.event_name == 'workflow_dispatch'
+        run: node scripts/e2e/postmerge-admission.mjs inputs
+      - name: Validate admission without credentials
+        run: |
+          set -euo pipefail
+          node scripts/e2e/combined-admission.mjs selftest
+          node scripts/e2e/postmerge-admission.mjs selftest
+          node scripts/validation/peos-postmerge-evidence.mjs selftest
+          node scripts/validation/peos-postmerge-cleanup.mjs selftest
+          python3 scripts/validation/agency-p2-manifest-admission.py verify "$GITHUB_SHA" - operational peos-postmerge-preview
+          node --input-type=module -e 'import {diagnosticSelftest} from "./scripts/e2e/combined-diagnostics.mjs"; diagnosticSelftest()'
+          node --check scripts/e2e/combined-browser.mjs
+          node --check scripts/e2e/combined-cleanup.mjs
+          node --check scripts/e2e/combined-callback-chromium.mjs
+          bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
+          "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
+      - name: Verify real Chromium redirects without external credentials
+        run: |
+          set -euo pipefail
+          umask 077
+          export PLAYWRIGHT_HOME="$RUNNER_TEMP/agency-combined-contract-playwright"
+          mkdir -p "$PLAYWRIGHT_HOME"
+          printf '{"name":"agency-combined-contract","version":"1.0.0","private":true}\n' > "$PLAYWRIGHT_HOME/package.json"
+          npm install --prefix "$PLAYWRIGHT_HOME" --save-exact --ignore-scripts playwright@1.65.1
+          npm audit --prefix "$PLAYWRIGHT_HOME" --audit-level=high
+          "$PLAYWRIGHT_HOME/node_modules/.bin/playwright" install --with-deps chromium
+          node scripts/e2e/combined-callback-chromium.mjs
+  admission:
+    needs: contract
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Require existing dedicated Environment and exact merged lineage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/e2e/postmerge-admission.mjs github
+  live-e2e:
+    needs: [contract, admission]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: AGENCY-P2-PostMerge-E2E
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      id-token: write
+    env:
+      # Exact current main SHA; no pre-merge profile reuse.
+      ENV_APPROVED_SHA: ${{ vars.AGENCY_E2E_APPROVED_SHA }}
+      ENV_DEPLOYMENT_ID: ${{ vars.AGENCY_E2E_DEPLOYMENT_ID }}
+      APP_BASE_URL: ${{ vars.APP_BASE_URL }}
+      AGENCY_P2_BRANCH_ID: ${{ vars.AGENCY_P2_BRANCH_ID }}
+      AGENCY_P2_ENDPOINT_ID: ${{ vars.AGENCY_P2_ENDPOINT_ID }}
+      AGENCY_P2_DB_HOST: ${{ vars.AGENCY_P2_DB_HOST }}
+      AGENCY_P2_LEASE_EXPIRES_AT: ${{ vars.AGENCY_P2_LEASE_EXPIRES_AT }}
+      AUTH0_DOMAIN: web-sistema-agenciador.us.auth0.com
+      AUTH0_E2E_CONNECTION: Username-Password-Authentication
+      AUTH0_E2E_EMAIL_DOMAIN: example.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Initialize private runner paths
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$RUNNER_TEMP"
+          {
+            printf 'PLAYWRIGHT_HOME=%s/agency-combined-playwright\n' "$RUNNER_TEMP"
+            printf 'AUTH0_E2E_USER_ID_FILE=%s/agency-combined-auth0-user\n' "$RUNNER_TEMP"
+            printf 'VERCEL_OIDC_TOKEN_FILE=%s/agency-combined-oidc\n' "$RUNNER_TEMP"
+          } >> "$GITHUB_ENV"
+      - name: Install pinned browser tooling before loading external credentials
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$PLAYWRIGHT_HOME"
+          printf '{"name":"agency-combined-e2e","version":"1.0.0","private":true}\n' > "$PLAYWRIGHT_HOME/package.json"
+          npm install --prefix "$PLAYWRIGHT_HOME" --save-exact --ignore-scripts playwright@1.65.1
+          npm audit --prefix "$PLAYWRIGHT_HOME" --audit-level=high
+          "$PLAYWRIGHT_HOME/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Recheck reviewed main, candidate and Environment after approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/e2e/postmerge-admission.mjs github
+      - name: Attest fresh disposable Neon branch and endpoint
+        env:
+          AGENCY_P2_NEON_METADATA_TOKEN: ${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import datetime as dt, os, runpy
+          m=runpy.run_path("scripts/validation/agency-p2-runtime.py")
+          keys=("AGENCY_P2_BRANCH_ID","AGENCY_P2_ENDPOINT_ID","AGENCY_P2_DB_HOST","AGENCY_P2_LEASE_EXPIRES_AT")
+          b,e,h,x=(os.environ.get(k,"") for k in keys)
+          now=dt.datetime.now(dt.timezone.utc)
+          try:
+              m["binding"](b,e,h,x,now)
+              m["require"](m["instant"](x)-now > dt.timedelta(minutes=45),"E2E_LEASE_TOO_SHORT")
+              token=os.environ.get("AGENCY_P2_NEON_METADATA_TOKEN","")
+              m["require"](bool(token),"NEON_TOKEN_MISSING")
+              m["attest"](b,e,h,x,token)
+          except Exception:
+              raise SystemExit("BLOCKED_COMBINED_NEON_METADATA") from None
+          print("PASS_POSTMERGE_NEON_LEASE_METADATA")
+          print("POSTMERGE_BRANCH_ID: "+b)
+          print("POSTMERGE_ENDPOINT_ID: "+e)
+          print("POSTMERGE_LEASE_EXPIRES_AT: "+x)
+          PY
+      - name: Attest exact READY deployment, stable alias and Preview settings
+        env:
+          VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
+        run: node scripts/e2e/postmerge-admission.mjs vercel
+      - name: Obtain short-lived Trusted Sources token
+        run: |
+          node --input-type=module <<'NODE'
+          import {writeFileSync} from "node:fs";
+          const endpoint=new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+          endpoint.searchParams.set("audience","https://github.com/alexoaraujo");
+          const r=await fetch(endpoint,{headers:{authorization:"Bearer "+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN},redirect:"error"});
+          if(!r.ok)throw new Error("OIDC_REQUEST_FAILED");
+          const v=await r.json();
+          if(typeof v.value!=="string"||!v.value)throw new Error("OIDC_VALUE_MISSING");
+          writeFileSync(process.env.VERCEL_OIDC_TOKEN_FILE,v.value,{mode:0o600});
+          NODE
+      - name: Real Auth0 login, five CRUD APIs, logout and expiration
+        id: e2e
+        env:
+          BASE_URL: ${{ vars.APP_BASE_URL }}
+          AUTH0_OWNER_USERNAME: ${{ secrets.AUTH0_OWNER_USERNAME }}
+          AUTH0_OWNER_PASSWORD: ${{ secrets.AUTH0_OWNER_PASSWORD }}
+          AUTH0_E2E_MGMT_CLIENT_ID: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_ID }}
+          AUTH0_E2E_MGMT_CLIENT_SECRET: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          umask 077
+          log="$RUNNER_TEMP/combined-e2e.log"
+          trap 'rm -f "$log"' EXIT
+          if ! node scripts/e2e/combined-browser.mjs > "$log" 2>&1; then
+            grep -E '^(E2E_DIAGNOSTIC |E2E_PHASE |PASS_|START_)' "$log" | tail -n 100 || true
+            echo BLOCKED_COMBINED_AUTH0_HTTP_E2E
+            exit 1
+          fi
+          for marker in PASS_P2_SCHEMA_0008_AUTH0_HTTP_CRUD_COMPANIES_DRIVERS_VEHICLES_LOADS_FREIGHTS PASS_PREVIEW_P2_SCHEMA_0008_AND_NATURAL_SESSION_EXPIRATION PASS_AUTH0_NEON_E2E_401_403_200_AND_LOGOUT; do
+            grep -Fxq "$marker" "$log"
+            printf '%s\n' "$marker"
+          done
+      - name: Delete only the temporary Auth0 identity of this run
+        if: always() && (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure' || steps.e2e.outcome == 'cancelled')
+        env:
+          AUTH0_E2E_MGMT_CLIENT_ID: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_ID }}
+          AUTH0_E2E_MGMT_CLIENT_SECRET: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          umask 077
+          log="$RUNNER_TEMP/combined-cleanup.log"
+          trap 'rm -f "$log"' EXIT
+          if ! node scripts/e2e/combined-cleanup.mjs > "$log" 2>&1; then
+            echo BLOCKED_COMBINED_AUTH0_CLEANUP
+            exit 1
+          fi
+          grep -Fx 'PASS_AUTH0_TEMP_USER_DELETED_AND_VERIFIED_ABSENT' "$log"
+      - name: Re-attest disposable Neon branch and endpoint after Auth0 cleanup
+        env:
+          AGENCY_P2_NEON_METADATA_TOKEN: ${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import datetime as dt, os, runpy
+          m=runpy.run_path("scripts/validation/agency-p2-runtime.py")
+          keys=("AGENCY_P2_BRANCH_ID","AGENCY_P2_ENDPOINT_ID","AGENCY_P2_DB_HOST","AGENCY_P2_LEASE_EXPIRES_AT")
+          b,e,h,x=(os.environ.get(k,"") for k in keys)
+          now=dt.datetime.now(dt.timezone.utc)
+          try:
+              m["binding"](b,e,h,x,now)
+              m["require"](m["instant"](x)-now > dt.timedelta(minutes=5),"E2E_LEASE_TOO_SHORT")
+              token=os.environ.get("AGENCY_P2_NEON_METADATA_TOKEN","")
+              m["require"](bool(token),"NEON_TOKEN_MISSING")
+              m["attest"](b,e,h,x,token)
+          except Exception:
+              raise SystemExit("BLOCKED_COMBINED_NEON_METADATA") from None
+          print("PASS_POSTMERGE_NEON_POSTCHECK")
+          PY
+      - name: Postcheck exact main and Preview alias
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
+        run: |
+          node scripts/e2e/postmerge-admission.mjs github
+          node scripts/e2e/postmerge-admission.mjs vercel-completion
+          echo PASS_POSTMERGE_PREVIEW_E2E_ONLY_NOT_ADMISSION
+      - name: Remove local ephemeral token and identity files
+        if: always()
+        run: |
+          rm -f -- "$VERCEL_OIDC_TOKEN_FILE" "$AUTH0_E2E_USER_ID_FILE"
+          test ! -e "$VERCEL_OIDC_TOKEN_FILE"
+          test ! -e "$AUTH0_E2E_USER_ID_FILE"
