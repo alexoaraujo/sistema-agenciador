@@ -2,7 +2,7 @@ name: Workflow Lint
 on:
   pull_request:
   push:
-    branches: [feat/p0-domain-foundation]
+    branches: [preview, development, feat/p0-domain-foundation]
 permissions:
   contents: read
 jobs:
