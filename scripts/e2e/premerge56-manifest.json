@@ -1,7 +1,7 @@
 {
   "repository": "alexoaraujo/sistema-agenciador",
   "pr": 56,
-  "reviewed_head": "129a7afaefaec7802e7b7c6f062afcb67a6e425e",
+  "reviewed_head": "1d7af21ad116ff8e833f243cc9c0273abde832a2",
   "files": [
     {
       "path": ".github/workflows/peos-postmerge-e2e.yml",
@@ -25,7 +25,7 @@
       "path": "docs/peos/postmerge-recovery-20261207.md",
       "mode": "100644",
       "type": "blob",
-      "sha": "61d0c008be0d08b781d8d0d3a5c92fbc9e9b1bbd"
+      "sha": "2cd1836fe50c9d8de0a370eaf3f46c062a774dcd"
     },
     {
       "path": "lib/auth0.ts",
@@ -37,7 +37,7 @@
       "path": "lib/postmerge-runtime-binding.mjs",
       "mode": "100644",
       "type": "blob",
-      "sha": "8d8f60e2926261b365561656efab01e055ae2136"
+      "sha": "ba122cb10c5a72dd57e58e19b72df89f12aa7dc9"
     },
     {
       "path": "scripts/e2e/combined-browser.mjs",
@@ -49,13 +49,13 @@
       "path": "scripts/e2e/combined-candidates.mjs",
       "mode": "100644",
       "type": "blob",
-      "sha": "11dc1dfdf85799074b581b09a4e2216da521d52b"
+      "sha": "7b376e9485fd3f05c97e21242bb720214f070b07"
     },
     {
       "path": "scripts/e2e/postmerge-admission.mjs",
       "mode": "100644",
       "type": "blob",
-      "sha": "7c284f96811f4395e6f6a409f136873c5963975b"
+      "sha": "f4c4a7a35d77517680d4c5e31240e23b350cf3b6"
     },
     {
       "path": "scripts/validation/agency-p2-custody.py",
@@ -67,7 +67,7 @@
       "path": "scripts/validation/peos-postmerge-cleanup.mjs",
       "mode": "100644",
       "type": "blob",
-      "sha": "426397ce41454101cc69ae5d78135453d62f1a4e"
+      "sha": "f7e238b493c0dc615f3dac8dcdc818f6ae05e1e9"
     },
     {
       "path": "scripts/validation/peos-postmerge-evidence.mjs",
@@ -82,10 +82,16 @@
       "sha": "cf6a8e2720e7a06d39c2f6bb6b7a0007cd835fcc"
     },
     {
+      "path": "test/postmerge-cleanup-source.test.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "96c5c57c9fdb78134206c78965657026029642a3"
+    },
+    {
       "path": "test/postmerge-runtime-binding.test.mjs",
       "mode": "100644",
       "type": "blob",
-      "sha": "3a5b6c9b7ae5e05ed351f1a8c354aedfdf051f24"
+      "sha": "b6960a6b00699ad314ff091f80d8aae831ea9bd2"
     }
   ]
 }
