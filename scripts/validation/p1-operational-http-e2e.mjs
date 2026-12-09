@@ -85,6 +85,28 @@ try{
  const freight=(await req("POST","freights",201,{load_id:load,...freightFields})).id;
  assert.equal((await req("GET","freights/"+freight,200)).freight_cents,"100000");
  assert.ok((await req("GET","freights",200)).some(x=>x.id===freight));
+ // Busca real nos cinco módulos, com identidade sintética e SQL protegido.
+ const beforeSearch=auditCount();
+ for(const [resource,term,expectedId] of [
+  ["companies","HTTP COMPANY UPDATED",company],
+  ["drivers","HTTP DRIVER UPDATED",driver],
+  ["vehicles","zzz9z95",vehicle],
+  ["loads","SYNTHETIC CARGO",load],
+  ["freights",freight,freight]
+ ]){
+  const query=resource+"?q="+encodeURIComponent(term)+"&limit=100";
+  const matches=await req("GET",query,200);
+  assert.ok(matches.some(row=>row.id===expectedId),resource+" deve localizar o registro");
+  await req("GET",query,401,undefined,"anonymous");
+  await req("GET",query,403,undefined,"db-denied");
+  assert.deepEqual(await req("GET",resource+"?q="+encodeURIComponent("PEOS-NOMATCH-"+freight),200),[]);
+ }
+ // A entrada deve ser tratada literalmente, nunca como expressão SQL.
+ assert.deepEqual(await req("GET","companies?q="+encodeURIComponent("' OR 1=1 --"),200),[]);
+ assert.deepEqual(await req("GET","companies?q="+encodeURIComponent("%"),200),[]);
+ await req("GET","companies?q=x&q=y",400);
+ assert.equal(auditCount(),beforeSearch);
+ console.log("PASS_HTTP_PG19_SEARCH_5_RESOURCES_RLS_LITERAL_QUERY_AND_NO_WRITES");
  const afterCreate=auditCount();
  await req("POST","freights",400,{load_id:load,...freightFields,freight_cents:100,commission_cents:101});
  await req("PUT","freights/"+freight,400,{...freightFields,freight_cents:100,commission_cents:101});
@@ -112,7 +134,32 @@ try{
  const v2=(await req("POST","vehicles",201,{...v,driver_id:d2,plate:"ZZZ9Z96"})).id;
  await req("POST","vehicles/"+v2+"/documents",200,{});
  const l2=(await req("POST","loads",201,{...l,company_id:second})).id;
- const f2=(await req("POST","freights",201,{load_id:l2,...freightFields,driver_id:d2,vehicle_id:v2})).id;
+ const f2=(await req("POST","freights",201,{load_id:l2,...freightFields,driver_id:d2,vehicle_id:v2,commission_cents:500})).id;
+ // Paginação determinística sobre o conjunto filtrado, sem novas escritas.
+ const searchBefore=auditCount();
+ const allMatches=await req("GET","companies?q=HTTP&limit=100",200);
+ assert.ok(allMatches.some(row=>row.id===company));
+ assert.ok(allMatches.some(row=>row.id===second));
+ assert.deepEqual(await req("GET","companies?q=HTTP&limit=1&offset=0",200),allMatches.slice(0,1));
+ assert.deepEqual(await req("GET","companies?q=HTTP&limit=1&offset=1",200),allMatches.slice(1,2));
+ assert.equal(auditCount(),searchBefore);
+ console.log("PASS_HTTP_PG19_FILTERED_PAGINATION");
+ // Mesmo conjunto filtrado: cursor exclusivo, sem duplicação nem alteração de estado.
+ for(const [resource,term] of [["companies","HTTP"],["drivers","HTTP"],["vehicles","ZZZ9Z9"],["loads","HTTP"],["freights",""]]){
+  const query=resource+"?q="+encodeURIComponent(term);
+  const all=await req("GET",query+"&limit=100",200);
+  assert.ok(all.length>=2);
+  const first=await req("GET",query+"&limit=1",200);
+  const second=await req("GET",query+"&limit=1&after="+first[0].id,200);
+  assert.deepEqual(first,all.slice(0,1));
+  assert.deepEqual(second,all.slice(1,2));
+  assert.deepEqual(await req("GET",query+"&after="+all.at(-1).id,200),[]);
+  await req("GET",query+"&after="+first[0].id,403,undefined,"db-denied");
+  await req("GET",query+"&after="+first[0].id,401,undefined,"anonymous");
+  await req("GET",query+"&after="+first[0].id+"&offset=0",400);
+ }
+ assert.equal(auditCount(),searchBefore);
+ console.log("PASS_HTTP_PG19_CURSOR_5_RESOURCES_EQUIVALENCE_RLS_NO_WRITES");
  await req("POST","freights/"+f2+"/confirm",200,{});
  await req("POST","freights/"+f2+"/advance",200,{status:"collecting"});
  await req("POST","freights/"+f2+"/advance",200,{status:"in_transit"});
@@ -129,11 +176,49 @@ try{
  await req("POST","freights/"+f2+"/delivery",409,{reference:"different",sha256:"b".repeat(64)});
  assert.equal(auditCount(),afterProof);
  assert.equal((await req("GET","freights/"+f2,200)).delivery_sha256,"a".repeat(64));
+ // Financial endpoints run with the same restricted role and guarded query.
+ const summaryPath="freights/"+f2+"/commission";
+ const receiptsPath="freights/"+f2+"/receipts";
+ const receiptData={amount_cents:200,reference:"http-finance-partial",received_at:pickup};
+ const snapshot=auditCount();
+ await req("GET",summaryPath,401,undefined,"anonymous");
+ await req("GET",summaryPath,403,undefined,"db-denied");
+ await req("POST",receiptsPath,403,receiptData,"other");
+ await req("POST",receiptsPath,403,receiptData,"owner","https://untrusted.invalid");
+ await req("POST",receiptsPath,400,{...receiptData,amount_cents:0});
+ await req("POST",receiptsPath,409,{...receiptData,amount_cents:501});
+ assert.equal(auditCount(),snapshot);
+ assert.equal((await req("GET",summaryPath,200)).pending_cents,"500");
+ const receipt=(await req("POST",receiptsPath,201,receiptData)).id;
+ assert.equal((await req("POST",receiptsPath,201,receiptData)).id,receipt);
+ await req("POST",receiptsPath,409,{...receiptData,amount_cents:201});
+ assert.equal((await req("GET",summaryPath,200)).received_cents,"200");
+ const reversalPath="receipts/"+receipt+"/reversal";
+ const reversalData={reference:"http-finance-reversal",reversed_at:pickup};
+ await req("POST",reversalPath,403,reversalData,"db-denied");
+ const reversal=(await req("POST",reversalPath,201,reversalData)).id;
+ assert.equal((await req("POST",reversalPath,201,reversalData)).id,reversal);
+ await req("POST",reversalPath,409,{...reversalData,reference:"http-finance-reversal-duplicate"});
+ assert.equal((await req("GET",summaryPath,200)).received_cents,"0");
+ await req("POST","freights/"+f2+"/advance",409,{status:"closed"});
+ const finalReceipt=(await req("POST",receiptsPath,201,{...receiptData,amount_cents:500,reference:"http-finance-final"})).id;
+ const summary=await req("GET",summaryPath,200);
+ assert.equal(summary.commission_cents,"500");
+ assert.equal(summary.received_cents,"500");
+ assert.equal(summary.pending_cents,"0");
+ assert.equal(auditCount(),snapshot+3);
  await req("POST","freights/"+f2+"/advance",200,{status:"closed"});
+ await req("POST","receipts/"+finalReceipt+"/reversal",409,{reference:"http-closed-reversal",reversed_at:pickup});
+ await req("POST",receiptsPath,409,{...receiptData,reference:"http-closed-receipt"});
+ console.log("PASS_HTTP_FINANCIAL_RECEIPT_REVERSAL_IDEMPOTENCY_BALANCE_AND_CLOSURE");
  assert.equal((await req("GET","freights/"+f2,200)).status,"closed");
  const expected=new Map([[company,["company.created","company.updated","company.archived"]],[driver,["driver.created","driver.documents_checked","driver.updated","driver.archived"]],[vehicle,["vehicle.created","vehicle.updated","vehicle.documents_checked","vehicle.archived"]],[load,["load.created","load.updated","load.archived"]],[freight,["freight.created","freight.updated","freight.status.negotiating","freight.cancelled"]],[second,["company.created"]],[d2,["driver.created","driver.documents_checked","driver.updated"]],[v2,["vehicle.created","vehicle.documents_checked"]],[l2,["load.created"]],[f2,["freight.created","freight.confirmed","freight.status.collecting","freight.status.in_transit","freight.delivery.attested","freight.status.closed"]]]);
+ expected.set(receipt,["commission.received"]);
+ expected.set(reversal,["commission.reversed"]);
+ expected.set(finalReceipt,["commission.received"]);
  for(const [id,events] of expected){const rows=JSON.parse(psql("postgres","SELECT coalesce(json_agg(event_type ORDER BY id),'[]') FROM agency.audit_events WHERE actor_subject='fixture-owner' AND entity_id="+quote(id)+"::uuid;"));assert.deepEqual(rows,events);}
  assert.equal(auditCount(),before+[...expected.values()].reduce((n,x)=>n+x.length,0));
- assert.equal(psql("postgres","SELECT count(*) FROM agency.commission_receipts;"),"0");
+ assert.equal(psql("postgres","SELECT count(*) FROM agency.commission_receipts;"),"2");
+ assert.equal(psql("postgres","SELECT count(*) FROM agency.commission_reversals;"),"1");
  console.log("PASS_HTTP_PG19_CRUD_5_RESOURCES_AUTHORIZATION_AUDIT_AND_FAILED_WRITE_ROLLBACK");
 }finally{await new Promise(resolve=>server.close(resolve));}
