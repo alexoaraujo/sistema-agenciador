@@ -70,7 +70,7 @@ test('HTTP boundary rejects non-JSON, unknown keys, arrays and unsafe integer va
 test('HTTP boundary parameterizes pagination and rejects duplicate or unknown query keys', async () => {
   const valid = await operation(new Request('https://app.invalid/companies?limit=25&offset=50'), ['companies']);
   assert.deepEqual(valid.values, [25, 50]);
-  assert.match(valid.select, /LIMIT \\$1::integer OFFSET \\$2::integer/);
+  assert.match(valid.select, /LIMIT \$1::integer OFFSET \$2::integer/);
   for (const url of [
     'https://app.invalid/companies?limit=25&limit=50',
     'https://app.invalid/companies?offset=0&offset=1',
