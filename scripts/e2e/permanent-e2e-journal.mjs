@@ -93,3 +93,32 @@ export async function openLocalJournal(directory,x){
   });
  }catch{throw Error("HOLD_LOCAL_JOURNAL_OPEN")}
 }
+
+// Recuperação somente leitura. A âncora deve vir de custódia independente;
+// derivá-la do próprio arquivo não comprova ausência de truncamento.
+export async function readAnchoredLocalJournal(directory,x,anchor){
+ try{
+  binding(x);
+  need(exact(anchor,["lastHash","nextSeq"])&&typeof anchor.lastHash==="string"&&/^[a-f0-9]{64}$/.test(anchor.lastHash)&&validId(anchor.nextSeq)&&anchor.nextSeq<=64);
+  need(isAbsolute(directory)&&resolve(directory)===directory&&await realpath(directory)===directory);
+  const d=await lstat(directory);need(d.isDirectory()&&!d.isSymbolicLink()&&d.uid===process.getuid()&&(d.mode&0o7777)===0o700);
+  const path=join(directory,"peos-e2e-"+x.runId+"-"+x.attempt+".jsonl");
+  const f=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+  try{
+   const st=await f.stat({bigint:true});
+   need(st.isFile()&&st.uid===BigInt(process.getuid())&&(st.mode&0o7777n)===0o600n&&st.nlink===1n&&st.size>0n&&st.size<=131072n);
+   const size=Number(st.size),bytes=Buffer.alloc(size+1);let offset=0;
+   while(offset<bytes.length){
+    const {bytesRead}=await f.read(bytes,offset,bytes.length-offset,offset);
+    if(bytesRead===0)break;
+    offset+=bytesRead;
+   }
+   const after=await f.stat({bigint:true}),named=await lstat(path,{bigint:true});
+   const stable=["dev","ino","size","mode","uid","gid","nlink","mtimeNs","ctimeNs"];
+   need(offset===size&&stable.every(k=>st[k]===after[k]&&st[k]===named[k]));
+   const snapshot=inspectJournal(bytes.subarray(0,size),x);
+   need(snapshot.lastHash===anchor.lastHash&&snapshot.nextSeq===anchor.nextSeq);
+   return Object.freeze({...snapshot,result:"PASS_ANCHORED_LOCAL_JOURNAL_READ_ONLY",operationalAdmission:"NOT_ATTESTED"});
+  }finally{await f.close()}
+ }catch{throw Error("HOLD_ANCHORED_LOCAL_JOURNAL_READ")}
+}
