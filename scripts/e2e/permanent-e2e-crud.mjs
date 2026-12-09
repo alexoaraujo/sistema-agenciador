@@ -12,11 +12,12 @@ export function verifyFixtureAudit(rows,ids,owner,start,end){
  need(Array.isArray(rows)&&rows.length===17&&typeof owner==="string"&&owner.length>0&&Number.isFinite(start)&&Number.isFinite(end)&&start<=end);
  need(resources.every(r=>uuid(ids[r]))&&new Set(Object.values(ids)).size===5);
  const used=new Set();
+ const auditId=v=>typeof v==="string"&&/^[1-9][0-9]{0,18}$/.test(v)&&BigInt(v)<=9223372036854775807n;
  for(const r of resources){
   const matching=rows.filter(v=>v.entity_id===ids[r]);
   need(JSON.stringify(matching.map(v=>v.event_type).sort())===JSON.stringify(events(r)));
   for(const row of matching){
-   need(uuid(row.id)&&!used.has(row.id)&&row.actor_subject===owner&&Number.isFinite(Date.parse(row.created_at))&&Date.parse(row.created_at)>=start&&Date.parse(row.created_at)<=end);
+   need(auditId(row.id)&&!used.has(row.id)&&row.actor_subject===owner&&Number.isFinite(Date.parse(row.occurred_at))&&Date.parse(row.occurred_at)>=start&&Date.parse(row.occurred_at)<=end);
    used.add(row.id);
   }
  }

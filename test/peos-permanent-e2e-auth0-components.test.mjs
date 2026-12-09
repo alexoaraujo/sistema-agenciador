@@ -8,10 +8,10 @@ const uuid=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const ids=Object.fromEntries(resources.map((r,i)=>[r,uuid(i+1)]));
 function auditRows(ids){
  let i=100;
- return resources.flatMap(r=>{const name={companies:"company",drivers:"driver",vehicles:"vehicle",loads:"load",freights:"freight"}[r];return ["created","updated",...(["drivers","vehicles"].includes(r)?["documents_checked"]:[]),r==="freights"?"cancelled":"archived"].map(e=>({id:uuid(i++),entity_id:ids[r],event_type:name+"."+e,actor_subject:owner,created_at:new Date(now).toISOString()}))});
+ return resources.flatMap(r=>{const name={companies:"company",drivers:"driver",vehicles:"vehicle",loads:"load",freights:"freight"}[r];return ["created","updated",...(["drivers","vehicles"].includes(r)?["documents_checked"]:[]),r==="freights"?"cancelled":"archived"].map(e=>({id:String(i++),entity_id:ids[r],event_type:name+"."+e,actor_subject:owner,occurred_at:new Date(now).toISOString()}))});
 }
 test("auditoria independente exige 17 eventos exatos e identidade",()=>{assert.equal(verifyFixtureAudit(auditRows(ids),ids,owner,now,now).operationalAdmission,"NOT_ATTESTED")});
-for(const change of [r=>r.pop(),r=>r[0].actor_subject="other",r=>r[0].event_type="wrong",r=>r[1].id=r[0].id,r=>r[0].entity_id=uuid(999),r=>r[0].created_at="2020-01-01"])test("rejeita auditoria divergente "+String(change),()=>{const rows=auditRows(ids);change(rows);assert.throws(()=>verifyFixtureAudit(rows,ids,owner,now,now))});
+for(const change of [r=>r.pop(),r=>r[0].actor_subject="other",r=>r[0].event_type="wrong",r=>r[1].id=r[0].id,r=>r[0].entity_id=uuid(999),r=>r[0].occurred_at="2020-01-01"])test("rejeita auditoria divergente "+String(change),()=>{const rows=auditRows(ids);change(rows);assert.throws(()=>verifyFixtureAudit(rows,ids,owner,now,now))});
 test("expiração natural sem mutação de cookies ou chamadas durante espera",async()=>{
  let t=now;const seen=[];
  const r=await verifyNaturalSessionExpiry({}, {guard:async()=>{},clock:()=>t,sleep:async ms=>{assert.equal(ms,70000);assert.deepEqual(seen,[200]);t+=ms},statusCheck:async(c,o,p,m,s)=>{seen.push(s)}});
