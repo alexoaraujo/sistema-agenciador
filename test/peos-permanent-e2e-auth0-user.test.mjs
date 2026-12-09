@@ -18,7 +18,7 @@ function fixture(change={}){
   if(u.pathname==="/api/v2/users-by-email")return json(user?[user]:[]);
   if(o.method==="DELETE"){deleted=true;return new Response(null,{status:204})}
   if(deleted)return new Response(null,{status:404});
-  return json(change.owner?{...user,user_id:e.AGENCY_OWNER_SUB}:change.marker?{...user,app_metadata:{peos_e2e_marker:"other"}}:user);
+  return json(change.owner?{...user,user_id:e.AGENCY_OWNER_SUB}:change.wrongId?{...user,user_id:"auth0|other-temporary"}:change.marker?{...user,app_metadata:{peos_e2e_marker:"other"}}:user);
  };
  const options={guard:async()=>{},journal:async v=>journal.push(v),operation:async c=>{assert.ok(c.password.length>32);if(change.operation)throw Error("synthetic-secret");return "synthetic-receipt"},fetcher};
  return {calls,journal,options};
@@ -27,7 +27,7 @@ test("cria, usa, exclui e verifica ausência do usuário exato",async()=>{
  const f=fixture(),r=await withTemporaryNonOwner(e,f.options);assert.equal(r.temporaryUserCleanup,"PASS");assert.equal(r.operationalAdmission,"NOT_ATTESTED");assert.equal(f.calls.filter(v=>v[1]==="DELETE").length,1);assert.equal(f.journal.at(-1).phase,"AUTH0_DELETED_AND_ABSENT");assert.ok(!JSON.stringify(f.journal).includes("password"));
 });
 for(const name of ["ambiguous","operation"])test("falha "+name+" limpa usuário e mantém HOLD",async()=>{const f=fixture({[name]:true});await assert.rejects(withTemporaryNonOwner(e,f.options),{message:"HOLD_TEMPORARY_AUTH0_USER_OR_CLEANUP"});assert.equal(f.calls.filter(v=>v[1]==="DELETE").length,1)});
-for(const change of [{owner:true},{marker:true},{scope:"read:users create:users delete:users update:users"}])test("não exclui identidade divergente ou escopo excessivo",async()=>{const f=fixture(change);await assert.rejects(withTemporaryNonOwner(e,f.options),/HOLD_TEMPORARY_AUTH0_USER_OR_CLEANUP/);assert.equal(f.calls.filter(v=>v[1]==="DELETE").length,0)});
+for(const change of [{owner:true},{wrongId:true},{marker:true},{scope:"read:users create:users delete:users update:users"}])test("não exclui identidade divergente ou escopo excessivo",async()=>{const f=fixture(change);await assert.rejects(withTemporaryNonOwner(e,f.options),/HOLD_TEMPORARY_AUTH0_USER_OR_CLEANUP/);assert.equal(f.calls.filter(v=>v[1]==="DELETE").length,0)});
 
 test("journal falho antes da criação impede POST e recuperação remota",async()=>{
  const f=fixture();
@@ -44,4 +44,12 @@ test("guard revogado durante fsync impede criação e cleanup remoto",async()=>{
  assert.deepEqual(f.calls,[["/oauth/token","POST"]]);
  assert.equal(operations,0);
  assert.deepEqual(f.journal.map(v=>v.phase),["AUTH0_CREATE_INTENT"]);
+});
+
+test("GET por ID divergente não permite uso nem exclusão do usuário",async()=>{
+ const f=fixture({wrongId:true});let operations=0;
+ f.options.operation=async()=>{operations++};
+ await assert.rejects(withTemporaryNonOwner(e,f.options),/HOLD_TEMPORARY_AUTH0_USER_OR_CLEANUP/);
+ assert.equal(operations,0);assert.equal(f.calls.filter(v=>v[1]==="DELETE").length,0);
+ assert.equal(f.journal.at(-1).phase,"AUTH0_CREATED");
 });
