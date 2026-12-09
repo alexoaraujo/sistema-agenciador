@@ -43,7 +43,8 @@ export function createSignedCustodyHeadClient(x,{publicKey,expectedPublicKeySha2
  let busy=false,failed=false,last;
  try{
   journalObjectKey(x,1,"0".repeat(64));
-  const key=createPublicKey(publicKey);
+  need(publicKey?.type!=="private");
+  const key=publicKey?.type==="public"?publicKey:createPublicKey(publicKey);
   need(key.asymmetricKeyType==="ed25519"&&digest(expectedPublicKeySha256)&&hash(key.export({type:"spki",format:"der"}))===expectedPublicKeySha256&&typeof transport==="function");
   const binding=Object.freeze({...x});
   const invoke=async(operation,previous,candidate)=>{
@@ -57,6 +58,7 @@ export function createSignedCustodyHeadClient(x,{publicKey,expectedPublicKeySha2
     need(exact(r,["payload","signature"])&&exact(p,["version","requestSha256","observedAt","head","operationalAdmission"])&&p.version===1&&p.requestSha256===requestSha256&&p.operationalAdmission==="NOT_ATTESTED"&&Number.isSafeInteger(p.observedAt)&&p.observedAt>=issuedAt-30000&&p.observedAt<=end+30000&&end>=issuedAt&&end-issuedAt<=30000&&typeof r.signature==="string"&&/^[a-f0-9]{128}$/.test(r.signature));
     need(verify(null,signedBytes(p),key,Buffer.from(r.signature,"hex")));
     validateHead(binding,p.head);
+    if(p.head!==null)need(time(p.head.reference.writtenAt)<=end&&time(p.head.reference.retainUntil)>end);
     if(operation==="cas")need(canonical(p.head)===canonical(request.candidate)&&last!==undefined&&canonical(last)===canonical(previous));
     else if(last!==undefined)need(canonical(p.head)===canonical(last));
     last=structuredClone(p.head);
