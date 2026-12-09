@@ -78,3 +78,13 @@ export function createSignedCustodyHeadClient(x,{publicKey,expectedPublicKeySha2
   });
  }catch{throw Error("HOLD_SIGNED_CUSTODY_HEAD_CONFIG")}
 }
+
+// Reutilizado pelo publicador antes de qualquer acesso ao armazenamento.
+export function validateCustodyHeadRequest(request,now=Date.now()){
+ try{validateRequest(request,now);return true}
+ catch{throw Error("HOLD_CUSTODY_HEAD_REQUEST")}
+}
+export function validateCustodyHeadValue(binding,head){
+ try{journalObjectKey(binding,1,"0".repeat(64));validateHead(binding,head);return true}
+ catch{throw Error("HOLD_CUSTODY_HEAD_VALUE")}
+}
