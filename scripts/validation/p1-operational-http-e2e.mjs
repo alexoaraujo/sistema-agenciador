@@ -144,6 +144,22 @@ try{
  assert.deepEqual(await req("GET","companies?q=HTTP&limit=1&offset=1",200),allMatches.slice(1,2));
  assert.equal(auditCount(),searchBefore);
  console.log("PASS_HTTP_PG19_FILTERED_PAGINATION");
+ // Mesmo conjunto filtrado: cursor exclusivo, sem duplicação nem alteração de estado.
+ for(const [resource,term] of [["companies","HTTP"],["drivers","HTTP"],["vehicles","ZZZ9Z9"],["loads","HTTP"],["freights",""]]){
+  const query=resource+"?q="+encodeURIComponent(term);
+  const all=await req("GET",query+"&limit=100",200);
+  assert.ok(all.length>=2);
+  const first=await req("GET",query+"&limit=1",200);
+  const second=await req("GET",query+"&limit=1&after="+first[0].id,200);
+  assert.deepEqual(first,all.slice(0,1));
+  assert.deepEqual(second,all.slice(1,2));
+  assert.deepEqual(await req("GET",query+"&after="+all.at(-1).id,200),[]);
+  await req("GET",query+"&after="+first[0].id,403,undefined,"db-denied");
+  await req("GET",query+"&after="+first[0].id,401,undefined,"anonymous");
+  await req("GET",query+"&after="+first[0].id+"&offset=0",400);
+ }
+ assert.equal(auditCount(),searchBefore);
+ console.log("PASS_HTTP_PG19_CURSOR_5_RESOURCES_EQUIVALENCE_RLS_NO_WRITES");
  await req("POST","freights/"+f2+"/confirm",200,{});
  await req("POST","freights/"+f2+"/advance",200,{status:"collecting"});
  await req("POST","freights/"+f2+"/advance",200,{status:"in_transit"});
