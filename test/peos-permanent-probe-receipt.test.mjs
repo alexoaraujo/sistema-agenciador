@@ -40,3 +40,46 @@ test("metadados alterados entre leituras bloqueiam",async()=>{
  let calls=0;const fetcher=async(url)=>{const d=fixture();if(url.includes("/artifacts")&&++calls===2)d.artifacts.artifacts[0].id=99;return new Response(JSON.stringify(url.includes("/jobs")?d.jobs:url.includes("/artifacts")?d.artifacts:d.run),{headers:{"content-type":"application/json"}})};
  await assert.rejects(readProbeReceiptMetadata("synthetic-read-token",x,{fetcher,clock:()=>now}),/HOLD_PROBE_RECEIPT_METADATA/);
 });
+
+import {createHash} from "node:crypto";
+import {spawnSync} from "node:child_process";
+import {storageUrl,extractReceipt,recoverProbeReceipt} from "../scripts/e2e/permanent-probe-artifact.mjs";
+
+function zip(bytes,name="receipt.json",extra=false,symlink=false){
+ const script="import io,sys,zipfile,stat\nb=io.BytesIO()\nwith zipfile.ZipFile(b,'w',compression=zipfile.ZIP_DEFLATED) as z:\n i=zipfile.ZipInfo(sys.argv[1]);i.compress_type=zipfile.ZIP_DEFLATED\n if sys.argv[3]=='true': i.create_system=3;i.external_attr=(stat.S_IFLNK|0o777)<<16\n z.writestr(i,sys.stdin.buffer.read())\n if sys.argv[2]=='true': z.writestr('extra.txt','extra')\nsys.stdout.buffer.write(b.getvalue())";
+ const r=spawnSync("python3",["-I","-B","-c",script,name,String(extra),String(symlink)],{input:bytes,timeout:5000,maxBuffer:131072});
+ assert.equal(r.status,0);return r.stdout;
+}
+const archive=zip(receipt.bytes),archiveDigest="sha256:"+createHash("sha256").update(archive).digest("hex");
+const location="https://syntheticstore.blob.core.windows.net/artifact/receipt.zip?sig=synthetic";
+test("ZIP limitado com recibo único em memória",()=>{assert.deepEqual(extractReceipt(archive),receipt.bytes)});
+for(const [name,bad] of [["traversal",()=>zip(receipt.bytes,"../receipt.json")],["arquivo extra",()=>zip(receipt.bytes,"receipt.json",true)],["symlink",()=>zip(receipt.bytes,"receipt.json",false,true)],["descompressão excessiva",()=>zip(Buffer.alloc(4097,65))],["ZIP inválido",()=>Buffer.from("not a zip")],["ZIP excessivo",()=>Buffer.alloc(65537)]])test("rejeita ZIP "+name,()=>assert.throws(()=>extractReceipt(bad()),/HOLD_PROBE_RECEIPT_ZIP/));
+test("rejeita redirecionamentos fora do armazenamento permitido",()=>{
+ assert.equal(storageUrl(location),location);
+ for(const u of ["http://syntheticstore.blob.core.windows.net/a?sig=x","https://example.invalid/a?sig=x","https://syntheticstore.blob.core.windows.net.evil.test/a?sig=x","https://user@syntheticstore.blob.core.windows.net/a?sig=x","https://syntheticstore.blob.core.windows.net:444/a?sig=x","https://syntheticstore.blob.core.windows.net/a","https://syntheticstore.blob.core.windows.net/a?sig=x&sig=y"])assert.throws(()=>storageUrl(u));
+});
+function archiveMock(change={}){
+ let artifactCalls=0;const seen=[];
+ const fetcher=async(url,o)=>{
+  const u=new URL(url);seen.push(u.origin+u.pathname);
+  if(u.hostname==="syntheticstore.blob.core.windows.net"){
+   assert.equal(o.headers.Authorization,undefined);assert.equal(o.credentials,"omit");assert.equal(o.redirect,"error");
+   return new Response(change.bytes??archive,{status:change.storageStatus??200,headers:{"content-type":"application/zip"}});
+  }
+  assert.equal(u.origin,"https://api.github.com");assert.equal(o.headers.Authorization,"Bearer synthetic-token");
+  if(u.pathname.endsWith("/zip")){
+   assert.equal(o.redirect,"manual");assert.ok(u.pathname.endsWith("/artifacts/88/zip"));
+   return new Response(null,{status:302,headers:{location:change.location??location}});
+  }
+  const d=fixture(),art=d.artifacts.artifacts[0];
+  art.size_in_bytes=archive.length;art.digest=change.digest??archiveDigest;
+  if(u.pathname.endsWith("/artifacts")&&++artifactCalls>=3&&change.changed)art.id=99;
+  return new Response(JSON.stringify(u.pathname.endsWith("/jobs")?d.jobs:u.pathname.endsWith("/artifacts")?d.artifacts:d.run),{headers:{"content-type":"application/json"}});
+ };
+ return {seen,fetcher};
+}
+test("recupera ZIP e JSON com dois readbacks duplos e sem propagar token",async()=>{
+ const m=archiveMock();assert.deepEqual(await recoverProbeReceipt("synthetic-token",x,{fetcher:m.fetcher,clock:()=>now}),{result:"PASS_PROBE_RECEIPT_ARTIFACT_RECOVERY_ONLY",operationalAdmission:"NOT_ATTESTED",artifactId:88});
+ assert.equal(m.seen.length,14);
+});
+for(const [name,change] of [["digest ZIP divergente",{digest:"sha256:"+"a".repeat(64)}],["arquivo truncado",{bytes:archive.subarray(0,-1)}],["segundo redirect",{storageStatus:302}],["origem externa",{location:"https://example.invalid/zip?sig=x"}],["metadados alterados",{changed:true}]])test("bloqueia recuperação "+name,async()=>{const m=archiveMock(change);await assert.rejects(recoverProbeReceipt("synthetic-token",x,{fetcher:m.fetcher,clock:()=>now}),/HOLD_PROBE_RECEIPT_ARTIFACT/)});

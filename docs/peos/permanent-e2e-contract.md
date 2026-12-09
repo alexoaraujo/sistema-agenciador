@@ -14,3 +14,5 @@ As funções da presente PR recebem fixtures sintéticos. Não implementam trans
 
 ## Evolução do recibo
 A candidata agora propõe emissão canônica após Probe e cleanup e verificação de metadados por run/attempt e digest de conteúdo. O download autenticado, verificação do ZIP e integração no executor E2E continuam pendentes. A emissão não foi executada em ambiente real.
+
+A recuperação do artefato foi implementada como componente independente: metadados autenticados antes/depois, ZIP vinculado ao digest publicado pelo GitHub, JSON canônico vinculado ao digest autorizado, token restrito à API GitHub. Integração ao executor E2E e validação do deployment imutável ainda pendentes.

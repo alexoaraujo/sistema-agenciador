@@ -67,7 +67,7 @@ export function verifyReceiptMetadata(m,x,now){
  need(Array.isArray(arts?.artifacts)&&arts.total_count===arts.artifacts.length&&arts.total_count<=100,"ARTIFACT_LIST_REJECTED");
  const art=exactOne(arts.artifacts,"name",name),a=art.workflow_run;
  need(id(art.id)&&art.expired===false&&Number.isSafeInteger(art.size_in_bytes)&&art.size_in_bytes>0&&art.size_in_bytes<=65536&&/^sha256:[a-f0-9]{64}$/.test(art.digest??"")&&a?.id===x.probeRunId&&a.repository_id===run.repository.id&&a.head_repository_id===run.repository.id&&a.head_branch==="main"&&a.head_sha===x.controller&&iso(art.created_at)>=hi&&iso(art.created_at)<=finished&&iso(art.expires_at)>now,"PROBE_ARTIFACT_REJECTED");
- return Object.freeze({artifactId:art.id,archiveDigest:art.digest,sealStartedAt:s.started_at,sealCompletedAt:s.completed_at});
+ return Object.freeze({artifactId:art.id,archiveDigest:art.digest,archiveSize:art.size_in_bytes,sealStartedAt:s.started_at,sealCompletedAt:s.completed_at});
 }
 export function verifyRecoveredProbeReceipt(bytes,metadata,x,now){
  need(Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=4096&&hash(bytes)===x.probeReceiptSha256,"RECEIPT_DIGEST_REJECTED");
