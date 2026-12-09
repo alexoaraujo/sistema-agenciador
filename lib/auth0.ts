@@ -1,8 +1,10 @@
 import { Auth0Client } from "@auth0/nextjs-auth0/server";
+import { branch, dedicatedOrigin } from "./postmerge-runtime-binding.mjs";
 
 export function authConfig() {
   if (process.env.VERCEL_ENV === "production") return null; // Production HOLD until reviewed release gate.
-  const { AUTH0_DOMAIN: domain, AUTH0_CLIENT_ID: clientId, AUTH0_CLIENT_SECRET: clientSecret, AUTH0_SECRET: secret, APP_BASE_URL: appBaseUrl, AUTH0_ISSUER: issuer, AGENCY_OWNER_SUB: subject } = process.env;
+  const { AUTH0_DOMAIN: domain, AUTH0_CLIENT_ID: clientId, AUTH0_CLIENT_SECRET: clientSecret, AUTH0_SECRET: secret, APP_BASE_URL: configuredBaseUrl, AUTH0_ISSUER: issuer, AGENCY_OWNER_SUB: subject } = process.env;
+  const appBaseUrl = process.env.VERCEL_GIT_COMMIT_REF===branch ? dedicatedOrigin(process.env) : configuredBaseUrl;
   if (!domain || !clientId || !clientSecret || !secret || !appBaseUrl || !issuer || !subject) return null;
   if (!/^[a-z0-9][a-z0-9.-]*\.auth0\.com$/.test(domain) || issuer !== `https://${domain}/` || !/^[0-9a-f]{64}$/i.test(secret) || subject.trim() !== subject) return null;
   try {
