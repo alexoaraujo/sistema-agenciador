@@ -513,6 +513,13 @@ def verify_bindings():
                   dt.datetime.now(dt.timezone.utc))
     require(migration_sha == MIGRATION_SOURCE_SHA,
             "MIGRATION_SOURCE_NOT_APPROVED")
+    # Non-secret identifiers emitted only after the original validated pair contract.
+    for purpose, item in (("SOURCE", source), ("RESTORE", restore)):
+        print("PEOS_CUSTODY_" + purpose + "_BRANCH_ID: " + item.branch)
+        print("PEOS_CUSTODY_" + purpose + "_ENDPOINT_ID: " + item.endpoint)
+        print("PEOS_CUSTODY_" + purpose + "_LEASE_EXPIRES_AT: " + item.expires)
+    print("PEOS_CUSTODY_RUNTIME_BRANCH_ID: " + runtime_branch)
+    print("PEOS_CUSTODY_RUNTIME_ENDPOINT_ID: " + runtime_endpoint)
     return {
         "source_branch": source.branch, "source_endpoint": source.endpoint, "source_host": source.host,
         "source_expires": source.expires, "restore_branch": restore.branch,
