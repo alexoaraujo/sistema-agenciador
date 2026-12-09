@@ -36,6 +36,7 @@ test('HTTP boundary rejects normalized impossible calendar dates and invalid clo
     '2026-01-01T10:60:00Z',
     '2026-01-01T10:30:60Z',
     '2026-01-01T10:30:00+01:99',
+    '2026-01-01T10:30:00+16:00',
     '2026-01-01T10:30:00',
     '0000-01-01T10:30:00Z'
   ]) {
@@ -141,4 +142,37 @@ test('HTTP boundary caps request bodies and requires bodyless DELETE', async () 
     body: '{}'
   });
   await assert.rejects(operation(invalidDelete, ['companies', companyId]), /invalid request/);
+});
+
+test('GET search is parameterized and covers all five operational modules', async () => {
+  const query = "Santos%' OR 1=1 --";
+  const resources = [
+    ['companies', 'name'],
+    ['drivers', 'availability'],
+    ['vehicles', 'plate'],
+    ['loads', 'cargo'],
+    ['freights', 'status']
+  ];
+  for (const [resource, searchableColumn] of resources) {
+    const url = 'https://app.invalid/' + resource + '?limit=10&offset=20&q=' + encodeURIComponent(query);
+    const result = await operation(new Request(url), [resource]);
+    assert.deepEqual(result.values, [10, 20, query]);
+    assert.match(result.select, /strpos\(lower\(coalesce/);
+    assert.match(result.select, /\$3::text/);
+    assert.ok(result.select.includes(searchableColumn));
+    assert.ok(!result.select.includes(query));
+  }
+  const empty = await operation(new Request('https://app.invalid/companies?limit=25&offset=0&q='), ['companies']);
+  assert.deepEqual(empty.values, [25, 0]);
+  assert.doesNotMatch(empty.select, /strpos\(/);
+});
+
+test('GET search rejects duplicate, oversized, untrimmed and control-character queries', async () => {
+  for (const url of [
+    'https://app.invalid/companies?q=one&q=two',
+    'https://app.invalid/companies?q=' + 'x'.repeat(101),
+    'https://app.invalid/companies?q=%20leading',
+    'https://app.invalid/companies?q=trailing%20',
+    'https://app.invalid/companies?q=bad%0Aquery'
+  ]) await assert.rejects(operation(new Request(url), ['companies']), /invalid request/);
 });
