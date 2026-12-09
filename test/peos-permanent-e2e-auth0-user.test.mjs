@@ -28,3 +28,20 @@ test("cria, usa, exclui e verifica ausência do usuário exato",async()=>{
 });
 for(const name of ["ambiguous","operation"])test("falha "+name+" limpa usuário e mantém HOLD",async()=>{const f=fixture({[name]:true});await assert.rejects(withTemporaryNonOwner(e,f.options),{message:"HOLD_TEMPORARY_AUTH0_USER_OR_CLEANUP"});assert.equal(f.calls.filter(v=>v[1]==="DELETE").length,1)});
 for(const change of [{owner:true},{marker:true},{scope:"read:users create:users delete:users update:users"}])test("não exclui identidade divergente ou escopo excessivo",async()=>{const f=fixture(change);await assert.rejects(withTemporaryNonOwner(e,f.options),/HOLD_TEMPORARY_AUTH0_USER_OR_CLEANUP/);assert.equal(f.calls.filter(v=>v[1]==="DELETE").length,0)});
+
+test("journal falho antes da criação impede POST e recuperação remota",async()=>{
+ const f=fixture();
+ f.options.journal=async()=>{throw Error("synthetic fsync failure")};
+ await assert.rejects(withTemporaryNonOwner(e,f.options),/HOLD_TEMPORARY_AUTH0_USER_OR_CLEANUP/);
+ assert.deepEqual(f.calls,[["/oauth/token","POST"]]);
+});
+test("guard revogado durante fsync impede criação e cleanup remoto",async()=>{
+ const f=fixture();let persisted=false,operations=0;
+ f.options.journal=async v=>{f.journal.push(v);persisted=true};
+ f.options.guard=async()=>{if(persisted)throw Error("synthetic authorization expired")};
+ f.options.operation=async()=>{operations++};
+ await assert.rejects(withTemporaryNonOwner(e,f.options),/HOLD_TEMPORARY_AUTH0_USER_OR_CLEANUP/);
+ assert.deepEqual(f.calls,[["/oauth/token","POST"]]);
+ assert.equal(operations,0);
+ assert.deepEqual(f.journal.map(v=>v.phase),["AUTH0_CREATE_INTENT"]);
+});
