@@ -164,7 +164,7 @@ jobs:
           print("POSTMERGE_ENDPOINT_ID: "+e)
           print("POSTMERGE_LEASE_EXPIRES_AT: "+x)
           PY
-      - name: Attest exact READY deployment, immutable origin and Preview settings
+      - name: Classify Preview operational state and attest exact READY deployment
         env:
           VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
         run: node scripts/e2e/peos-p2-main-admission.mjs vercel
