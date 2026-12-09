@@ -26,8 +26,9 @@ export function createRenewableOwnerSession(browser,{guard,establish,login,getTo
   // O chamador futuro deve usar o contexto retornado somente uma vez, sob
   // guard. A troca de contexto não é retry de um POST/PUT/DELETE anterior.
   ensure:async()=>{
+   if(closed||broken||busy)throw Error("HOLD_OWNER_SESSION_RENEWAL");
+   busy=true;
    try{
-    need(!closed&&!broken&&!busy);busy=true;
     if(!active)return await open();
     if(await probe(active)===200){await guard();return active}
     await retire();return await open();
