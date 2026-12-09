@@ -109,3 +109,17 @@ export function createE2EConfigurationGuard(e,checkout,x,{fetcher=fetch,clock=Da
   finally{busy=false}
  };
 }
+
+// Readback independente da configuração de custódia, somente leitura.
+// Não cria a variável, nem aceita o valor local como evidência remota.
+export async function readProtectedCustodyAuthorization(e,checkout,x,{fetcher=fetch}={}){
+ try{
+  verifyE2EExecutor(e,checkout,x);
+  need(token(e.PEOS_GITHUB_READ_TOKEN),"E2E_TOKEN_REJECTED");
+  const gh=reader("https://api.github.com",e.PEOS_GITHUB_READ_TOKEN,fetcher);
+  const name="PEOS_PERMANENT_E2E_CUSTODY_AUTHORIZATION";
+  const r=await gh("/repos/"+s.repository+"/environments/"+s.environment+"/variables/"+name);
+  need(r?.name===name&&typeof r.value==="string"&&r.value.length<=4096,"CUSTODY_AUTHORIZATION_READBACK_REJECTED");
+  return r.value;
+ }catch{throw Error("HOLD_CUSTODY_AUTHORIZATION_READBACK")}
+}
