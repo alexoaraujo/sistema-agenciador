@@ -1,0 +1,329 @@
+name: PEOS trusted premerge PR58 (Live E2E and fail-closed admission)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/peos-premerge58-live-e2e.yml'
+      - 'scripts/e2e/premerge58-*'
+      - 'scripts/validation/agency-p2-runtime-pr58.py'
+  workflow_dispatch:
+    inputs:
+      executor_sha:
+        description: Exact reviewed main executor SHA
+        required: true
+        type: string
+      candidate_head:
+        description: Exact reviewed PR58 head
+        required: true
+        type: string
+      candidate_merge:
+        description: Exact synthetic merge SHA
+        required: true
+        type: string
+      candidate_tree:
+        description: Exact merge tree SHA
+        required: true
+        type: string
+      deployment_id:
+        description: Exact READY Preview deployment ID
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: peos-premerge58-live-e2e
+  cancel-in-progress: false
+env:
+  EXECUTOR_SHA: ${{ inputs.executor_sha }}
+  CANDIDATE_HEAD: ${{ inputs.candidate_head }}
+  APPROVED_SHA: ${{ inputs.candidate_merge }}
+  CANDIDATE_TREE: ${{ inputs.candidate_tree }}
+  CANDIDATE_PR: premerge58
+  DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+jobs:
+  # PR runs remain credential-free; protected live gates are main-only workflow_dispatch.
+  contract:
+    name: contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Test trusted controller without credentials
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/validation/agency-p2-runtime-pr58.py
+          python3 scripts/validation/agency-p2-runtime-pr58.py selftest
+          node --check scripts/e2e/premerge58-admission.mjs
+          node scripts/e2e/premerge58-admission.mjs selftest
+          node --check scripts/e2e/premerge58-browser.mjs
+          node scripts/e2e/premerge58-browser.mjs --scope-selftest
+          node --check scripts/e2e/premerge58-binding.mjs
+          node --check scripts/e2e/premerge58-publisher.mjs
+          node scripts/e2e/premerge58-publisher.mjs selftest
+          node --check scripts/e2e/combined-cleanup.mjs
+          bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
+          "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
+      - name: Verify real Chromium redirects without external credentials
+        run: |
+          set -euo pipefail
+          umask 077
+          export PLAYWRIGHT_HOME="$RUNNER_TEMP/agency-combined-contract-playwright"
+          mkdir -p "$PLAYWRIGHT_HOME"
+          printf '{"name":"agency-combined-contract","version":"1.0.0","private":true}\n' > "$PLAYWRIGHT_HOME/package.json"
+          npm install --prefix "$PLAYWRIGHT_HOME" --save-exact --ignore-scripts playwright@1.65.1
+          npm audit --prefix "$PLAYWRIGHT_HOME" --audit-level=high
+          "$PLAYWRIGHT_HOME/node_modules/.bin/playwright" install --with-deps chromium
+          node scripts/e2e/combined-callback-chromium.mjs
+  preflight:
+    name: preflight
+    needs: contract
+    if: github.repository == 'alexoaraujo/sistema-agenciador' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.executor_sha == github.sha && github.run_attempt == '1' && github.actor_id == '325264809'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Verify exact candidate overlay and protected Environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/e2e/premerge58-admission.mjs preflight
+  live-e2e:
+    name: live-e2e
+    outputs:
+      verified: ${{ steps.verified.outputs.result }}
+    needs: [contract, preflight]
+    if: github.repository == 'alexoaraujo/sistema-agenciador' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.executor_sha == github.sha && github.run_attempt == '1' && github.actor_id == '325264809'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: AGENCY-P2-PreMerge-E2E-PR58
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      deployments: read
+      id-token: write
+    env:
+      # Exact current main SHA; no pre-merge profile reuse.
+      ENV_MAIN_SHA: ${{ vars.AGENCY_E2E_MAIN_SHA }}
+      ENV_HEAD_SHA: ${{ vars.AGENCY_E2E_HEAD_SHA }}
+      ENV_APPROVED_SHA: ${{ vars.AGENCY_E2E_APPROVED_SHA }}
+      ENV_DEPLOYMENT_ID: ${{ vars.AGENCY_E2E_DEPLOYMENT_ID }}
+      APP_BASE_URL: ${{ vars.APP_BASE_URL }}
+      AGENCY_P2_NEON_PROJECT_ID: ${{ vars.AGENCY_P2_NEON_PROJECT_ID }}
+      AGENCY_P2_BRANCH_ID: ${{ vars.AGENCY_P2_BRANCH_ID }}
+      AGENCY_P2_ENDPOINT_ID: ${{ vars.AGENCY_P2_ENDPOINT_ID }}
+      AGENCY_P2_DB_HOST: ${{ vars.AGENCY_P2_DB_HOST }}
+      AGENCY_P2_LEASE_EXPIRES_AT: ${{ vars.AGENCY_P2_LEASE_EXPIRES_AT }}
+      AUTH0_DOMAIN: web-sistema-agenciador.us.auth0.com
+      AUTH0_E2E_CONNECTION: Username-Password-Authentication
+      AUTH0_E2E_EMAIL_DOMAIN: example.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Initialize private runner paths
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$RUNNER_TEMP"
+          {
+            printf 'PLAYWRIGHT_HOME=%s/agency-combined-playwright\n' "$RUNNER_TEMP"
+            printf 'AUTH0_E2E_USER_ID_FILE=%s/agency-combined-auth0-user\n' "$RUNNER_TEMP"
+            printf 'VERCEL_OIDC_TOKEN_FILE=%s/agency-combined-oidc\n' "$RUNNER_TEMP"
+          } >> "$GITHUB_ENV"
+      - name: Install pinned browser tooling before loading external credentials
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$PLAYWRIGHT_HOME"
+          printf '{"name":"agency-combined-e2e","version":"1.0.0","private":true}\n' > "$PLAYWRIGHT_HOME/package.json"
+          npm install --prefix "$PLAYWRIGHT_HOME" --save-exact --ignore-scripts playwright@1.65.1
+          npm audit --prefix "$PLAYWRIGHT_HOME" --audit-level=high
+          "$PLAYWRIGHT_HOME/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Verify trusted executor and exact native approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/e2e/premerge58-admission.mjs protected
+      - name: Attest fresh disposable Neon branch and endpoint
+        env:
+          AGENCY_P2_NEON_METADATA_TOKEN: ${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import datetime as dt, os, runpy
+          m=runpy.run_path("scripts/validation/agency-p2-runtime-pr58.py")
+          keys=("AGENCY_P2_NEON_PROJECT_ID","AGENCY_P2_BRANCH_ID","AGENCY_P2_ENDPOINT_ID","AGENCY_P2_DB_HOST","AGENCY_P2_LEASE_EXPIRES_AT")
+          p,b,e,h,x=(os.environ.get(k,"") for k in keys)
+          now=dt.datetime.now(dt.timezone.utc)
+          try:
+              m["binding"](p,b,e,h,x,now)
+              m["require"](m["instant"](x)-now > dt.timedelta(minutes=45),"E2E_LEASE_TOO_SHORT")
+              token=os.environ.get("AGENCY_P2_NEON_METADATA_TOKEN","")
+              m["require"](bool(token),"NEON_TOKEN_MISSING")
+              m["attest"](p,b,e,h,x,token)
+          except Exception:
+              raise SystemExit("BLOCKED_COMBINED_NEON_METADATA") from None
+          print("PASS_PREMERGE58_NEON_LEASE_METADATA")
+          print("PREMERGE58_BRANCH_ID: "+b)
+          print("PREMERGE58_ENDPOINT_ID: "+e)
+          print("PREMERGE58_LEASE_EXPIRES_AT: "+x)
+          PY
+      - name: Attest exact READY deployment, immutable origin and Preview settings
+        env:
+          VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
+        run: node scripts/e2e/premerge58-admission.mjs vercel
+      - name: Obtain short-lived Trusted Sources token
+        run: |
+          node --input-type=module <<'NODE'
+          import {writeFileSync} from "node:fs";
+          const endpoint=new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+          endpoint.searchParams.set("audience","https://github.com/alexoaraujo");
+          const r=await fetch(endpoint,{headers:{authorization:"Bearer "+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN},redirect:"error"});
+          if(!r.ok)throw new Error("OIDC_REQUEST_FAILED");
+          const v=await r.json();
+          if(typeof v.value!=="string"||!v.value)throw new Error("OIDC_VALUE_MISSING");
+          writeFileSync(process.env.VERCEL_OIDC_TOKEN_FILE,v.value,{mode:0o600});
+          NODE
+      - name: Real Auth0 login, five CRUD APIs, logout and expiration
+        id: e2e
+        env:
+          AUTH0_OWNER_USERNAME: ${{ secrets.AUTH0_OWNER_USERNAME }}
+          AUTH0_OWNER_PASSWORD: ${{ secrets.AUTH0_OWNER_PASSWORD }}
+          AUTH0_E2E_MGMT_CLIENT_ID: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_ID }}
+          AUTH0_E2E_MGMT_CLIENT_SECRET: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          umask 077
+          log="$RUNNER_TEMP/combined-e2e.log"
+          trap 'rm -f "$log"' EXIT
+          if ! node scripts/e2e/premerge58-browser.mjs > "$log" 2>&1; then
+            grep -E '^(E2E_DIAGNOSTIC |E2E_PHASE |PASS_|START_)' "$log" | tail -n 100 || true
+            echo BLOCKED_COMBINED_AUTH0_HTTP_E2E
+            exit 1
+          fi
+          for marker in PASS_POSTMERGE_AUTHENTICATED_RUNTIME_BINDING PASS_P2_SCHEMA_0008_AUTH0_HTTP_CRUD_COMPANIES_DRIVERS_VEHICLES_LOADS_FREIGHTS PASS_PREVIEW_P2_SCHEMA_0008_AND_NATURAL_SESSION_EXPIRATION PASS_AUTH0_NEON_E2E_401_403_200_AND_LOGOUT; do
+            grep -Fxq "$marker" "$log"
+            printf '%s\n' "$marker"
+          done
+      - name: Delete only the temporary Auth0 identity of this run
+        if: always() && (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure' || steps.e2e.outcome == 'cancelled')
+        env:
+          AUTH0_E2E_MGMT_CLIENT_ID: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_ID }}
+          AUTH0_E2E_MGMT_CLIENT_SECRET: ${{ secrets.AUTH0_E2E_MGMT_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          umask 077
+          log="$RUNNER_TEMP/combined-cleanup.log"
+          trap 'rm -f "$log"' EXIT
+          if ! node scripts/e2e/combined-cleanup.mjs > "$log" 2>&1; then
+            echo BLOCKED_COMBINED_AUTH0_CLEANUP
+            exit 1
+          fi
+          grep -Fx 'PASS_AUTH0_TEMP_USER_DELETED_AND_VERIFIED_ABSENT' "$log"
+      - name: Re-attest disposable Neon branch and endpoint after Auth0 cleanup
+        env:
+          AGENCY_P2_NEON_METADATA_TOKEN: ${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import datetime as dt, os, runpy
+          m=runpy.run_path("scripts/validation/agency-p2-runtime-pr58.py")
+          keys=("AGENCY_P2_NEON_PROJECT_ID","AGENCY_P2_BRANCH_ID","AGENCY_P2_ENDPOINT_ID","AGENCY_P2_DB_HOST","AGENCY_P2_LEASE_EXPIRES_AT")
+          p,b,e,h,x=(os.environ.get(k,"") for k in keys)
+          now=dt.datetime.now(dt.timezone.utc)
+          try:
+              m["binding"](p,b,e,h,x,now)
+              m["require"](m["instant"](x)-now > dt.timedelta(minutes=5),"E2E_LEASE_TOO_SHORT")
+              token=os.environ.get("AGENCY_P2_NEON_METADATA_TOKEN","")
+              m["require"](bool(token),"NEON_TOKEN_MISSING")
+              m["attest"](p,b,e,h,x,token)
+          except Exception:
+              raise SystemExit("BLOCKED_COMBINED_NEON_METADATA") from None
+          print("PASS_PREMERGE58_NEON_POSTCHECK")
+          PY
+      - name: Postcheck exact main and Preview alias
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
+        run: |
+          node scripts/e2e/premerge58-admission.mjs protected
+          node scripts/e2e/premerge58-admission.mjs vercel-completion
+          echo PASS_PREMERGE58_E2E_AND_CLEANUP_POSTCHECKS
+      - name: Remove local ephemeral token and identity files
+        if: always()
+        run: |
+          rm -f -- "$VERCEL_OIDC_TOKEN_FILE" "$AUTH0_E2E_USER_ID_FILE"
+          test ! -e "$VERCEL_OIDC_TOKEN_FILE"
+          test ! -e "$AUTH0_E2E_USER_ID_FILE"
+      - name: Emit exact E2E and cleanup success attestation
+        id: verified
+        if: success()
+        run: echo "result=PASS_PREMERGE58_E2E_AND_CLEANUP" >> "$GITHUB_OUTPUT"
+
+  publish-admission:
+    name: publish-admission
+    needs: [contract, preflight, live-e2e]
+    if: >-
+      github.repository == 'alexoaraujo/sistema-agenciador' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      inputs.executor_sha == github.sha &&
+      github.run_attempt == '1' &&
+      github.actor_id == '325264809' &&
+      needs.contract.result == 'success' &&
+      needs.preflight.result == 'success' &&
+      needs.live-e2e.result == 'success' &&
+      needs.live-e2e.outputs.verified == 'PASS_PREMERGE58_E2E_AND_CLEANUP'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Verify exact run, candidate, CI and E2E cleanup before publishing admission
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXECUTOR_SHA: ${{ inputs.executor_sha }}
+          CANDIDATE_HEAD: ${{ inputs.candidate_head }}
+          APPROVED_SHA: ${{ inputs.candidate_merge }}
+          CANDIDATE_TREE: ${{ inputs.candidate_tree }}
+          CANDIDATE_PR: premerge58
+          DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+          CONTRACT_RESULT: ${{ needs.contract.result }}
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+          LIVE_E2E_RESULT: ${{ needs.live-e2e.result }}
+          LIVE_E2E_ATTESTATION: ${{ needs.live-e2e.outputs.verified }}
+        run: node scripts/e2e/premerge58-publisher.mjs publish
