@@ -1,0 +1,92 @@
+// SQLite local do publicador independente: referência persistente, não serviço
+// remoto provisionado. Requer filesystem local confiável e diretório exclusivo.
+// Não protege contra restauração administrativa de uma cópia antiga do DB.
+import {DatabaseSync} from "node:sqlite";
+import {openSync,closeSync,fsyncSync,lstatSync,realpathSync,constants} from "node:fs";
+import {isAbsolute,resolve,join} from "node:path";
+import {createHash} from "node:crypto";
+import {validateCustodyHeadValue} from "./permanent-e2e-custody-head-protocol.mjs";
+const need=v=>{if(!v)throw Error("REJECTED")};
+const canonical=v=>JSON.stringify(v,(_,o)=>o&&typeof o==="object"&&!Array.isArray(o)?Object.fromEntries(Object.keys(o).sort().map(k=>[k,o[k]])):o);
+const hash=v=>createHash("sha256").update(v).digest("hex");
+const SCHEMA="CREATE TABLE custody_ledger (binding TEXT NOT NULL, seq INTEGER NOT NULL CHECK(seq BETWEEN 1 AND 64), previous_digest TEXT NOT NULL, head TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(binding,seq)) STRICT, WITHOUT ROWID";
+function rootCheck(root){
+ need(typeof root==="string"&&isAbsolute(root)&&resolve(root)===root&&realpathSync(root)===root);
+ const d=lstatSync(root);need(d.isDirectory()&&!d.isSymbolicLink()&&d.uid===process.getuid()&&(d.mode&0o7777)===0o700);
+}
+function fileCheck(file){
+ const d=lstatSync(file);need(d.isFile()&&!d.isSymbolicLink()&&d.nlink===1&&d.uid===process.getuid()&&(d.mode&0o7777)===0o600);
+ return d;
+}
+function syncDirectory(root){const fd=openSync(root,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);try{fsyncSync(fd)}finally{closeSync(fd)}}
+function configure(db){
+ db.exec("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;");
+ need(db.prepare("PRAGMA journal_mode").get().journal_mode==="delete");
+ need(db.prepare("PRAGMA synchronous").get().synchronous===2);
+}
+function schemaCheck(db){
+ const rows=db.prepare("SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").all();
+ need(rows.length===1&&rows[0].type==="table"&&rows[0].name==="custody_ledger"&&rows[0].sql===SCHEMA);
+ need(db.prepare("PRAGMA user_version").get().user_version===1);
+}
+const pathFor=root=>join(root,"custody.sqlite");
+// Explicit one-time initialization. Never silently recreate a lost ledger.
+export function initializeCustodyLedger(root){
+ let db;
+ try{
+  rootCheck(root);const path=pathFor(root);
+  const fd=openSync(path,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600);
+  closeSync(fd);
+  db=new DatabaseSync(path);configure(db);
+  db.exec("BEGIN IMMEDIATE;"+SCHEMA+"; PRAGMA user_version=1; COMMIT;");
+  schemaCheck(db);db.close();db=undefined;
+  fileCheck(path);syncDirectory(root);
+  return Object.freeze({result:"PASS_CUSTODY_LEDGER_INITIALIZATION_ONLY",operationalAdmission:"NOT_ATTESTED"});
+ }catch{try{db?.close()}catch{}throw Error("HOLD_CUSTODY_LEDGER_INITIALIZATION")}
+}
+export function openCustodyLedger(root){
+ let db;
+ try{
+  rootCheck(root);const path=pathFor(root),identity=fileCheck(path);
+  db=new DatabaseSync(path);configure(db);schemaCheck(db);
+  const current=fileCheck(path);need(current.dev===identity.dev&&current.ino===identity.ino);
+  let closed=false,broken=false;
+  const stable=()=>{need(!closed&&!broken);rootCheck(root);const d=fileCheck(path);need(d.dev===identity.dev&&d.ino===identity.ino)};
+  const lookup=db.prepare("SELECT seq,previous_digest,head,digest FROM custody_ledger WHERE binding=? ORDER BY seq LIMIT 65");
+  const insert=db.prepare("INSERT INTO custody_ledger(binding,seq,previous_digest,head,digest) VALUES(?,?,?,?,?)");
+  const state=binding=>{
+   validateCustodyHeadValue(binding,null);const b=canonical(binding),rows=lookup.all(b);
+   need(rows.length<=64);let previous="0".repeat(64),head=null;
+   for(const [i,r] of rows.entries()){
+    need(r.seq===i+1&&r.previous_digest===previous&&typeof r.head==="string"&&Buffer.byteLength(r.head)<=8192);
+    const v=JSON.parse(r.head);validateCustodyHeadValue(binding,v);
+    need(v!==null&&v.nextSeq===r.seq&&canonical(v)===r.head&&(!head||head.manifestSha256!==v.manifestSha256));
+    const digest=hash(canonical({binding:b,seq:r.seq,previousDigest:previous,head:r.head}));
+    need(digest===r.digest);head=v;previous=digest;
+   }
+   return {b,head,previous};
+  };
+  return Object.freeze({
+   read(binding){try{stable();return state(binding).head}catch{broken=true;throw Error("HOLD_CUSTODY_LEDGER_READ")}},
+   compareAndSet(binding,expected,candidate){
+    let transaction=false;
+    try{
+     stable();validateCustodyHeadValue(binding,expected);validateCustodyHeadValue(binding,candidate);
+     need(candidate!==null&&candidate.nextSeq===(expected?.nextSeq??0)+1&&(!expected||candidate.manifestSha256!==expected.manifestSha256));
+     db.exec("BEGIN IMMEDIATE");transaction=true;
+     const s=state(binding);need(canonical(s.head)===canonical(expected));
+     const body=canonical(candidate),seq=candidate.nextSeq,digest=hash(canonical({binding:s.b,seq,previousDigest:s.previous,head:body}));
+     need(insert.run(s.b,seq,s.previous,body,digest).changes===1);
+     db.exec("COMMIT");transaction=false;
+     stable();syncDirectory(root);
+     need(canonical(state(binding).head)===body);
+     return structuredClone(candidate);
+    }catch{
+     if(transaction)try{db.exec("ROLLBACK")}catch{}
+     broken=true;throw Error("HOLD_CUSTODY_LEDGER_CAS");
+    }
+   },
+   close(){if(!closed){closed=true;db.close()}}
+  });
+ }catch{try{db?.close()}catch{}throw Error("HOLD_CUSTODY_LEDGER_OPEN")}
+}
