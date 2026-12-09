@@ -62,6 +62,14 @@ export function openCustodyLedger(root){
   const stable=()=>{need(!closed&&!broken);rootCheck(root);const d=fileCheck(path);need(d.dev===identity.dev&&d.ino===identity.ino)};
   const lookup=db.prepare("SELECT seq,previous_digest,head,digest FROM custody_ledger WHERE binding=? ORDER BY seq LIMIT 65");
   const insert=db.prepare("INSERT INTO custody_ledger(binding,seq,previous_digest,head,digest) VALUES(?,?,?,?,?)");
+  const reservationFor=db.prepare("SELECT body,digest FROM custody_reservations WHERE binding=? AND seq=?");
+  const verifyReservation=(binding,b,previous,expected,candidate)=>{
+   const row=reservationFor.get(b,candidate.nextSeq);
+   need(row&&typeof row.body==="string"&&Buffer.byteLength(row.body)<=4096);
+   const r=JSON.parse(row.body);validateReservation(binding,expected,r);
+   need(canonical(r)===row.body&&row.digest===hash(canonical({binding:b,previous,body:row.body})));
+   need(r.nextSeq===candidate.nextSeq&&r.manifestSha256===candidate.manifestSha256&&r.key===candidate.reference.key&&r.ciphertextSha256===candidate.reference.ciphertextSha256&&r.ciphertextSize===candidate.reference.ciphertextSize);
+  };
   const state=binding=>{
    validateCustodyHeadValue(binding,null);const b=canonical(binding),rows=lookup.all(b);
    need(rows.length<=64);let previous="0".repeat(64),head=null;
@@ -69,6 +77,7 @@ export function openCustodyLedger(root){
     need(r.seq===i+1&&r.previous_digest===previous&&typeof r.head==="string"&&Buffer.byteLength(r.head)<=8192);
     const v=JSON.parse(r.head);validateCustodyHeadValue(binding,v);
     need(v!==null&&v.nextSeq===r.seq&&canonical(v)===r.head&&(!head||head.manifestSha256!==v.manifestSha256));
+    verifyReservation(binding,b,previous,head,v);
     const digest=hash(canonical({binding:b,seq:r.seq,previousDigest:previous,head:r.head}));
     need(digest===r.digest);head=v;previous=digest;
    }
@@ -98,6 +107,7 @@ export function openCustodyLedger(root){
      need(candidate!==null&&candidate.nextSeq===(expected?.nextSeq??0)+1&&(!expected||candidate.manifestSha256!==expected.manifestSha256));
      db.exec("BEGIN IMMEDIATE");transaction=true;
      const s=state(binding);need(canonical(s.head)===canonical(expected));
+     verifyReservation(binding,s.b,s.previous,expected,candidate);
      const body=canonical(candidate),seq=candidate.nextSeq,digest=hash(canonical({binding:s.b,seq,previousDigest:s.previous,head:body}));
      need(insert.run(s.b,seq,s.previous,body,digest).changes===1);
      db.exec("COMMIT");transaction=false;
