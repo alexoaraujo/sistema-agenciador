@@ -37,6 +37,7 @@ for(const [label,mutate] of [
  ["extra option",u=>u+"&application_name=x"],
  ["missing password",u=>u.replace(":synthetic","")],
  ["encoded newline",u=>u.replace("synthetic","%0A")],
+ ["porta padrão explícita",u=>u.replace("/agenciador",":5432/agenciador")],
  ["bad port",u=>u.replace("/agenciador",":5433/agenciador")],
  ["fragment",u=>u+"#bad"]
 ])test("reject connection "+label,()=>assert.throws(()=>verifyPermanentConnection("preview","runtime",mutate(url(fixture().p)))));
