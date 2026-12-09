@@ -1,0 +1,91 @@
+name: PEOS prepromotion protected identity readback
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/peos-prepromotion-identity.yml'
+      - 'scripts/e2e/prepromotion-*.mjs'
+      - 'scripts/e2e/permanent-neon-contract.mjs'
+      - 'test/peos-prepromotion-*.test.mjs'
+  workflow_dispatch:
+    inputs:
+      approved_main_sha:
+        description: Exact reviewed main controller SHA
+        required: true
+        type: string
+      candidate_sha:
+        description: Permanent Preview candidate SHA
+        required: true
+        type: string
+      candidate_merge_sha:
+        description: Prospective main merge SHA
+        required: true
+        type: string
+      candidate_pr:
+        description: Preview-to-main promotion PR number
+        required: true
+        type: string
+      deployment_id:
+        description: Exact READY P2 Preview deployment ID
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: peos-prepromotion-identity-${{ github.event_name == 'workflow_dispatch' && 'protected' || github.ref }}
+  cancel-in-progress: false
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Reject unauthorized dispatch before protected job
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          APPROVED_MAIN_SHA: ${{ inputs.approved_main_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alexoaraujo/sistema-agenciador
+          test "$GITHUB_REF" = refs/heads/main
+          test "$APPROVED_MAIN_SHA" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Run credential-free contract checks
+        run: |
+          set -euo pipefail
+          node --test test/peos-prepromotion-identity.test.mjs test/peos-permanent-neon-contract.test.mjs test/peos-prepromotion-controller.test.mjs
+          node --check scripts/e2e/prepromotion-controller.mjs
+  protected-readback:
+    needs: contract
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_main_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: AGENCY-P2-PrePromotion-Identity
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Read back exact approved identity (not operational admission)
+        env:
+          GH_TOKEN: ${{ secrets.PEOS_GITHUB_READ_TOKEN }}
+          VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
+          AGENCY_P2_NEON_METADATA_TOKEN: ${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}
+          PEOS_PREPROMOTION_AUTHORIZATION: ${{ vars.PEOS_PREPROMOTION_AUTHORIZATION }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          CANDIDATE_MERGE_SHA: ${{ inputs.candidate_merge_sha }}
+          CANDIDATE_PR: ${{ inputs.candidate_pr }}
+          DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+        run: node scripts/e2e/prepromotion-controller.mjs
