@@ -48,6 +48,7 @@ def execute(data, env):
     spec.loader.exec_module(module)
     # O controlador já valida o manifesto e readback; este bridge não é
     # uma fronteira de autorização independente nem deve ser chamado isoladamente.
+    need("PEOS_PROBE_PRIVATE_DIR" in env and module.private_root() is not None)
     module.connection_config(v["purpose"], v["url"])
     method = module.runtime_catalog if v["purpose"] == "runtime" else module.concurrency_check
     result = method(v["image"], v["url"])

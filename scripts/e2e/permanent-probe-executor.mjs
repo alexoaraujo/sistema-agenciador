@@ -25,6 +25,10 @@ export function bridgeEnvironment(e){
  for(const k of ["GITHUB_REPOSITORY","GITHUB_EVENT_NAME","GITHUB_REF","GITHUB_WORKFLOW_REF","GITHUB_SHA","GITHUB_WORKFLOW_SHA","GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT"]){
   need(typeof e[k]==="string"&&e[k].length<=1024&&!/[\u0000-\u001f\u007f]/.test(e[k]),"CONTEXT_REJECTED");result[k]=e[k];
  }
+ if(e.RUNNER_TEMP!==undefined){
+  need(typeof e.RUNNER_TEMP==="string"&&isAbsolute(e.RUNNER_TEMP)&&resolve(e.RUNNER_TEMP)===e.RUNNER_TEMP&&runNumber(e.GITHUB_RUN_ID)&&runNumber(e.GITHUB_RUN_ATTEMPT),"PRIVATE_PATH_REJECTED");
+  result.PEOS_PROBE_PRIVATE_DIR=join(e.RUNNER_TEMP,"peos-permanent-probe-private-"+e.GITHUB_RUN_ID+"-"+e.GITHUB_RUN_ATTEMPT);
+ }
  return result;
 }
 export function parseBridgeReceipt(stdout,purpose){
@@ -64,10 +68,12 @@ export async function runPreparedPermanentProbe(e=process.env){
   const checkout=processResult("/usr/bin/git",["rev-parse","HEAD"]).trim();
   verifyExecutor(e,checkout,expected);
   verifyAuthorization(e[KEY],e[KEY],expected,Date.now());
-  processResult("/usr/bin/git",["diff","--quiet","HEAD","--"]);
+  need(processResult("/usr/bin/git",["status","--porcelain","--untracked-files=all"]).trim()==="","CHECKOUT_DIRTY");
   need(typeof e.RUNNER_TEMP==="string"&&isAbsolute(e.RUNNER_TEMP)&&resolve(e.RUNNER_TEMP)===e.RUNNER_TEMP,"RUNNER_TEMP_REJECTED");
   const directory=join(e.RUNNER_TEMP,"peos-permanent-probe-toolchain");
   need(await realpath(directory)===directory,"TOOLCHAIN_PATH_REJECTED");
+  const privateDir=bridgeEnvironment(e).PEOS_PROBE_PRIVATE_DIR;
+  need(await realpath(privateDir)===privateDir,"PRIVATE_PATH_REJECTED");
   const adapters=Object.freeze({
    readback:readPermanentProbe,
    inspectImage:image=>inspectImage(image,e.AGENCY_PG_IMAGE_ID),

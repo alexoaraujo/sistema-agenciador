@@ -191,8 +191,30 @@ def write_config(path, cfg):
             stream.write(key + "=" + value + "\n")
 
 
+def runner_scope():
+    if "PEOS_PROBE_PRIVATE_DIR" not in os.environ:
+        return "offline-test"
+    run, attempt = os.environ.get("GITHUB_RUN_ID"), os.environ.get("GITHUB_RUN_ATTEMPT")
+    require(all(isinstance(x, str) and re.fullmatch(r"[1-9][0-9]{0,15}", x) for x in (run, attempt)), "RUN_SCOPE_REJECTED")
+    return run + "-" + attempt
+
+
+def private_root():
+    scope = runner_scope()
+    if scope == "offline-test":
+        return None
+    root = pathlib.Path(os.environ["PEOS_PROBE_PRIVATE_DIR"])
+    require(root.is_absolute() and root.resolve() == root
+            and root.name == "peos-permanent-probe-private-" + scope
+            and root.is_dir() and not root.is_symlink()
+            and root.stat().st_uid == os.getuid()
+            and root.stat().st_mode & 0o777 == 0o700, "PRIVATE_ROOT_REJECTED")
+    return str(root)
+
+
 def container_command(image, name, path):
     return DOCKER + ["run", "--pull=never", "--rm", "-i", "--name", name,
+                     "--label", "io.peos.permanent-probe=" + runner_scope(),
                      "--cap-drop=ALL", "--security-opt=no-new-privileges",
                      "--env-file", str(path), image] + PSQL
 
@@ -210,7 +232,7 @@ def runtime_catalog(image, url):
     try:
         cfg = connection_config("runtime", url)
         image_check(image)
-        with tempfile.TemporaryDirectory(prefix="peos-permanent-pg19-") as directory:
+        with tempfile.TemporaryDirectory(prefix="peos-permanent-pg19-", dir=private_root()) as directory:
             path = pathlib.Path(directory) / "libpq.env"
             name = "peos-permanent-runtime-" + uuid.uuid4().hex
             write_config(path, cfg)
@@ -231,7 +253,7 @@ def concurrency_check(image, url):
     try:
         cfg = connection_config("concurrency", url)
         image_check(image)
-        with tempfile.TemporaryDirectory(prefix="peos-permanent-lock-") as directory:
+        with tempfile.TemporaryDirectory(prefix="peos-permanent-lock-", dir=private_root()) as directory:
             path = pathlib.Path(directory) / "libpq.env"
             write_config(path, cfg)
             clients = []

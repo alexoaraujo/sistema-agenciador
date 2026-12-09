@@ -65,6 +65,7 @@ export async function orchestratePermanentProbe(e,checkout,expected,directory,ad
   verifyExecutor(e,checkout,expected);
   const raw=e[KEY];
   const binding=()=>verifyAuthorization(raw,e[KEY],expected,clock());
+  const operationBudget=()=>need(Date.parse(binding().expiresAt)-clock()>6*60_000,"OPERATION_BUDGET_REJECTED");
   binding();
   const runtime=e.PEOS_PERMANENT_RUNTIME_DATABASE_URL,concurrency=e.PEOS_PERMANENT_CONCURRENCY_DATABASE_URL;
   verifyConnection("runtime",runtime);verifyConnection("concurrency",concurrency);
@@ -78,10 +79,12 @@ export async function orchestratePermanentProbe(e,checkout,expected,directory,ad
    binding();
   };
   await guard();
+  operationBudget();
   try {
    need(sqlReceipt(await adapters.runtimeCatalog(toolchain.image,runtime),"PERMANENT_RUNTIME_CATALOG_CHECK_ONLY"),"RUNTIME_REJECTED");
   } finally {await guard()}
   await guard();
+  operationBudget();
   try {
    need(sqlReceipt(await adapters.concurrencyCheck(toolchain.image,concurrency),"PERMANENT_ADVISORY_LOCK_CHECK_ONLY"),"CONCURRENCY_REJECTED");
   } finally {await guard()}
