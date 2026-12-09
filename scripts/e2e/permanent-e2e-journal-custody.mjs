@@ -18,7 +18,7 @@ function inspectManifest(bytes,x,expectedSha){
  need(exact(v,fields)&&bytes.equals(Buffer.from(canonical(v)+"\n"))&&v.version===1&&v.purpose==="permanent-e2e-journal-checkpoint"&&v.repository===scope.repository&&v.operationalAdmission==="NOT_ATTESTED");
  need(Object.entries(binding(x)).every(([k,value])=>v[k]===value));
  need(digest(v.journalSha256)&&digest(v.lastHash)&&Number.isSafeInteger(v.journalSize)&&v.journalSize>0&&v.journalSize<=131072&&Number.isSafeInteger(v.nextSeq)&&v.nextSeq>=1&&v.nextSeq<=64);
- need(v.previousManifestSha256===null||digest(v.previousManifestSha256));
+ need(v.nextSeq===1?v.previousManifestSha256===null:digest(v.previousManifestSha256));
  return v;
 }
 function matchJournal(bytes,x,v){
