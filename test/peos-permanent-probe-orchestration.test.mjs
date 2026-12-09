@@ -61,8 +61,11 @@ for(const [name,mutate] of [
 ])test("rejeita "+name+" antes de adaptadores",async t=>{const f=await fixture(t);await mutate(f);await reject(f.run());assert.deepEqual(f.calls,[])});
 test("readback inválido impede SQL",async t=>{const f=await fixture(t);f.adapters.readback=async()=>({result:"SKIPPED"});await reject(f.run());assert.deepEqual(f.calls,[])});
 test("imagem divergente impede SQL",async t=>{const f=await fixture(t);f.adapters.inspectImage=async()=>image+" linux/arm64";await reject(f.run());assert.deepEqual(f.calls,["readback"])});
-test("runtime inválido impede concorrência",async t=>{const f=await fixture(t);f.adapters.runtimeCatalog=async()=>({result:"SKIPPED"});await reject(f.run());assert.deepEqual(f.calls,["readback","inspect"])});
+test("runtime inválido impede concorrência",async t=>{const f=await fixture(t);f.adapters.runtimeCatalog=async()=>({result:"SKIPPED"});await reject(f.run());assert.deepEqual(f.calls,["readback","inspect","readback","inspect"])});
 test("revogação após runtime impede concorrência",async t=>{const f=await fixture(t);f.adapters.runtimeCatalog=async()=>{f.env[KEY]=raw.replace('"revoked":false','"revoked":true');return goodSql("PERMANENT_RUNTIME_CATALOG_CHECK_ONLY")};await reject(f.run());assert.deepEqual(f.calls,["readback","inspect"])});
 test("expiração após runtime impede concorrência",async t=>{const f=await fixture(t);let time=now;f.adapters.runtimeCatalog=async()=>{time=Date.parse("2026-12-09T19:00:00Z");return goodSql("PERMANENT_RUNTIME_CATALOG_CHECK_ONLY")};await reject(f.run(()=>time));assert.deepEqual(f.calls,["readback","inspect"])});
 test("postcheck final falho rejeita todo resultado",async t=>{const f=await fixture(t);let count=0;f.adapters.readback=async()=>++count===4?{result:"SKIPPED"}:goodReadback();await reject(f.run());assert.equal(count,4)});
 test("falha de concorrência sanitizada",async t=>{const f=await fixture(t);f.adapters.concurrencyCheck=async()=>{throw Error("synthetic-secret")};await reject(f.run())});
+
+test("falha no runtime exige postcheck e impede concorrência",async t=>{const f=await fixture(t);f.adapters.runtimeCatalog=async()=>{throw Error("synthetic-secret")};await reject(f.run());assert.deepEqual(f.calls,["readback","inspect","readback","inspect"])});
+test("falha na concorrência exige postcheck",async t=>{const f=await fixture(t);let count=0;f.adapters.readback=async()=>{count++;return goodReadback()};f.adapters.concurrencyCheck=async()=>{throw Error("synthetic-secret")};await reject(f.run());assert.equal(count,4)});

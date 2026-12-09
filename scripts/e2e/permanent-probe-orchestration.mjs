@@ -78,11 +78,13 @@ export async function orchestratePermanentProbe(e,checkout,expected,directory,ad
    binding();
   };
   await guard();
-  need(sqlReceipt(await adapters.runtimeCatalog(toolchain.image,runtime),"PERMANENT_RUNTIME_CATALOG_CHECK_ONLY"),"RUNTIME_REJECTED");
+  try {
+   need(sqlReceipt(await adapters.runtimeCatalog(toolchain.image,runtime),"PERMANENT_RUNTIME_CATALOG_CHECK_ONLY"),"RUNTIME_REJECTED");
+  } finally {await guard()}
   await guard();
-  await guard();
-  need(sqlReceipt(await adapters.concurrencyCheck(toolchain.image,concurrency),"PERMANENT_ADVISORY_LOCK_CHECK_ONLY"),"CONCURRENCY_REJECTED");
-  await guard();
+  try {
+   need(sqlReceipt(await adapters.concurrencyCheck(toolchain.image,concurrency),"PERMANENT_ADVISORY_LOCK_CHECK_ONLY"),"CONCURRENCY_REJECTED");
+  } finally {await guard()}
   binding();
   return Object.freeze({result:"PASS_PERMANENT_PROBE_ORCHESTRATION_CONTRACT_ONLY",operationalAdmission:"NOT_ATTESTED",liveExecutionAuthorized:false});
  }catch{throw Error("HOLD_PERMANENT_PROBE_ORCHESTRATION")}
