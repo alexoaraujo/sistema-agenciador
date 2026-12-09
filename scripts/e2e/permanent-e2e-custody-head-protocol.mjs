@@ -20,7 +20,9 @@ function validateHead(x,h){
 function validateRequest(q,now){
  need(exact(q,["version","purpose","binding","operation","nonce","issuedAt","previous","candidate"])&&q.version===1&&q.purpose==="permanent-e2e-custody-head"&&digest(q.nonce)&&Number.isSafeInteger(q.issuedAt)&&Number.isFinite(now)&&Math.abs(now-q.issuedAt)<=30000);
  journalObjectKey(q.binding,1,"0".repeat(64));
- validateHead(q.binding,q.previous);validateHead(q.binding,q.candidate);
+ validateHead(q.binding,q.previous);
+ if(q.operation==="reserve"){validateUploadReservation(q.binding,q.previous,q.candidate);return}
+ validateHead(q.binding,q.candidate);
  if(q.operation==="read")need(q.previous===null&&q.candidate===null);
  else{
   need(q.operation==="cas"&&q.candidate!==null&&q.candidate.nextSeq===(q.previous?.nextSeq??0)+1);
@@ -30,7 +32,7 @@ function validateRequest(q,now){
 function signedBytes(payload){return Buffer.from("PEOS_CUSTODY_HEAD_V1\n"+canonical(payload))}
 export function signCustodyHeadResponse(request,head,privateKey,now=Date.now()){
  try{
-  validateRequest(request,now);validateHead(request.binding,head);
+  validateRequest(request,now);need(request.operation!=="reserve");validateHead(request.binding,head);
   need(privateKey?.type==="private"&&privateKey.asymmetricKeyType==="ed25519");
   if(request.operation==="cas")need(canonical(head)===canonical(request.candidate));
   const payload={version:1,requestSha256:hash(canonical(request)),observedAt:now,head,operationalAdmission:"NOT_ATTESTED"};
@@ -87,4 +89,35 @@ export function validateCustodyHeadRequest(request,now=Date.now()){
 export function validateCustodyHeadValue(binding,head){
  try{journalObjectKey(binding,1,"0".repeat(64));validateHead(binding,head);return true}
  catch{throw Error("HOLD_CUSTODY_HEAD_VALUE")}
+}
+
+export function validateUploadReservation(binding,previous,r){
+ validateHead(binding,previous);
+ need(exact(r,["nextSeq","manifestSha256","key","ciphertextSha256","ciphertextSize"])&&seq(r.nextSeq)&&r.nextSeq===(previous?.nextSeq??0)+1&&digest(r.manifestSha256)&&digest(r.ciphertextSha256)&&Number.isSafeInteger(r.ciphertextSize)&&r.ciphertextSize>32&&r.ciphertextSize<=262144&&r.key===journalObjectKey(binding,r.nextSeq,r.manifestSha256)&&(!previous||previous.manifestSha256!==r.manifestSha256));
+}
+export function signUploadReservation(request,reservation,privateKey,now=Date.now()){
+ try{
+  validateRequest(request,now);need(request.operation==="reserve"&&canonical(request.candidate)===canonical(reservation)&&privateKey?.type==="private"&&privateKey.asymmetricKeyType==="ed25519");
+  const payload={version:1,requestSha256:hash(canonical(request)),observedAt:now,reservation:structuredClone(reservation),operationalAdmission:"NOT_ATTESTED"};
+  return {payload,signature:sign(null,Buffer.from("PEOS_CUSTODY_RESERVATION_V1\n"+canonical(payload)),privateKey).toString("hex")};
+ }catch{throw Error("HOLD_CUSTODY_RESERVATION_SIGN")}
+}
+export function createSignedUploadReservationClient(binding,{publicKey,expectedPublicKeySha256,transport,clock=Date.now}={}){
+ let busy=false,failed=false;
+ try{
+  const b=Object.freeze({...binding});journalObjectKey(b,1,"0".repeat(64));need(publicKey?.type!=="private");
+  const key=publicKey?.type==="public"?publicKey:createPublicKey(publicKey);
+  need(key.asymmetricKeyType==="ed25519"&&digest(expectedPublicKeySha256)&&hash(key.export({type:"spki",format:"der"}))===expectedPublicKeySha256&&typeof transport==="function");
+  return async(previous,reservation)=>{
+   if(busy||failed)throw Error("HOLD_SIGNED_UPLOAD_RESERVATION");busy=true;
+   try{
+    const issuedAt=clock(),q={version:1,purpose:"permanent-e2e-custody-head",binding:b,operation:"reserve",nonce:randomBytes(32).toString("hex"),issuedAt,previous:structuredClone(previous),candidate:structuredClone(reservation)};
+    validateRequest(q,issuedAt);
+    const r=await transport(structuredClone(q)),end=clock(),p=r?.payload;
+    need(exact(r,["payload","signature"])&&exact(p,["version","requestSha256","observedAt","reservation","operationalAdmission"])&&p.version===1&&p.requestSha256===hash(canonical(q))&&p.operationalAdmission==="NOT_ATTESTED"&&canonical(p.reservation)===canonical(q.candidate)&&Number.isSafeInteger(p.observedAt)&&p.observedAt>=issuedAt-30000&&p.observedAt<=end+30000&&end>=issuedAt&&end-issuedAt<=30000&&typeof r.signature==="string"&&/^[a-f0-9]{128}$/.test(r.signature));
+    need(verify(null,Buffer.from("PEOS_CUSTODY_RESERVATION_V1\n"+canonical(p)),key,Buffer.from(r.signature,"hex")));
+    return Object.freeze({result:"PASS_SIGNED_UPLOAD_RESERVATION_CONTRACT_ONLY",operationalAdmission:"NOT_ATTESTED",reservation:structuredClone(p.reservation)});
+   }catch{failed=true;throw Error("HOLD_SIGNED_UPLOAD_RESERVATION")}finally{busy=false}
+  };
+ }catch{throw Error("HOLD_SIGNED_UPLOAD_RESERVATION_CONFIG")}
 }
