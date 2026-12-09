@@ -12,7 +12,7 @@ const fixture = () => ({
   candidateCommit:{sha:e.candidate,tree:{...tree}},
   mergeCommit:{sha:e.merge,tree:{...tree},parents:[{sha:e.main},{sha:e.candidate}]},
   deployment:{id:e.deployment,projectId:"prj_I7D83LpNZQRk3i2ljbeiCFNqTCkx",readyState:"READY",
-    target:null,url:"candidate-test.vercel.app",meta:{githubCommitRef:"preview",githubCommitSha:e.candidate}}
+    target:null,url:"sistema-agenciador-peos-p2-4k7cxktbq-aoa4.vercel.app",meta:{githubCommitRef:"preview",githubCommitSha:e.candidate}}
 });
 test("candidate identity is distinct from postmerge admission and never authorizes merge",()=>{
   const out=validatePrepromotionIdentity(fixture(),e);
@@ -40,6 +40,8 @@ const cases = [
   ["wrong deploy id",d=>d.deployment.id="dpl_Other"],
   ["missing target",d=>delete d.deployment.target],
   ["invalid host",d=>d.deployment.url="candidate.vercel.app.example.org"],
+  ["unrelated Vercel host",d=>d.deployment.url="other-project.vercel.app"],
+  ["mutable branch alias",d=>d.deployment.url="sistema-agenciador-peos-p2-git-preview-aoa4.vercel.app"],
   ["missing deployment",d=>delete d.deployment]
 ];
 for (const [name, mutate] of cases) test("reject "+name,()=>{const d=fixture();mutate(d);assert.throws(()=>validatePrepromotionIdentity(d,e));});

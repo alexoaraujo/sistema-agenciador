@@ -28,7 +28,7 @@ export function validatePrepromotionIdentity(d, expected) {
     (v.target === null || v.target === "preview") &&
     v.meta?.githubCommitRef === "preview" && v.meta.githubCommitSha === e.candidate,
     "PREVIEW_DEPLOYMENT_REJECTED");
-  need(typeof v.url === "string" && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.vercel\.app$/.test(v.url),
+  need(typeof v.url === "string" && /^sistema-agenciador-peos-p2-[a-z0-9]{6,32}-aoa4\.vercel\.app$/.test(v.url),
     "IMMUTABLE_DEPLOYMENT_HOST_REJECTED");
   return Object.freeze({result:"PASS_PREPROMOTION_IDENTITY_CONTRACT_ONLY",pr:e.pr,
     main:e.main,candidate:e.candidate,merge:e.merge,tree:c.tree.sha,deployment:e.deployment,
