@@ -20,3 +20,13 @@ test("registro adicional não é exibido nem utilizado como cursor",()=>{
 test("resposta inválida, duplicada ou fora de ordem falha de modo fechado",()=>{
  for(const bad of [null,{},records(27),[{id:"bad"}],[{id:id(2)},{id:id(1)}],[{id:id(1)},{id:id(1)}]])assert.throws(()=>splitPage(bad),/inválida/);
 });
+
+
+test("página posterior rejeita IDs iguais ou anteriores ao cursor",()=>{
+ const after=id(25);
+ assert.deepEqual(splitPage([{id:id(26)}],after),{rows:[{id:id(26)}],hasNext:false});
+ assert.deepEqual(splitPage([],after),{rows:[],hasNext:false});
+ assert.throws(()=>splitPage([{id:id(25)}],after),/Limite do cursor inválido/);
+ assert.throws(()=>splitPage([{id:id(24)},{id:id(26)}],after),/Limite do cursor inválido/);
+ assert.throws(()=>splitPage([],"invalid"),/Limite do cursor inválido/);
+});
