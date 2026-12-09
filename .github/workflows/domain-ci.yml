@@ -2,7 +2,7 @@ name: Foundation CI
 on:
   pull_request:
   push:
-    branches: [main, feat/p0-domain-foundation]
+    branches: [main, preview, development, feat/p0-domain-foundation]
 permissions:
   contents: read
 concurrency:
