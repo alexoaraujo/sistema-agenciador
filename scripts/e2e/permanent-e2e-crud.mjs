@@ -60,8 +60,9 @@ export async function exercisePermanentCrud(context,{guard,journal,auditRead,own
    await journal({phase:"CREATE_INTENT",resource:r,label,fixture: create});
    pending.add(r);
    const c=await request(r,"POST",null,create,201);
-   need(!Object.values(ids).includes(c.id));ids[r]=c.id;
-   await journal({phase:"CREATED",resource:r,id:c.id,label});pending.delete(r);
+   need(!Object.values(ids).includes(c.id));
+   await journal({phase:"CREATED",resource:r,id:c.id,label});
+   ids[r]=c.id;pending.delete(r);
    await request(r,"GET",c.id,undefined,200);
    if(documents)await request(r,"POST",c.id,{},200,"documents");
    await request(r,"PUT",c.id,update,200);
@@ -71,16 +72,18 @@ export async function exercisePermanentCrud(context,{guard,journal,auditRead,own
    result[r]={create:201,read:200,update:200};
   };
   const cleanup=async()=>{
-   let ok=true;
+   // Uma criação ambígua pode depender de qualquer fixture ancestral.
+   // Não modificar a cadeia até reconciliação por custódia independente.
+   need(pending.size===0);
    for(const r of [...resources].reverse()){
     if(!ids[r]||archived.has(r))continue;
     try{
      await request(r,"DELETE",ids[r],undefined,200);
      await journal({phase:"ARCHIVED_OR_CANCELLED",resource:r,id:ids[r],label});
      archived.add(r);result[r]={...result[r],archiveOrCancel:200};
-    }catch{ok=false}
+    }catch{throw Error("HOLD_FIXTURE_CLEANUP_RECONCILIATION")}
    }
-   need(ok&&pending.size===0&&archived.size===Object.keys(ids).length);
+   need(archived.size===Object.keys(ids).length);
   };
   try{
    await record("companies",{name:label,city:"Santos",uf:"SP"},{name:label+" updated",city:"Santos",uf:"SP"},{name:label+" updated"});
