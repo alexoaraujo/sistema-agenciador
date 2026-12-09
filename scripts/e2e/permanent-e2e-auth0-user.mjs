@@ -7,7 +7,7 @@ const userId=v=>typeof v==="string"&&/^auth0\|[A-Za-z0-9_-]{1,200}$/.test(v);
 const text=v=>typeof v==="string"&&v.length>0&&v.length<=2048&&!/[\u0000-\u001f\u007f]/.test(v);
 const scopes=["create:users","delete:users","read:users"].sort();
 export async function withTemporaryNonOwner(e,{guard,journal,operation,fetcher=fetch}){
- let intent,id,token,credentials;
+ let intent,id,token,credentials,creationAttempted=false;
  const cleanError=()=>Error("HOLD_TEMPORARY_AUTH0_USER_OR_CLEANUP");
  try{
   need([guard,journal,operation].every(f=>typeof f==="function")&&e.AUTH0_DOMAIN==="web-sistema-agenciador.us.auth0.com"&&userId(e.AGENCY_OWNER_SUB)&&text(e.AUTH0_E2E_MGMT_CLIENT_ID)&&text(e.AUTH0_E2E_MGMT_CLIENT_SECRET)&&e.AUTH0_E2E_MGMT_CLIENT_ID!==e.AUTH0_CLIENT_ID&&text(e.AUTH0_E2E_CONNECTION)&&/^[a-zA-Z0-9_-]{1,100}$/.test(e.AUTH0_E2E_CONNECTION)&&/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/.test(e.AUTH0_E2E_EMAIL_DOMAIN??"")&&/^[1-9][0-9]{0,15}$/.test(e.GITHUB_RUN_ID??"")&&/^[1-9][0-9]{0,15}$/.test(e.GITHUB_RUN_ATTEMPT??""));
@@ -47,6 +47,9 @@ export async function withTemporaryNonOwner(e,{guard,journal,operation,fetcher=f
   try{
    await guard();
    await journal({phase:"AUTH0_CREATE_INTENT",...intent});
+   // O fsync pode consumir a janela da autorização: revalidar antes do POST.
+   await guard();
+   creationAttempted=true;
    const created=await request("/api/v2/users","POST",{connection:intent.connection,email,password:credentials.password,email_verified:false,verify_email:false,name:"PEOS temporary non-owner E2E",app_metadata:{peos_e2e_marker:marker}});
    need(created.status===201);
    const user=await json(created);need(identity(user));id=user.user_id;
@@ -59,7 +62,9 @@ export async function withTemporaryNonOwner(e,{guard,journal,operation,fetcher=f
    // Cleanup não depende da autorização de CRUD, mas usa token e identidade
    // restritos ao usuário desta execução. A futura rotina de recuperação
    // protegida deve ler o journal, sem permitir DELETE de IDs arbitrários.
-   try{
+   // Sem tentativa de POST, não pesquisar nem excluir usuário remoto.
+   // Uma intenção já persistida permanece HOLD para reconciliação.
+   if(creationAttempted)try{
     if(!id)id=await recover();
     need(userId(id)&&id!==e.AGENCY_OWNER_SUB);
     const check=await byId(id);
