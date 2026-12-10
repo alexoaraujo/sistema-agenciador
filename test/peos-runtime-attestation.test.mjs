@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {route,signRuntimeChallenge,attestRuntime,verifyRuntimeAttestation} from "../lib/permanent-runtime-attestation.mjs";
+import {route,signRuntimeChallenge,attestRuntime,attestRuntimeRequest,verifyRuntimeAttestation} from "../lib/permanent-runtime-attestation.mjs";
 const now=Date.parse("2026-12-09T18:20:00Z"),at=String(now/1000),nonce="c".repeat(64),key="d".repeat(64);
 const x={project:"prj_I7D83LpNZQRk3i2ljbeiCFNqTCkx",candidate:"a".repeat(40),deployment:"dpl_synthetic",origin:"synthetic.vercel.app"};
 const h="ep-old-recipe-b6ejcurh.c-2.sa-east-1.aws.neon.tech";
@@ -42,4 +42,59 @@ test("reject mismatched Auth0 secrets and reuse of attestation key",()=>{
 });
 test("reject empty query and fragment delimiters",()=>{
  for(const suffix of ["?","#"])assert.equal(attestRuntime(env,config,req({},"https://"+x.origin+route+suffix),now),null);
+});
+
+// Foundation installs the locked Next.js version before running this suite.
+// Only the external HTTPS origin is supplied here. The HTTP body goes through
+// the same Node adapter as the application, including an empty POST stream.
+test("signed empty HTTP POST survives the Next.js adapter, rejects bytes and recovers",async t=>{
+ const {createServer}=await import("node:http");
+ const {once}=await import("node:events");
+ const {NodeNextRequest}=await import("next/dist/server/base-http/node.js");
+ const {NextRequestAdapter}=await import("next/dist/server/web/spec-extension/adapters/next-request.js");
+ const {addRequestMeta}=await import("next/dist/server/request-meta.js");
+ const server=createServer(async(incoming,outgoing)=>{
+  try{
+   const nodeRequest=new NodeNextRequest(incoming);
+   addRequestMeta(nodeRequest,"initURL","https://"+x.origin+route);
+   const request=NextRequestAdapter.fromNodeNextRequest(nodeRequest,new AbortController().signal);
+   const result=await attestRuntimeRequest(env,config,request,()=>now);
+   outgoing.writeHead(result?200:404).end(JSON.stringify(result));
+  }catch{outgoing.writeHead(500).end()}
+ });
+ server.listen(0,"127.0.0.1");
+ await once(server,"listening");
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ for(const [body,status] of [[undefined,200],["x",404],[undefined,200]]){
+  const response=await fetch("http://127.0.0.1:"+server.address().port+route,{method:"POST",headers:req().headers,body});
+  assert.equal(response.status,status);
+  const proof=await response.json();
+  if(status===200)assert.equal(verify(proof).operationalAdmission,"NOT_ATTESTED");
+  else assert.equal(proof,null);
+ }
+});
+
+test("HTTP rejects inconsistent framing, bytes, read errors, abort and expiry at EOF",async()=>{
+ const stream=(body,headers={},signal)=>new Request(req().url,{
+  method:"POST",headers:{...Object.fromEntries(req().headers),...headers},body,duplex:"half",signal
+ });
+ const empty=()=>new ReadableStream({start(c){c.close()}});
+ const broken=new ReadableStream({start(c){c.error(Error("read failed"))}});
+ const consumed=stream(empty());
+ await consumed.text();
+ for(const request of [stream(empty(),{"content-length":"1"}),stream(empty(),{"transfer-encoding":"chunked"}),
+   stream("x",{"content-length":"0"}),stream(broken),stream(empty(),{},AbortSignal.abort()),consumed]){
+  assert.equal(await attestRuntimeRequest(env,config,request,()=>now),null);
+ }
+ assert.equal(await attestRuntimeRequest(env,config,stream(empty()),()=>now+31000),null);
+ assert.deepEqual(await attestRuntimeRequest(env,config,stream(empty()),()=>now),good());
+});
+
+test("stalled body is cancelled and subsequent signed POST succeeds",async()=>{
+ let cancelled=false;
+ const body=new ReadableStream({cancel(){cancelled=true}});
+ const request=new Request(req().url,{method:"POST",headers:req().headers,body,duplex:"half"});
+ assert.equal(await attestRuntimeRequest(env,config,request,()=>now),null);
+ assert.equal(cancelled,true);
+ assert.deepEqual(await attestRuntimeRequest(env,config,req(),()=>now),good());
 });

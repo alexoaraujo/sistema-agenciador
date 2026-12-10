@@ -50,3 +50,11 @@ test("legacy mode rejects every permanent host and identity, including baseline"
   assert.equal(operationalBinding({...legacy,AGENCY_OPERATIONAL_ENDPOINT_ID:"ep-synthetic-123",AGENCY_DB_HOST:fakeHost,AGENCY_OPERATIONAL_DB_HOST:fakeHost,DATABASE_URL:legacy.DATABASE_URL.replace(h,fakeHost)},now),null);
  }
 });
+
+test("permanent runtime rejects ambiguous URLs rejected by the Probe",()=>{
+ for(const connection of [url+"#",url.replace(host,host+":"),url.replace(host,host+"\t")]){
+  const e={...valid,DATABASE_URL:connection};
+  assert.equal(runtimeDatabaseBinding(e,now),null);
+  assert.equal(operationalBinding(e,now),null);
+ }
+});
