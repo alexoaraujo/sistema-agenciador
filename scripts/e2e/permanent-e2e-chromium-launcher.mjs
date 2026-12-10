@@ -19,29 +19,36 @@ function inside(root,path){
  need(r!==""&&r!==".."&&!r.startsWith("../")&&!isAbsolute(r));
 }
 export async function resolvePreparedChromium(e){
+ let stage="RUNNER_ROOT";
  try{
   await safeDirectory(e.RUNNER_TEMP);
   const home=join(e.RUNNER_TEMP,"peos-permanent-e2e-playwright");
   const browsers=join(home,"browsers");
+  stage="PRIVATE_DIRECTORIES";
   await safeDirectory(home,true);await safeDirectory(browsers,true);
   // Playwright lê essa configuração ao carregar o módulo. Não aceitar
   // variáveis de override para selecionar outro browser ou instalação.
+  stage="BROWSER_PATH_BINDING";
   need(process.env.PLAYWRIGHT_BROWSERS_PATH===browsers&&e.PLAYWRIGHT_BROWSERS_PATH===browsers);
+  stage="PACKAGE_RESOLUTION";
   const require=createRequire(join(home,"package.json"));
   for(const name of ["playwright","playwright-core"]){
    const path=require.resolve(name+"/package.json");
    inside(home,path);need(await realpath(path)===path);
    const pkg=require(path);need(pkg.name===name&&pkg.version===playwrightVersion);
   }
+  stage="PACKAGE_ENTRY";
   const entry=require.resolve("playwright");
   inside(home,entry);need(await realpath(entry)===entry);
   const {chromium}=require(entry);
+  stage="EXECUTABLE_PATH";
   const executable=chromium.executablePath();
   inside(browsers,executable);need(await realpath(executable)===executable);
+  stage="EXECUTABLE_PERMISSIONS";
   const st=await lstat(executable);
   need(st.isFile()&&!st.isSymbolicLink()&&st.uid===process.getuid()&&(st.mode&0o7022)===0&&(st.mode&0o100)!==0);
   return Object.freeze({chromium,executable,home});
- }catch{throw Error("HOLD_PREPARED_CHROMIUM_RESOLUTION")}
+ }catch{throw Error("HOLD_PREPARED_CHROMIUM_RESOLUTION_"+stage)}
 }
 export async function launchPreparedChromium(e=process.env){
  try{
@@ -49,7 +56,13 @@ export async function launchPreparedChromium(e=process.env){
   // Sem credenciais Auth0, GitHub, Neon, B2 ou Vercel no ambiente filho.
   // Não aceitar proxy, executablePath ou flags definidos pelo operador.
   return await chromium.launch({headless:true,executablePath:executable,chromiumSandbox:true,timeout:30000,env:{PATH:"/usr/bin:/bin",HOME:home,LANG:"C.UTF-8",LC_ALL:"C.UTF-8"}});
- }catch{throw Error("HOLD_PREPARED_CHROMIUM_LAUNCH")}
+ }catch(err){
+  const m=String(err?.message??"");
+  // Somente códigos fixos; mensagens do Playwright podem conter argumentos,
+  // caminhos ou outros detalhes que não devem ser registrados.
+  const reason=/^HOLD_PREPARED_CHROMIUM_RESOLUTION_(RUNNER_ROOT|PRIVATE_DIRECTORIES|BROWSER_PATH_BINDING|PACKAGE_RESOLUTION|PACKAGE_ENTRY|EXECUTABLE_PATH|EXECUTABLE_PERMISSIONS)$/.test(m)?m:/No usable sandbox|Failed to move to new namespace|namespace sandbox|apparmor/i.test(m)?"SANDBOX_UNAVAILABLE":/error while loading shared libraries|missing dependencies/i.test(m)?"SYSTEM_DEPENDENCY":/Timeout/i.test(m)?"TIMEOUT":"STARTUP_REJECTED";
+  throw Error("HOLD_PREPARED_CHROMIUM_LAUNCH_"+reason);
+ }
 }
 export async function runPreparedBrowserComponent(e=process.env){
  let browser;
