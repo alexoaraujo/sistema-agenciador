@@ -28,7 +28,7 @@ function data(){return new Map([
  ["/v9/projects/"+scope.project+"/env",{envs:[
  ...Object.entries({PEOS_PREVIEW_BUILD_APPROVED_SHA:x.candidate,APP_BASE_URL:"https://"+scope.alias,AGENCY_RUNTIME_PROFILE:"permanent-preview",AGENCY_OPERATIONAL_API_ENABLED:"false",AGENCY_OPERATIONAL_BRANCH_ID:p.branch,AGENCY_OPERATIONAL_ENDPOINT_ID:p.endpoint,AGENCY_DB_HOST:p.host,AGENCY_OPERATIONAL_DB_HOST:p.host,AUTH0_DOMAIN:"synthetic.auth0.com",AUTH0_ISSUER:"https://synthetic.auth0.com/",AGENCY_OWNER_SUB:"synthetic|owner"}).map(([key,value])=>({key,value,type:"plain",gitBranch:"preview",target:["preview"]})),
  ...["DATABASE_URL","AUTH0_CLIENT_ID","AUTH0_CLIENT_SECRET","AUTH0_SECRET"].map(key=>({key,type:"sensitive",gitBranch:"preview",target:["preview"]}))]}],
- [n+"/branches/"+p.branch+"/roles",{roles:["agenciador_runtime_login","agenciador_concurrency_login"].map(name=>({name,branch_id:p.branch,authentication_method:"password",password:"synthetic-never-return"}))}]
+ [n+"/branches/"+p.branch+"/roles",{roles:[{name:"agenciador_runtime_login",branch_id:p.branch,authentication_method:"password",password:"synthetic-never-return"},{name:"agenciador_concurrency_login",branch_id:p.branch,authentication_method:"no_login"}]}]
  ])}
 function mock(change=()=>undefined){
  const records=[],map=data(),counts=new Map();
@@ -65,7 +65,8 @@ for(const [name,change] of [
  ["autorização de outra variável",(path,count,v)=>path.endsWith(KEY)?{...v,name:"OTHER"}:undefined],
  ["revogação entre leituras",(path,count,v)=>path.endsWith(KEY)&&count===2?{...v,value:raw.replace('"revoked":false','"revoked":true')}:undefined],
  ["SHA alterado entre leituras",(path,count,v)=>path.endsWith("/heads/preview")&&count===2?{...v,object:{sha:"c".repeat(40)}}:undefined],
- ["role NOLOGIN entre leituras",(path,count,v)=>path.endsWith("/roles")&&count===2?{roles:v.roles.map(r=>({...r,authentication_method:"no_login"}))}:undefined]
+ ["runtime NOLOGIN entre leituras",(path,count,v)=>path.endsWith("/roles")&&count===2?{roles:v.roles.map(r=>r.name==="agenciador_runtime_login"?{...r,authentication_method:"no_login"}:r)}:undefined],
+ ["concorrência inesperadamente LOGIN",(path,count,v)=>path.endsWith("/roles")&&count===2?{roles:v.roles.map(r=>r.name==="agenciador_concurrency_login"?{...r,authentication_method:"password"}:r)}:undefined]
 ])test("rejeita "+name,async()=>{await reject(run(mock(change)))});
 test("sem token, executor inválido ou autorização ausente não há rede",async()=>{for(const delta of [{VERCEL_READ_TOKEN:""},{GITHUB_REF:"refs/heads/development"},{[KEY]:""}]){const m=mock();await reject(run(m,{...env,...delta}));assert.equal(m.records.length,0)}});
 test("origem maliciosa não chega às consultas de URL ou alias",async()=>{const m=mock((path,count,v)=>path.endsWith(x.deployment)?{...v,url:"evil.example/path"}:undefined);await reject(run(m));assert.ok(!m.records.includes("/v13/deployments/"+scope.alias))});
