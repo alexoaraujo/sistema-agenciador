@@ -30,8 +30,9 @@ test("chaves B2 de escrita e leitura com privilégios mínimos",()=>{
 test("readback por versão e digest, sem atestar custódia real",()=>{
  assert.deepEqual(verifyJournalB2Readback(x,seq,manifest,ref,evidence,ciphertext,now),{result:"PASS_JOURNAL_B2_READBACK_CONTRACT_ONLY",operationalAdmission:"NOT_ATTESTED",liveExecutionAuthorized:false});
  const run=(r=ref,e=evidence,b=ciphertext,t=now)=>verifyJournalB2Readback(x,seq,manifest,r,e,b,t);
+ assert.equal(run(ref,{...evidence,retention:{...evidence.retention,RetainUntilDate:"2027-01-09T18:00:00Z"}}).result,"PASS_JOURNAL_B2_READBACK_CONTRACT_ONLY");
  for(const r of [{...ref,versionId:"null"},{...ref,key:key+"x"},{...ref,manifestSha256:"0".repeat(64)},{...ref,retainUntil:"2026-12-10T18:00:00Z"},{...ref,writtenAt:"2026-12-10T18:00:00Z"}])assert.throws(()=>run(r),/HOLD_JOURNAL_B2_READBACK/);
- for(const e of [{...evidence,readerIdSha256:ref.writerIdSha256},{...evidence,metadata:{...evidence.metadata,VersionId:"other"}},{...evidence,metadata:{...evidence.metadata,ContentLength:1}},{...evidence,retention:{...evidence.retention,Mode:"GOVERNANCE"}},{...evidence,retention:{...evidence.retention,RetainUntilDate:"2027-01-09T18:00:00Z"}}])assert.throws(()=>run(ref,e),/HOLD_JOURNAL_B2_READBACK/);
+ for(const e of [{...evidence,readerIdSha256:ref.writerIdSha256},{...evidence,metadata:{...evidence.metadata,VersionId:"other"}},{...evidence,metadata:{...evidence.metadata,ContentLength:1}},{...evidence,retention:{...evidence.retention,Mode:"GOVERNANCE"}},{...evidence,retention:{...evidence.retention,RetainUntilDate:"2027-01-07T18:00:00Z"}}])assert.throws(()=>run(ref,e),/HOLD_JOURNAL_B2_READBACK/);
  assert.throws(()=>run(ref,evidence,Buffer.alloc(ciphertext.length)),/HOLD_JOURNAL_B2_READBACK/);
  assert.throws(()=>run(ref,evidence,ciphertext,Date.parse(ref.retainUntil)),/HOLD_JOURNAL_B2_READBACK/);
 });
