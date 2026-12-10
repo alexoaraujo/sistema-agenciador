@@ -19,7 +19,7 @@ for(const [name,mutate] of [
  ["perfil legado",d=>row(d,"AGENCY_RUNTIME_PROFILE").value="legacy"],
  ["credencial genérica mista",d=>d.envs.push({key:"DATABASE_URL",target:["production","preview"],type:"sensitive"})],
  ["fallback Preview com tipo divergente",d=>d.envs.push({key:"AUTH0_SECRET",target:["preview"],type:"plain"})],
- ["fallback Preview duplicado",d=>d.envs.push({key:"AUTH0_SECRET",target:["preview"],type:"sensitive"})],
+ ["fallback Preview duplicado",d=>d.envs.push({key:"AUTH0_SECRET",target:["preview"],type:"sensitive"},{key:"AUTH0_SECRET",target:["preview"],type:"sensitive"})],
  ["escopo desconhecido",d=>d.envs.push({key:"AUTH0_CLIENT_ID",type:"sensitive"})],
  ["escopo misto",d=>row(d,"DATABASE_URL").target.push("production")],
  ["credencial plain",d=>row(d,"AUTH0_CLIENT_SECRET").type="plain"],
