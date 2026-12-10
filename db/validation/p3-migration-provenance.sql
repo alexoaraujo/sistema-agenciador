@@ -33,8 +33,12 @@ BEGIN
   END IF;
   IF NOT has_function_privilege('agenciador_runtime',
        'agency.migration_history_matches(jsonb)', 'EXECUTE')
-     OR has_function_privilege('PUBLIC',
-       'agency.migration_history_matches(jsonb)', 'EXECUTE') THEN
+     OR EXISTS (
+       SELECT 1 FROM pg_proc p
+       CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl
+       WHERE p.oid = 'agency.migration_history_matches(jsonb)'::regprocedure
+         AND acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'
+     ) THEN
     RAISE EXCEPTION 'TEST_FUNCTION_GRANTS';
   END IF;
 END $test$;
