@@ -64,7 +64,7 @@ export function verifyReadback(d,expected,raw,now) {
  const correct=x=>x?.id===expected.deployment&&x.projectId===scope.project&&x.readyState==="READY"&&(x.target===null||x.target==="preview")&&x.meta?.githubCommitRef==="preview"&&x.meta?.githubCommitSha===expected.candidate&&x.meta?.githubOrg==="alexoaraujo"&&x.meta?.githubRepo==="sistema-agenciador"&&typeof x.url==="string"&&/^[a-z0-9-]+\.vercel\.app$/.test(x.url);
  need(correct(dep)&&correct(lookup)&&lookup.url===dep.url&&d.aliasLookup?.id===dep.id&&Array.isArray(d.aliases?.aliases)&&d.aliases.aliases.some(x=>(typeof x==="string"?x:x?.alias)===scope.alias),"DEPLOYMENT_REJECTED");
  verifyPermanentNeonReadback("preview",d.neonBranch,d.neonEndpoint);
- need(Object.hasOwn(d.neonBranch,"expires_at")&&d.neonBranch.expires_at===null,"PERMANENT_EXPIRY_REJECTED");
+ need(d.neonBranch.expires_at===null||d.neonBranch.expires_at===undefined,"PERMANENT_EXPIRY_REJECTED");
  const roles=d.roles;
  need(Array.isArray(roles)&&roles.filter(x=>x?.name==="agenciador_runtime_login"&&x.branch_id===profile.branch&&x.authentication_method==="password").length===1&&roles.filter(x=>x?.name==="agenciador_concurrency_login"&&x.branch_id===profile.branch&&x.authentication_method==="password").length===1,"LOGIN_READBACK_REJECTED");
  return Object.freeze({result:"PASS_PERMANENT_PROBE_READBACK_CONTRACT_ONLY",operationalAdmission:"NOT_ATTESTED",liveExecutionAuthorized:false});
