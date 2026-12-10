@@ -12,7 +12,7 @@ const uriPart=v=>encodeURIComponent(v).replace(/[!'()*]/g,c=>"%"+c.charCodeAt(0)
 const encodePath=v=>v.split("/").map(uriPart).join("/");
 function signedRequest(method,objectKey,versionId,retention,credentials,clock){
  const now=clock();need(Number.isFinite(now));
- const d=new Date(now),amz=d.toISOString().replace(/[:-]|\.\\d{3}/g,""),day=amz.slice(0,8);
+ const d=new Date(now),amz=d.toISOString().replace(/[:-]|\.\d{3}/g,""),day=amz.slice(0,8);
  const host=new URL(s.endpoint).host,region=s.region,service="s3",scope=day+"/"+region+"/"+service+"/aws4_request";
  const path="/"+encodePath(s.bucket)+"/"+encodePath(objectKey);
  const params=retention?[["retention",""],["versionId",versionId]]:[["versionId",versionId]];

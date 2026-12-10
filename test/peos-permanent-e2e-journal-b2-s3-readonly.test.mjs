@@ -32,7 +32,7 @@ test("B2 read-only adapter verifies scoped key, signed exact-version GET and Obj
  assert.equal(retention.Retention.Mode,"COMPLIANCE");assert.equal(retention.Retention.RetainUntilDate,"2027-01-10T03:00:00Z");
  const s3=f.calls.filter(x=>x.url.startsWith(s.endpoint));
  assert.equal(s3.length,2);assert.ok(s3.every(x=>x.options.method==="GET"&&x.options.redirect==="error"&&x.options.credentials==="omit"&&x.options.headers.Authorization.startsWith("AWS4-HMAC-SHA256 Credential="+keyId+"/")));
- assert.ok(s3.every(x=>x.url.includes("versionId="+versionId)));
+ assert.ok(s3.every(x=>x.url.includes("versionId="+versionId)));\n assert.ok(s3.every(x=>x.options.headers["x-amz-date"]==="20261210T030000Z"&&x.options.headers["x-amz-content-sha256"]=== "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"&&/Signature=[a-f0-9]{64}$/.test(x.options.headers.Authorization)));
 });
 test("B2 adapter rejects wrong version, retention mode, redirects and invalid key scope",async()=>{
  const v=fixture({badVersion:true});await assert.rejects(v.adapter.getObject({bucket:s.bucket,key:objectKey,versionId}));
