@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/peos-publisher-v4-transfer/**"
       - ".github/peos-publisher-v4-fixups.patch"
+      - ".github/peos-publisher-v4-concurrency-fence.patch"
       - ".github/workflows/peos-publisher-postgres19.yml"
       - "vercel.json"
   workflow_dispatch:
