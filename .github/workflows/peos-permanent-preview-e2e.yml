@@ -97,7 +97,41 @@ jobs:
           printf '{"name":"peos-permanent-chromium-contract","version":"1.0.0","private":true}\n' > "$home/package.json"
           npm install --prefix "$home" --save-exact --ignore-scripts --no-audit --no-fund playwright@1.65.1
           node "$home/node_modules/playwright/cli.js" install chromium
+          # Ubuntu 24.04 blocks downloaded Chromium user namespaces by default.
+          # Allow only the resolved browser executable on this disposable,
+          # credential-free runner. Never change global kernel restrictions.
+          chrome="$(node --input-type=module <<'NODE'
+          import {resolvePreparedChromium} from "./scripts/e2e/permanent-e2e-chromium-launcher.mjs";
+          const {executable}=await resolvePreparedChromium(process.env);
+          console.log(executable);
+          NODE
+          )"
+          [[ "$chrome" == "$home"/browsers/chromium-*/chrome-linux64/chrome ]]
+          [[ "$chrome" =~ ^/[a-zA-Z0-9_./-]+$ ]]
+          test -f "$chrome"
+          restriction=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          before="$(cat "$restriction")"
+          profile="$home/peos-chromium.apparmor"
+          loaded=0
+          cleanup() {
+            local status=0
+            if [[ "$loaded" == 1 ]]; then
+              sudo apparmor_parser -R "$profile" || status=1
+            fi
+            [[ "$(cat "$restriction")" == "$before" ]] || status=1
+            rm -rf -- "$home" || status=1
+            return "$status"
+          }
+          trap 'cleanup' EXIT
+          if [[ "$before" == 1 ]]; then
+            printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile peos-permanent-chromium-contract "%s" flags=(unconfined) {\n  userns,\n}\n' "$chrome" > "$profile"
+            sudo apparmor_parser -a "$profile"
+            loaded=1
+          else
+            [[ "$before" == 0 ]]
+          fi
           node scripts/e2e/permanent-e2e-chromium-loopback.mjs
+          [[ "$(cat "$restriction")" == "$before" ]]
   protected-configuration:
     needs: contract
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_main_sha == github.sha
