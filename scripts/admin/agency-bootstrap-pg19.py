@@ -22,8 +22,12 @@ print("""DO $$ BEGIN
  OR EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN ('agenciador_owner','agenciador_runtime','agenciador_migrator','agenciador_audit_reader','agenciador_migrator_login','agenciador_runtime_login','agenciador_audit_login'))
  THEN RAISE EXCEPTION 'FRESH_PG19_BOOTSTRAP_REQUIRED'; END IF;
  END $$;""")
+print("SET LOCAL agency.migration_source_commit = '%s';" % commit)
+print("SET LOCAL agency.migration_0009_sha256 = '%s';" % manifest["0009"]["sha256"])
 print("\n".join(parts))
 print("SET LOCAL ROLE agenciador_owner;")
 for version,entry in manifest.items():
+    if version == "0009":
+        continue
     print("INSERT INTO agency.schema_migrations(version,sha256,source_commit) VALUES ('%s','%s','%s');"%(version,entry["sha256"],commit))
 print("COMMIT;")
