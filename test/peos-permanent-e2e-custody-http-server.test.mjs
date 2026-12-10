@@ -17,7 +17,7 @@ function send(port,path,method="GET",headers={},body){
 }
 test("HTTP server exposes only health and custody POST, preserves canonical origin and bounds bodies",async t=>{
  let handled=0;
- const server=createCustodyPublisherHttpServer({origin,handler:async request=>{handled++;return new Response(JSON.stringify({url:request.url,body:await request.text()}),{headers:{"content-type":"application/json","cache-control":"no-store"}}),host:"127.0.0.1",port:0,maxBodyBytes:16});
+ const server=createCustodyPublisherHttpServer({origin,handler:async request=>{handled++;return new Response(JSON.stringify({url:request.url,body:await request.text()}),{headers:{"content-type":"application/json","cache-control":"no-store"}})},maxBodyBytes:16});
  await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve)});
  t.after(()=>new Promise(resolve=>server.close(resolve)));
  const port=server.address().port;

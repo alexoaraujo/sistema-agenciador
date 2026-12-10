@@ -1,14 +1,13 @@
 // Minimal Node HTTP listener for the independently hosted custody handler.
 // Bind loopback by default; public TLS must terminate at a trusted reverse proxy.
 import {createServer} from "node:http";
-import {journalB2Scope as b2} from "./permanent-e2e-journal-b2.mjs";
 const need=v=>{if(!v)throw Error("REJECTED")};
 const json=(res,status,value)=>{res.writeHead(status,{"content-type":"application/json","cache-control":"no-store","connection":"close"});res.end(JSON.stringify(value))};
-export function createCustodyPublisherHttpServer({handler,origin,host="127.0.0.1",port=8080,expectedHost,maxBodyBytes=16384}={}){
+export function createCustodyPublisherHttpServer({handler,origin,expectedHost,maxBodyBytes=16384}={}){
  try{
   need(typeof handler==="function"&&typeof origin==="string");
   const u=new URL(origin);need(u.protocol==="https:"&&u.origin===origin&&u.username===""&&u.password===""&&u.hash==="");
-  need(typeof host==="string"&&host.length>0&&Number.isInteger(port)&&port>=0&&port<=65535&&Number.isInteger(maxBodyBytes)&&maxBodyBytes>0&&maxBodyBytes<=16384);
+  need(Number.isInteger(maxBodyBytes)&&maxBodyBytes>0&&maxBodyBytes<=16384);
   const hostHeader=expectedHost??u.host;need(typeof hostHeader==="string"&&hostHeader.length>0&&hostHeader.length<=300);
   const server=createServer((req,res)=>{void handle(req,res).catch(()=>{if(!res.headersSent)json(res,500,{result:"HOLD_CUSTODY_HTTP_SERVER"});else res.destroy()})});
   async function handle(req,res){
