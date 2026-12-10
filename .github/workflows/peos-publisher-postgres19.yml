@@ -8,6 +8,7 @@ on:
       - ".github/peos-publisher-v4-concurrency-fence.patch"
       - ".github/workflows/peos-publisher-postgres19.yml"
       - "vercel.json"
+      - "docs/peos/publisher-v4-candidate.md"
   workflow_dispatch:
 permissions:
   contents: read

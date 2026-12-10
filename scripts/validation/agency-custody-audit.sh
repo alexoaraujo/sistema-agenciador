@@ -18,7 +18,7 @@ base_digest="$(docker image inspect --format='{{index .RepoDigests 0}}' amazon/a
 [[ "$base_digest" =~ ^amazon/aws-cli@sha256:[a-f0-9]{64}$ ]] || { echo "AWS_CLI_BASE_DIGEST_INVALID" >&2; exit 1; }
 expected_base_digest='amazon/aws-cli@sha256:79f6b42c51f4a3666db5f387a68c997e68910d2f1224183381cf6f39e947bbb9'
 [[ "$base_digest" == "$expected_base_digest" ]] || { echo "AWS_CLI_BASE_DIGEST_MISMATCH" >&2; exit 1; }
-printf 'AWS_CLI_BASE_IMMUTABLE_REF=%s\\n' "$base_digest"
+printf 'AWS_CLI_BASE_IMMUTABLE_REF=%s\n' "$base_digest"
 docker build --pull --file scripts/validation/Dockerfile.aws-cli --tag "$aws_cli_image" .
 docker image inspect --format='AWS_CLI_PATCHED_IMAGE_ID={{.Id}}' "$aws_cli_image"
 docker run --rm --entrypoint /bin/sh "$aws_cli_image" -c 'rpm -q glibc glibc-common glibc-minimal-langpack libyaml'
