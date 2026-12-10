@@ -30,5 +30,9 @@
   "0008": {
     "file": "db/migrations/0008_commission_ceiling.sql",
     "sha256": "523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27"
+  },
+  "0009": {
+    "file": "db/migrations/0009_migration_provenance.sql",
+    "sha256": "d2ab6250ae21381dc94a5e97387a944077508dbfc7ba5a5706450db7f717c084"
   }
 }
