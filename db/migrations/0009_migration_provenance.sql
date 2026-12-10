@@ -1,0 +1,32 @@
+-- P3: strengthen migration provenance across the complete nine-version chain.
+-- Applied only by the hash-verified atomic PG19 bootstrap; never run on Production.
+BEGIN;
+SET LOCAL ROLE agenciador_owner;
+
+ALTER TABLE agency.schema_migrations
+  DROP CONSTRAINT schema_migrations_version_check;
+ALTER TABLE agency.schema_migrations
+  ADD CONSTRAINT schema_migrations_version_check
+  CHECK (version ~ '^000[1-9]$');
+
+CREATE OR REPLACE FUNCTION agency.migration_history_matches(p_expected jsonb)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT count(*) = 9
+    AND count(DISTINCT source_commit) = 1
+    AND coalesce(jsonb_object_agg(version, sha256), '{}'::jsonb) = p_expected
+    AND coalesce(bool_and(source_commit ~ '^[0-9a-f]{40}$'), false)
+  FROM agency.schema_migrations
+$$;
+
+REVOKE ALL ON FUNCTION agency.migration_history_matches(jsonb)
+  FROM PUBLIC, agenciador_runtime, agenciador_audit_reader,
+       agenciador_migrator, agenciador_migrator_login, agenciador_audit_login;
+GRANT EXECUTE ON FUNCTION agency.migration_history_matches(jsonb)
+  TO agenciador_runtime;
+
+COMMIT;
