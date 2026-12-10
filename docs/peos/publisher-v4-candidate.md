@@ -12,7 +12,7 @@
 
 The Vercel API rejected the native environment-scoped Deployment Sources policy for both linked projects with `403 pro_plan_required`: that feature requires Pro or Enterprise. No Vercel project settings, secrets, domains, or Production settings were changed.
 
-For this candidate, the repository-level `vercel.json` uses `git.deploymentEnabled` minimatch rules: `*` is disabled and `main` is explicitly enabled. The existing `ignoreCommand` is preserved. Both Vercel projects are linked to this repository, so the same branch configuration applies to both. This prevents Git-triggered automatic deployments for the candidate and branches that use this config, while leaving the `main` branch rule explicitly enabled. It is a version-controlled fallback, not an administrative project-wide policy: already-open branches with older `vercel.json` files are not retroactively changed.
+For this candidate, the repository-level `vercel.json` uses `git.deploymentEnabled` minimatch rules: `**` is disabled, the exact candidate branch is explicitly disabled, and `main` is explicitly enabled. The existing `ignoreCommand` is preserved. Both Vercel projects are linked to this repository, so the same branch configuration applies. This prevents Git-triggered automatic deployments for the candidate and other branches that use this config, while leaving the `main` branch rule explicitly enabled. It is a version-controlled fallback, not an administrative project-wide policy: already-open branches with older `vercel.json` files are not retroactively changed.
 
 The main branch's own configuration is untouched. Production remains HOLD. The guard does not disable Vercel REST API deployments.
 
