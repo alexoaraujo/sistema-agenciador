@@ -36,6 +36,8 @@ psql_main < "$tmp/bootstrap.sql" >/dev/null
 expected_migrations="$(python3 -c 'import json; print(len(json.load(open("db/migrations.sha256.json"))))')"
 test "$(psql_main -Atc 'SELECT count(*) FROM agency.schema_migrations')" = "$expected_migrations"
 echo PASS_HASHED_ATOMIC_PG19_BOOTSTRAP
+psql_main < db/validation/p3-migration-provenance.sql >/dev/null
+echo PASS_P3_MIGRATION_PROVENANCE
 psql_main <<'SQL'
 BEGIN;
 SET LOCAL ROLE agenciador_owner;
