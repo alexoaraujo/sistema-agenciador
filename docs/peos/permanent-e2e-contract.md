@@ -1,4 +1,14 @@
-# Contrato independente Auth0 E2E permanente — somente offline
+# Contrato independente Auth0 E2E permanente
+
+## Estado consolidado da candidata #88
+
+O CI do SHA b26fb31818ff65c9f2bfd3eae5e778004296c513 concluiu 10 workflows com sucesso. No job 148794613420 foram executados 201 testes de contrato, Chromium real com endpoints loopback sintéticos, callbacks GET/POST, isolamento do token e remoção do perfil AppArmor localizado. O job protegido ficou skipped. Isso não comprova Auth0, Neon ou B2 reais.
+
+O incremento seguinte adiciona um job de auditoria main-only sem credenciais de provedores, handoff do PG19 e age vinculado ao SHA/run/attempt, leitura da imagem AWS CLI por digest fixo e diretório privado do executor. O job protegido continua terminando em HOLD_E2E_LIVE_EXECUTOR_NOT_INSTALLED. Não despachar antes de integração autorizada e preparação das variáveis. Nenhum ambiente externo foi provisionado.
+
+Pendências para habilitação real: autorização de custódia vinculada ao manifesto produzido pelo job auditado, configuração administrativa Auth0, serviço independente de custódia e recuperação, comprovação dos budgets temporais, expiração operacional e deployment final inerte. Os guards e a reserva B2 precisam de medição real de latência; não ampliar janelas ou reduzir controles para conseguir PASS. Production HOLD.
+
+## Histórico de implementação (as seções abaixo descrevem estados intermediários)
 
 A etapa E2E usa Environment próprio AGENCY-P2-Permanent-Preview-E2E e workflow main-only futuro, sem reutilizar a autorização do Probe. Nenhum workflow E2E live foi criado nesta etapa.
 
