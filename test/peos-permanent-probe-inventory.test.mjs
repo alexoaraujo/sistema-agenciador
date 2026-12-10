@@ -8,6 +8,7 @@ function fixture(){return {envs:[...Object.entries(plain).map(([key,value])=>({k
 const row=(d,k)=>d.envs.find(e=>e.key===k);
 test("inventário isolado não atesta operação e não retorna valores",()=>{assert.deepEqual(verifyProbeInventory(fixture(),sha),{result:"PASS_PERMANENT_PROBE_INVENTORY_METADATA_ONLY",operationalAdmission:"NOT_ATTESTED"})});
 test("preserva bindings de outras branches e Production",()=>{const d=fixture();d.envs.push({key:"AUTH0_SECRET",target:["production"],type:"sensitive"},{key:"AUTH0_SECRET",target:["preview"],gitBranch:"historical",type:"sensitive"});assert.equal(verifyProbeInventory(d,sha).result,"PASS_PERMANENT_PROBE_INVENTORY_METADATA_ONLY")});
+test("permite fallback Preview genérico preservando override exato da branch",()=>{const d=fixture();for(const key of ["AUTH0_CLIENT_ID","AUTH0_CLIENT_SECRET","AUTH0_SECRET"])d.envs.push({key,type:"sensitive",target:["preview"],value:"redacted-generic"});assert.equal(verifyProbeInventory(d,sha).result,"PASS_PERMANENT_PROBE_INVENTORY_METADATA_ONLY")});
 for(const [name,mutate] of [
  ["SHA ausente",d=>d.envs=d.envs.filter(e=>e.key!=="PEOS_PREVIEW_BUILD_APPROVED_SHA")],
  ["SHA divergente",d=>row(d,"PEOS_PREVIEW_BUILD_APPROVED_SHA").value="a".repeat(40)],
@@ -16,8 +17,9 @@ for(const [name,mutate] of [
  ["endpoint divergente",d=>row(d,"AGENCY_OPERATIONAL_ENDPOINT_ID").value="ep-other"],
  ["alias divergente",d=>row(d,"APP_BASE_URL").value="https://other.vercel.app"],
  ["perfil legado",d=>row(d,"AGENCY_RUNTIME_PROFILE").value="legacy"],
- ["credencial genérica",d=>d.envs.push({key:"AUTH0_SECRET",target:["preview"],type:"sensitive"})],
  ["credencial genérica mista",d=>d.envs.push({key:"DATABASE_URL",target:["production","preview"],type:"sensitive"})],
+ ["fallback Preview com tipo divergente",d=>d.envs.push({key:"AUTH0_SECRET",target:["preview"],type:"plain"})],
+ ["fallback Preview duplicado",d=>d.envs.push({key:"AUTH0_SECRET",target:["preview"],type:"sensitive"})],
  ["escopo desconhecido",d=>d.envs.push({key:"AUTH0_CLIENT_ID",type:"sensitive"})],
  ["escopo misto",d=>row(d,"DATABASE_URL").target.push("production")],
  ["credencial plain",d=>row(d,"AUTH0_CLIENT_SECRET").type="plain"],
