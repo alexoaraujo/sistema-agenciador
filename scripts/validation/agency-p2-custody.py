@@ -25,7 +25,7 @@ PRODUCTION = "br-muddy-sound-b6kuslay"
 BUCKET = "sistema-agenciador-backups"
 BUCKET_ID = "559262fbf4512aaeaa280611"
 ENDPOINT = "https://s3.us-east-005.backblazeb2.com"
-AWS_IMAGE = "amazon/aws-cli:2.43.6"
+AWS_IMAGE = "peos-aws-cli:2.43.6-al2023-20261209"
 MIGRATION_SOURCE_SHA = "935418a955b480126b80fc4d0b66b684bb00dcc0"
 TABLES = ("audit_events", "commission_receipts", "commission_reversals", "companies",
           "drivers", "freights", "loads", "owner_identity", "schema_migrations", "vehicles")
