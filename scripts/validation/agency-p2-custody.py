@@ -25,8 +25,7 @@ PRODUCTION = "br-muddy-sound-b6kuslay"
 BUCKET = "sistema-agenciador-backups"
 BUCKET_ID = "559262fbf4512aaeaa280611"
 ENDPOINT = "https://s3.us-east-005.backblazeb2.com"
-AWS_IMAGE = "amazon/aws-cli@sha256:562a106d365f102923e0b9f78b1ab3f732d3018cefcac67f53f47ffdffe05ab1"
-MIGRATION_SOURCE_SHA = "935418a955b480126b80fc4d0b66b684bb00dcc0"
+MIGRATION_SOURCE_SHA = "1d7af21ad116ff8e833f243cc9c0273abde832a2"
 TABLES = ("audit_events", "commission_receipts", "commission_reversals", "companies",
           "drivers", "freights", "loads", "owner_identity", "schema_migrations", "vehicles")
 EXPECTED_MIGRATIONS = {
@@ -38,6 +37,7 @@ EXPECTED_MIGRATIONS = {
     "0006": "6cfc6c020c424744437c575ed26e23f43042c2d4d1f84ed05288d33cd8451563",
     "0007": "467abce310102540782b84a72a2d78f3c2566da31def033126b61af28abb9766",
     "0008": "523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27",
+    "0009": "f9d7fe8b485c9f993a6553bfd1eb70d63d177f6766e6659e90f3931a977bb682",
 }
 PRESERVED_MIGRATION_SOURCE_SHA = "8a7947fc7b40fe62a3191d4c67e1306a8061f7ae"
 PRESERVED_EXPECTED_MIGRATIONS = {
@@ -185,8 +185,8 @@ def history_guard(migration_sha, expected_migrations=None):
             (len(expected_migrations), migration_sha, expected))
 
 def commission_ceiling_guard():
-    # Migration 0008 adds a validated database constraint and replaces the
-    # owner-only freight routines plus the eight-version migration verifier.
+    # Migration 0008 adds the commission ceiling; migration 0009 strengthens the
+    # nine-version provenance verifier without changing the historical freight routines.
     return """(
       EXISTS(SELECT 1 FROM pg_constraint
         WHERE conrelid='agency.freights'::regclass
@@ -212,7 +212,8 @@ def commission_ceiling_guard():
         p.prosecdef AND p.provolatile='s'
         AND pg_get_userbyid(p.proowner)='agenciador_owner'
         AND p.proconfig=ARRAY['search_path=pg_catalog, pg_temp']
-        AND p.prosrc LIKE '%count(*)=8%'
+        AND p.prosrc LIKE '%count(*) = 9%'
+        AND p.prosrc LIKE '%count(DISTINCT source_commit) = 1%'
         AND has_function_privilege('agenciador_runtime',p.oid,'EXECUTE')
         AND NOT has_function_privilege('agenciador_audit_reader',p.oid,'EXECUTE')),false)
         FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
@@ -594,10 +595,14 @@ def aws(operation, args):
     child.update(AWS_REQUEST_CHECKSUM_CALCULATION="WHEN_REQUIRED",
                  AWS_RESPONSE_CHECKSUM_VALIDATION="WHEN_REQUIRED",
                  AWS_EC2_METADATA_DISABLED="true", AWS_PAGER="", HOME="/tmp")
-    command = ["docker", "run", "--rm", "--platform", "linux/amd64", "--read-only",
+    image = env("AGENCY_AWS_IMAGE_ID")
+    require(re.fullmatch(r"sha256:[0-9a-f]{64}", image), "INVALID_AUDITED_AWS_IMAGE_ID")
+    observed = call(["docker", "image", "inspect", "--format", "{{.Id}} {{.Os}}/{{.Architecture}}", image]).decode().strip()
+    require(observed == image + " linux/amd64", "AUDITED_AWS_IMAGE_MISMATCH")
+    command = ["docker", "run", "--pull=never", "--rm", "--platform", "linux/amd64", "--read-only",
         "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m", "--cap-drop", "ALL",
         "--security-opt", "no-new-privileges", "--user", str(os.getuid()) + ":" + str(os.getgid()),
-        *sum((["-e", key] for key in child), []), *mounts, AWS_IMAGE, "--no-cli-pager",
+        *sum((["-e", key] for key in child), []), *mounts, image, "--no-cli-pager",
         "--endpoint-url", ENDPOINT, "--region", "us-east-005", "--output", "json",
         "s3api", operation, *args]
     return json.loads(call(command, child_env={**os.environ, **child}) or b"{}")
@@ -857,9 +862,10 @@ def selftest():
     restore, restore_meta = sample("restore", "br-bbbbbbbb", "ep-bbbbbbbb")
     validate_pair(source, restore, "br-cccccccc", "ep-cccccccc", "a" * 40, "a" * 40,
                   MIGRATION_SOURCE_SHA, source_meta, restore_meta, now)
-    require(set(EXPECTED_MIGRATIONS) == {f"000{i}" for i in range(1, 9)}
-            and EXPECTED_MIGRATIONS["0008"] == "523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27",
-            "SELFTEST_MIGRATION_0008_MANIFEST")
+    require(set(EXPECTED_MIGRATIONS) == {f"000{i}" for i in range(1, 10)}
+            and EXPECTED_MIGRATIONS["0008"] == "523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27"
+            and EXPECTED_MIGRATIONS["0009"] == "f9d7fe8b485c9f993a6553bfd1eb70d63d177f6766e6659e90f3931a977bb682",
+            "SELFTEST_MIGRATION_0009_MANIFEST")
     require(PRESERVED_MANIFEST["migration_source_sha"] == PRESERVED_MIGRATION_SOURCE_SHA
             and set(PRESERVED_EXPECTED_MIGRATIONS) == {f"000{i}" for i in range(1, 8)}
             and all(PRESERVED_EXPECTED_MIGRATIONS[k] == EXPECTED_MIGRATIONS[k]
@@ -873,12 +879,12 @@ def selftest():
     current_guard = restore_guard(MIGRATION_SOURCE_SHA)
     require("count(*)=7" in preserved_guard and "freights_commission_ceiling" not in preserved_guard
             and "p_commission_cents>p_freight_cents" not in preserved_guard
-            and "count(*)=8" in current_guard and "freights_commission_ceiling" in current_guard,
+            and "count(*)=9" in current_guard and "freights_commission_ceiling" in current_guard,
             "SELFTEST_PRESERVED_VS_CURRENT_RESTORE_GUARDS")
-    require("count(*)=8" in history_guard(MIGRATION_SOURCE_SHA)
+    require("count(*)=9" in history_guard(MIGRATION_SOURCE_SHA)
             and "freights_commission_ceiling" in commission_ceiling_guard()
             and "p_commission_cents>p_freight_cents" in commission_ceiling_guard()
-            and "count(*)=8" in commission_ceiling_guard(), "SELFTEST_MIGRATION_0008_GUARDS")
+            and "count(*) = 9" in commission_ceiling_guard() and "count(DISTINCT source_commit) = 1" in commission_ceiling_guard(), "SELFTEST_MIGRATION_0009_GUARDS")
     fingerprint_sql = restore_fingerprint_sql()
     require(fingerprint_sql.startswith("SET ROLE agenciador_backup_login; "),
             "SELFTEST_RESTORE_FINGERPRINT_ROLE")

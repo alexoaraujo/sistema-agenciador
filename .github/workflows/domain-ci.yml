@@ -38,6 +38,8 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - run: npm run build
+      - name: Verify compiled attestation and recovery on loopback
+        run: node scripts/validation/peos-runtime-http-local.mjs
       - name: Syntax-check real Auth0 P2 E2E
         run: node --check tests/e2e/auth0-neon-e2e.mjs
       - name: Verify fail-closed HTTP without credentials

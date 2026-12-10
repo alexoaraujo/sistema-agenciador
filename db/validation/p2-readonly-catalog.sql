@@ -1,4 +1,4 @@
--- P2 read-only catalog contract for the seven-migration operational schema.
+-- P2 read-only catalog contract for the nine-migration operational schema.
 -- Run only on the attested isolated PostgreSQL 19 branch.
 -- Every returned boolean must be true. This is not an Auth0 or HTTP E2E test.
 WITH expected(name, runtime_read, audit_read) AS (

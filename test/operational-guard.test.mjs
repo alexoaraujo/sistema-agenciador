@@ -14,3 +14,8 @@ test("runtime guard rejects policies granted to login or PUBLIC", () => {
   assert.match(guardSql, /roles @> ARRAY\['agenciador_runtime_login'\]::name\[\]/);
   assert.match(guardSql, /roles @> ARRAY\['public'\]::name\[\]/);
 });
+
+test("runtime guard pins the exact ninth migration provenance hash", () => {
+  assert.match(guardSql, /0009/);
+  assert.match(guardSql, /f9d7fe8b485c9f993a6553bfd1eb70d63d177f6766e6659e90f3931a977bb682/);
+});

@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       migration_source_sha:
-        description: Exact commit containing migrations 0001-0008
+        description: Exact chain-origin commit recorded in this P2 migration history
         required: true
         type: string
 permissions:
@@ -29,13 +29,14 @@ jobs:
           test "$GITHUB_REF" = refs/heads/main
           test "$APPROVED_SHA" = "$GITHUB_SHA"
           [[ "$APPROVED_SHA" =~ ^[a-f0-9]{40}$ ]]
-          test "$MIGRATION_SOURCE_SHA" = 935418a955b480126b80fc4d0b66b684bb00dcc0
+          test "$MIGRATION_SOURCE_SHA" = 1d7af21ad116ff8e833f243cc9c0273abde832a2
   preflight:
     needs: dispatch-authorization
     if: github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
+      aws_manifest_sha: ${{ steps.audit.outputs.aws_manifest_sha }}
       manifest_sha: ${{ steps.audit.outputs.manifest_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -43,7 +44,16 @@ jobs:
           persist-credentials: false
       - run: python3 scripts/validation/agency-p2-custody.py selftest
       - id: audit
+        env:
+          AGENCY_AWS_EXPORT_DIR: ${{ runner.temp }}/agency-aws
         run: bash scripts/validation/agency-custody-audit.sh "$RUNNER_TEMP/agency-toolchain"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: agency-aws-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-aws/
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: agency-p2-custody-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
@@ -72,7 +82,14 @@ jobs:
       - env:
           AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.preflight.outputs.manifest_sha }}
         run: python3 scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/agency-toolchain"
-      - run: docker pull amazon/aws-cli@sha256:562a106d365f102923e0b9f78b1ab3f732d3018cefcac67f53f47ffdffe05ab1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: agency-aws-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-aws
+      - name: Load the audited AWS CLI by immutable image ID
+        env:
+          AGENCY_AWS_MANIFEST_SHA: ${{ needs.preflight.outputs.aws_manifest_sha }}
+        run: python3 scripts/validation/agency-aws-handoff.py load "$RUNNER_TEMP/agency-aws"
       - id: custody
         env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
@@ -102,7 +119,7 @@ jobs:
       - if: always()
         run: rm -rf "$RUNNER_TEMP/agency-toolchain"
   readback:
-    needs: backup
+    needs: [preflight, backup]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: AGENCY-B2-Readback
@@ -112,7 +129,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: docker pull amazon/aws-cli@sha256:562a106d365f102923e0b9f78b1ab3f732d3018cefcac67f53f47ffdffe05ab1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: agency-aws-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-aws
+      - name: Load the audited AWS CLI by immutable image ID
+        env:
+          AGENCY_AWS_MANIFEST_SHA: ${{ needs.preflight.outputs.aws_manifest_sha }}
+        run: python3 scripts/validation/agency-aws-handoff.py load "$RUNNER_TEMP/agency-aws"
       - id: verify
         env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
@@ -144,6 +168,14 @@ jobs:
       - env:
           AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.preflight.outputs.manifest_sha }}
         run: python3 scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/agency-toolchain"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: agency-aws-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/agency-aws
+      - name: Load the audited AWS CLI by immutable image ID
+        env:
+          AGENCY_AWS_MANIFEST_SHA: ${{ needs.preflight.outputs.aws_manifest_sha }}
+        run: python3 scripts/validation/agency-aws-handoff.py load "$RUNNER_TEMP/agency-aws"
       - env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
           AGENCY_P2_NEON_METADATA_TOKEN: ${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}
