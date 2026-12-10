@@ -65,3 +65,6 @@ O módulo permanent-e2e-custody-service.mjs conecta HTTP, GitHub OIDC, autoriza�
 
 ## Adaptador B2 somente leitura
 O módulo permanent-e2e-journal-b2-s3-readonly.mjs autentica a chave nativa B2, confirma o escopo de leitura no bucket e executa somente GET de uma versão exata e GET Object Retention via S3 SigV4. Rejeita redirecionamentos, versão divergente, retenção fora de COMPLIANCE, chaves fora do prefixo e opções desconhecidas. Não implementa PUT, DELETE, mudança de retenção nem aceita credenciais de escrita. Os testes usam respostas sintéticas; a compatibilidade live com a conta B2 e a instalação no serviço independente continuam HOLD.
+
+## Precisão de retenção B2
+O readback preserva milissegundos retornados pelo S3 GetObjectRetention. A cabeça assinada define a retenção mínima; o serviço aceita o timestamp efetivo somente se for igual ou posterior ao mínimo registrado. Datas anteriores, formato inválido ou modo diferente de COMPLIANCE são rejeitados. O formato com milissegundos segue o exemplo oficial da API Backblaze.

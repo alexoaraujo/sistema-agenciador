@@ -46,7 +46,7 @@ export function verifyJournalB2Readback(x,nextSeq,manifestSha256,reference,evide
   const start=instant(reference.writtenAt),until=instant(reference.retainUntil);
   need(Number.isFinite(now)&&Number.isFinite(start)&&Number.isFinite(until)&&start<=now&&until>now&&until-start>=journalB2Scope.retentionDays*86400000);
   need(exact(evidence,["key","readerIdSha256","metadata","retention"])&&evidence.key===key&&digest(evidence.readerIdSha256)&&evidence.readerIdSha256!==reference.writerIdSha256);
-  need(evidence.metadata?.VersionId===reference.versionId&&evidence.metadata.ContentLength===reference.ciphertextSize&&evidence.retention?.Mode==="COMPLIANCE"&&instant(evidence.retention.RetainUntilDate)===until);
+  need(evidence.metadata?.VersionId===reference.versionId&&evidence.metadata.ContentLength===reference.ciphertextSize&&evidence.retention?.Mode==="COMPLIANCE"&&instant(evidence.retention.RetainUntilDate)>=until);
   need(Buffer.isBuffer(ciphertext)&&ciphertext.length===reference.ciphertextSize&&hash(ciphertext)===reference.ciphertextSha256);
   return Object.freeze({result:"PASS_JOURNAL_B2_READBACK_CONTRACT_ONLY",operationalAdmission:"NOT_ATTESTED",liveExecutionAuthorized:false});
  }catch{throw Error("HOLD_JOURNAL_B2_READBACK")}

@@ -58,7 +58,7 @@ async function fixture(t,{corruptReadback=false,wrongReaderKey=false}={}){
   if(url==="https://api999.backblazeb2.com/b2api/v4/b2_list_buckets")return new Response(JSON.stringify({buckets:[{bucketId:journalB2Scope.bucketId,bucketName:journalB2Scope.bucket,bucketType:"allPrivate",fileLockConfiguration:{isClientAuthorizedToRead:true,value:{isFileLockEnabled:true}}}]}),{headers:{"content-type":"application/json"}});
   if(url.startsWith(journalB2Scope.endpoint)){
    assert.equal(o.method,"GET");assert.equal(o.redirect,"error");assert.equal(o.credentials,"omit");
-   if(url.includes("?retention="))return new Response("<GetObjectRetentionOutput><Retention><Mode>COMPLIANCE</Mode><RetainUntilDate>"+retainUntil+"</RetainUntilDate></Retention></GetObjectRetentionOutput>",{headers:{"content-type":"application/xml"}});
+   if(url.includes("?retention="))return new Response("<GetObjectRetentionOutput><Retention><Mode>COMPLIANCE</Mode><RetainUntilDate>"+retainUntil.replace("Z",".538Z")+"</RetainUntilDate></Retention></GetObjectRetentionOutput>",{headers:{"content-type":"application/xml"}});
    assert.ok(url.includes("versionId=version-1"));
    return new Response(corruptReadback?Buffer.alloc(ciphertext.length,1):ciphertext,{headers:{"content-length":String(ciphertext.length),"x-amz-version-id":"version-1"}});
   }

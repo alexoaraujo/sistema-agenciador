@@ -16,7 +16,7 @@ function fixture({badVersion=false,redirect=false,badRetention=false}={}){
   if(url==="https://api999.backblazeb2.com/b2api/v4/b2_list_buckets")return new Response(JSON.stringify({buckets:[bucket]}),{headers:{"content-type":"application/json"}});
   if(redirect)return new Response(null,{status:302,headers:{location:"https://evil.invalid"}});
   if(url.includes("?retention=")){
-   const xml=badRetention?"<Retention><Mode>GOVERNANCE</Mode><RetainUntilDate>2027-01-10T03:00:00Z</RetainUntilDate></Retention>":"<GetObjectRetentionOutput><Retention><Mode>COMPLIANCE</Mode><RetainUntilDate>2027-01-10T03:00:00Z</RetainUntilDate></Retention></GetObjectRetentionOutput>";
+   const xml=badRetention?"<Retention><Mode>GOVERNANCE</Mode><RetainUntilDate>2027-01-10T03:00:00.538Z</RetainUntilDate></Retention>":"<GetObjectRetentionOutput><Retention><Mode>COMPLIANCE</Mode><RetainUntilDate>2027-01-10T03:00:00Z</RetainUntilDate></Retention></GetObjectRetentionOutput>";
    return new Response(xml,{headers:{"content-type":"application/xml"}});
   }
   return new Response(ciphertext,{headers:{"content-length":String(ciphertext.length),"x-amz-version-id":badVersion?"other":versionId}});

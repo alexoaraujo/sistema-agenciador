@@ -24,7 +24,7 @@ function fixture(){
   return {metadata:{VersionId:"version-1",ContentLength:stored.length},ciphertext:Buffer.from(stored)};
  },getRetention:async args=>{
   calls.push("retention");assert.deepEqual(args,{bucket:s.bucket,key,versionId:"version-1"});
-  return {Retention:{Mode:"COMPLIANCE",RetainUntilDate:ref.retainUntil.replace("Z","+00:00")}};
+  return {Retention:{Mode:"COMPLIANCE",RetainUntilDate:ref.retainUntil.replace("Z",".538Z")}};
  }};
  return {writer,reader,calls,scope};
 }
@@ -60,12 +60,13 @@ test("perda de resposta e versão ausente não permitem repetir upload",async()=
  }
 });
 test("readback falha com credencial reutilizada, versão, digest ou retenção divergentes",async()=>{
- for(const change of ["reuse","version","digest","mode","expired"]){
+ for(const change of ["reuse","version","digest","mode","short","expired"]){
   const f=fixture(),ref=await createJournalObjectWriter(f.writer)(x,seq,manifest,envelope);
   if(change==="reuse")f.reader.readScope=async()=>({...f.scope("read"),keyIdSha256:ref.writerIdSha256});
   if(change==="version"){const get=f.reader.getObject;f.reader.getObject=async a=>{const r=await get(a);return {...r,metadata:{...r.metadata,VersionId:"other"}}}}
   if(change==="digest"){const get=f.reader.getObject;f.reader.getObject=async a=>{const r=await get(a);r.ciphertext[0]^=1;return r}}
   if(change==="mode")f.reader.getRetention=async()=>({Retention:{Mode:"GOVERNANCE",RetainUntilDate:ref.retainUntil}});
+  if(change==="short")f.reader.getRetention=async()=>({Retention:{Mode:"COMPLIANCE",RetainUntilDate:new Date(Date.parse(ref.retainUntil)-1).toISOString()}});
   if(change==="expired")f.reader.clock=()=>Date.parse(ref.retainUntil);
   await assert.rejects(readJournalObject(x,seq,manifest,ref,f.reader),/HOLD_JOURNAL_B2_OBJECT_READ/);
   if(change==="reuse")assert.ok(!f.calls.includes("get"));
