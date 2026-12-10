@@ -6,12 +6,12 @@ import {createCustodyPublisherAuthorization} from "./permanent-e2e-custody-publi
 import {createCustodyHeadPublisher} from "./permanent-e2e-custody-head-publisher.mjs";
 import {readJournalObject} from "./permanent-e2e-journal-b2-object.mjs";
 const need=v=>{if(!v)throw Error("REJECTED")};
-export function createCustodyPublisherService({
- origin,expectedOriginSha256,repositoryId,ownerId,subject,githubReadToken,
- expectedE2E,expectedCustody,publicKey,privateKey,ledger,
- readScope,getObject,getRetention,githubFetcher=fetch,oidcFetcher=fetch,clock=Date.now
-}={}){
+export function createCustodyPublisherService(options={}){
  try{
+  need(options&&typeof options==="object"&&!Array.isArray(options));
+  const allowed=["origin","expectedOriginSha256","repositoryId","ownerId","subject","githubReadToken","expectedE2E","expectedCustody","publicKey","privateKey","ledger","readScope","getObject","getRetention","githubFetcher","oidcFetcher","clock"];
+  need(Object.keys(options).every(k=>allowed.includes(k)));
+  const {origin,expectedOriginSha256,repositoryId,ownerId,subject,githubReadToken,expectedE2E,expectedCustody,publicKey,privateKey,ledger,readScope,getObject,getRetention,githubFetcher=fetch,oidcFetcher=fetch,clock=Date.now}=options;
   need([readScope,getObject,getRetention,githubFetcher,oidcFetcher,clock].every(v=>typeof v==="function"));
   need(ledger&&typeof ledger.read==="function"&&typeof ledger.reserveUpload==="function"&&typeof ledger.compareAndSet==="function");
   // The service accepts only read-only B2 adapters. Uploads are performed by

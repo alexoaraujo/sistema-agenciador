@@ -28,7 +28,7 @@ function token(aud){
 }
 async function fixture(t,{corruptReadback=false}={}){
  const root=await mkdtemp(join(tmpdir(),"peos-custody-service-"));await chmod(root,0o700);initializeCustodyLedger(root);
- const ledger=openCustodyLedger(root);t.after(()=>ledger.close());t.after(()=>rm(root,{recursive:true,force:true}));
+ const ledger=openCustodyLedger(root);t.after(async()=>{ledger.close();await rm(root,{recursive:true,force:true})});
  const e2e=canonical({version:1,purpose:"permanent-preview-auth0-e2e",environment:s.environment,...Object.fromEntries(["repository","project","alias","neonProject","neonBranch","neonEndpoint","database"].map(k=>[k,s[k]])),...binding,probeDeployment:"dpl_probe",probeRunId:10,probeAttempt:1,probeReceiptSha256:"c".repeat(64),auth0ClientIdSha256:"d".repeat(64),issuedAt:iso(now-1800000),expiresAt:iso(now+1800000),revoked:false});
  const custody=canonical({version:1,purpose:"permanent-preview-journal-custody",repository:s.repository,environment:s.environment,...binding,origin:"https://custody.example.invalid",publicKeySha256:hash(ed.publicKey.export({format:"der",type:"spki"})),recipientSha256:hash("age1synthetic"),writerKeyIdSha256:writerIdSha256,readerKeyIdSha256:readerIdSha256,toolchainManifestSha256:"d".repeat(64),awsImageId:"sha256:"+"e".repeat(64),issuedAt:iso(now-1800000),expiresAt:iso(now+1800000),revoked:false});
  const environment={name:s.environment,can_admins_bypass:false,protection_rules:[{type:"required_reviewers",prevent_self_review:false,reviewers:[{type:"User",reviewer:{id:325264809}}]}],deployment_branch_policy:{custom_branch_policies:true,protected_branches:false}};
@@ -83,9 +83,9 @@ test("B2 ciphertext mismatch fails closed and leaves the custody head unchanged"
  const f=await fixture(t,{corruptReadback:true});assert.equal(await f.client.readHead(binding),null);
  await f.reservationClient(null,f.reservation);
  await assert.rejects(f.client.commitHead(binding,null,f.head),/HOLD_SIGNED_CUSTODY_HEAD/);
- const fresh=await fixture(t); // independent DB and trust boundary sanity
- assert.equal(fresh.ledger.read(binding),null);
+ assert.equal(f.ledger.read(binding),null);
 });
-test("service rejects missing read-only B2 adapters and never accepts a writer key",()=>{
+test("service rejects missing read-only B2 adapters and any writer credential",()=>{
  assert.throws(()=>createCustodyPublisherService({readScope:()=>{},getObject:()=>{}}),/HOLD_CUSTODY_PUBLISHER_SERVICE_CONFIG/);
+ assert.throws(()=>createCustodyPublisherService({writeCredentials:{keyId:"synthetic",applicationKey:"never-accepted"}}),/HOLD_CUSTODY_PUBLISHER_SERVICE_CONFIG/);
 });
