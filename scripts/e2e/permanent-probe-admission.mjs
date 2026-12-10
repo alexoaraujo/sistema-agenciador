@@ -45,7 +45,7 @@ export function verifyAuthorization(raw,current,expected,now) {
  return Object.freeze({expiresAt:a.expiresAt});
 }
 export function verifyConnection(purpose,value) {
- const roles={runtime:"agenciador_runtime_login",concurrency:"agenciador_concurrency_login"};
+ const roles={runtime:"agenciador_runtime_login",concurrency:"agenciador_runtime_login"};
  need(Object.hasOwn(roles,purpose),"PURPOSE_REJECTED");
  // Não aceitar porta explícita, normalização ambígua ou espaços de controle na URL.
  let u,password;try{need(typeof value==="string"&&value===value.trim()&&!/[\u0000-\u0020\u007f]/.test(value)&&!value.includes("\\"),"CONNECTION_REJECTED");u=new URL(value);password=decodeURIComponent(u.password)}catch{throw Error("CONNECTION_REJECTED")}
@@ -66,6 +66,6 @@ export function verifyReadback(d,expected,raw,now) {
  verifyPermanentNeonReadback("preview",d.neonBranch,d.neonEndpoint);
  need(d.neonBranch.expires_at===null||d.neonBranch.expires_at===undefined,"PERMANENT_EXPIRY_REJECTED");
  const roles=d.roles;
- need(Array.isArray(roles)&&roles.filter(x=>x?.name==="agenciador_runtime_login"&&x.branch_id===profile.branch&&x.authentication_method==="password").length===1&&roles.filter(x=>x?.name==="agenciador_concurrency_login"&&x.branch_id===profile.branch&&x.authentication_method==="password").length===1,"LOGIN_READBACK_REJECTED");
+ need(Array.isArray(roles)&&roles.filter(x=>x?.name==="agenciador_runtime_login"&&x.branch_id===profile.branch&&x.authentication_method==="password").length===1&&roles.filter(x=>x?.name==="agenciador_concurrency_login"&&x.branch_id===profile.branch&&x.authentication_method==="no_login").length===1,"LOGIN_READBACK_REJECTED");
  return Object.freeze({result:"PASS_PERMANENT_PROBE_READBACK_CONTRACT_ONLY",operationalAdmission:"NOT_ATTESTED",liveExecutionAuthorized:false});
 }
