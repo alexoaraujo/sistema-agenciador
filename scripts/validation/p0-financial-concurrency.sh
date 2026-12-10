@@ -7,11 +7,12 @@ image_id="${AGENCY_PG_IMAGE_ID:?audited image ID required}"
 test "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image_id")" = "$image_id linux/amd64"
 name="peos-pg19-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
 restore_name="${name}-restore"
+upgrade_name="${name}-upgrade"
 tmp=$(mktemp -d)
 cleanup() {
   local rc=$?
   trap - EXIT
-  for container in "$name" "$restore_name"; do
+  for container in "$name" "$restore_name" "$upgrade_name"; do
     if docker container inspect "$container" >/dev/null 2>&1; then
       docker rm -fv "$container" >/dev/null || exit 1
     fi
@@ -39,16 +40,21 @@ echo PASS_HASHED_ATOMIC_PG19_BOOTSTRAP
 psql_main < db/validation/p3-migration-provenance.sql >/dev/null
 echo PASS_P3_MIGRATION_PROVENANCE
 python3 scripts/admin/agency-upgrade-pg19.py selftest
-psql_db postgres -c 'CREATE DATABASE agency_upgrade_test' >/dev/null
+docker run --pull=never -d --network none --name "$upgrade_name" -e POSTGRES_PASSWORD=synthetic-upgrade-only -e POSTGRES_DB=agenciador_db "$image_id" >/dev/null
+for i in $(seq 1 60); do
+  if docker exec "$upgrade_name" pg_isready -h 127.0.0.1 -U postgres -d agenciador_db >/dev/null 2>&1; then break; fi
+  sleep 1
+done
+psql_upgrade() { docker exec -i "$upgrade_name" psql -X -v ON_ERROR_STOP=1 -U postgres -d "$1" "${@:2}"; }
 python3 scripts/validation/agency-pg19-eight-migration-fixture.py > "$tmp/legacy-eight.sql"
-psql_db agency_upgrade_test < "$tmp/legacy-eight.sql" >/dev/null
-psql_db agency_upgrade_test -c "ALTER ROLE agenciador_migrator_login PASSWORD 'synthetic-ci-only'" >/dev/null
+psql_upgrade agenciador_db < "$tmp/legacy-eight.sql" >/dev/null
+psql_upgrade agenciador_db -c "ALTER ROLE agenciador_migrator_login PASSWORD 'synthetic-ci-only'" >/dev/null
 python3 scripts/admin/agency-upgrade-pg19.py > "$tmp/upgrade-nine.sql"
-docker exec -i -e PGPASSWORD=synthetic-ci-only "$name" psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U agenciador_migrator_login -d agency_upgrade_test < "$tmp/upgrade-nine.sql" >/dev/null
-psql_db agency_upgrade_test < db/validation/p3-migration-provenance.sql >/dev/null
-test "$(psql_db agency_upgrade_test -Atc "SELECT count(*) || ':' || count(DISTINCT source_commit) || ':' || min(source_commit) FROM agency.schema_migrations")" = "9:1:1d7af21ad116ff8e833f243cc9c0273abde832a2"
-psql_db postgres -c 'DROP DATABASE agency_upgrade_test' >/dev/null
-test "$(psql_db postgres -Atc "SELECT count(*) FROM pg_database WHERE datname='agency_upgrade_test'")" = 0
+docker exec -i -e PGPASSWORD=synthetic-ci-only "$upgrade_name" psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U agenciador_migrator_login -d agenciador_db < "$tmp/upgrade-nine.sql" >/dev/null
+psql_upgrade agenciador_db < db/validation/p3-migration-provenance.sql >/dev/null
+test "$(psql_upgrade agenciador_db -Atc "SELECT count(*) || ':' || count(DISTINCT source_commit) || ':' || min(source_commit) FROM agency.schema_migrations")" = "9:1:1d7af21ad116ff8e833f243cc9c0273abde832a2"
+docker rm -fv "$upgrade_name" >/dev/null
+test -z "$(docker ps -aq --filter "name=^/$upgrade_name$")"
 echo PASS_PG19_EXISTING_EIGHT_TO_NINE_MIGRATION_UPGRADE
 psql_main <<'SQL'
 BEGIN;
