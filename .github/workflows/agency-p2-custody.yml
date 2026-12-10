@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       migration_source_sha:
-        description: Exact bootstrap source commit recorded for migrations 0001-0009
+        description: Exact chain-origin commit recorded in this P2 migration history
         required: true
         type: string
 permissions:
