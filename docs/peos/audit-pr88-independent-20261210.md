@@ -65,12 +65,12 @@ O módulo `createPreparedOidcIssuer` depende de `ACTIONS_ID_TOKEN_REQUEST_URL` e
 
 Correção recomendada: não ampliar permissões agora, pois o workflow ainda termina deliberadamente em `HOLD_E2E_LIVE_EXECUTOR_NOT_INSTALLED`. Quando o executor live for implementado e revisado, conceder `id-token: write` somente ao job mínimo que precisa emitir o token, mantendo o restante sem essa permissão, e testar audience/sub/claims exatos.
 
-### PEOS-88-07 — Contagens de teste históricas não são transferíveis ao head atual
-Severidade: lacuna de evidência documental.
+### PEOS-88-07 — Contagens de testes revalidadas no head atual
+Severidade: observação resolvida por readback de logs.
 
-A descrição da PR registra 392/392 testes do Probe e 206/206 do E2E no SHA `4527645a098cf522ef6c5e79993ea6f6aa109284`. A comparação GitHub confirma que o head atual `ad82f860bd7fb0d0b77f5195548c08d81cee15bc` está 15 commits à frente desse SHA. Embora os 11 workflows de pull_request listados para o head atual tenham concluído com sucesso, as contagens numéricas antigas não devem ser apresentadas como contagens comprovadas para o head atual sem extrair os resultados dessa execução específica.
+No head `ad82f860bd7fb0d0b77f5195548c08d81cee15bc`, os logs dos jobs dos runs `48461812785` (Probe) e `48461812655` (E2E) confirmam, respectivamente, 417/417 contratos do Probe e 231/231 contratos E2E, ambos com zero falhas e zero testes ignorados. O job Probe executou ainda o roundtrip age sintético (1/1 PASS). O job E2E executou Chromium real no runner descartável e aprovou o teste de callback/redirect GET/POST e escopo de token. Esses resultados são do SHA atual, ao contrário das contagens históricas 392/206.
 
-Impacto: manter os checks atuais como sucesso no nível de workflow, mas não reutilizar os números históricos como prova de teste atual. Registrar contagem e SHA dos testes a partir do run correspondente ao head final.
+Limite: esses números comprovam apenas os testes dos jobs `contract`. Os jobs `audit`, `protected-probe` e `protected-configuration` foram `skipped` no evento `pull_request`; portanto não comprovam conexão live Neon, Auth0 ou B2.
 
 ### PEOS-88-05 — Não confundir contrato de recibo com autenticidade da evidência
 Severidade: alta para admissão.
