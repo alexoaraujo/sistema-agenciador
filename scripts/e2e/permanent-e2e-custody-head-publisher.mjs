@@ -32,7 +32,7 @@ export function createCustodyHeadPublisher({ledger,privateKey,authorize,verifyCa
      need(canonical(head)===canonical(q.previous));
      // A verificação independente deve recuperar a versão explícita do B2,
      // não apenas confiar nos hashes enviados pelo escritor.
-     const r=await verifyCandidate(structuredClone(q.binding),structuredClone(q.candidate));
+     const r=await verifyCandidate(structuredClone(q.binding),structuredClone(q.candidate),structuredClone(principal),structuredClone(q));
      need(r?.receipt?.result==="PASS_JOURNAL_B2_READBACK_CONTRACT_ONLY"&&r.receipt.operationalAdmission==="NOT_ATTESTED"&&r.receipt.liveExecutionAuthorized===false&&Buffer.isBuffer(r.ciphertext)&&r.ciphertext.length===q.candidate.reference.ciphertextSize&&hash(r.ciphertext)===q.candidate.reference.ciphertextSha256);
      await guard();
      head=ledger.compareAndSet(q.binding,q.previous,q.candidate);
