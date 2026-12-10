@@ -50,6 +50,21 @@ Severidade: bloqueio de CI externo, não falha de código demonstrada.
 Os dois contextos Vercel do head atual apontam para `upgradeToPro=build-rate-limit`. Não alterar configuração, credenciais ou Production para contornar o limite. Reexecutar somente após janela de quota ou estratégia de build autorizada.
 
 
+
+### PEOS-88-08 — Filtros `paths` não cobrem todos os executáveis chamados pelos workflows
+Severidade: média; risco de CI não disparar após alteração de dependência.
+
+Os dois workflows PEOS chamam `scripts/validation/agency-custody-audit.sh`, `scripts/validation/agency-toolchain-handoff.py` e `scripts/validation/agency-install-tool.sh` (o Probe chama diretamente o instalador actionlint/age; o E2E chama auditoria e handoff), mas esses caminhos não aparecem nos respectivos filtros `pull_request.paths`. Também não há cobertura explícita para todos os fixtures de runtime e arquivos de configuração de deploy que são consumidos por módulos importados. Uma alteração futura nesses helpers pode não disparar os contratos PEOS, criando uma lacuna de regressão.
+
+Correção recomendada: enumerar todos os scripts, fixtures, workflows e configurações transitivamente consumidos pelos jobs; ou remover o filtro seletivo para esses workflows de segurança. Adicionar um teste de contrato que falhe se um executável/import crítico ficar fora do conjunto de paths.
+
+### PEOS-88-09 — Permissão OIDC ausente para a futura composição de custódia E2E
+Severidade: bloqueador de integração futura; não é bypass explorável no estado atual.
+
+O módulo `createPreparedOidcIssuer` depende de `ACTIONS_ID_TOKEN_REQUEST_URL` e `ACTIONS_ID_TOKEN_REQUEST_TOKEN` para solicitar identidade OIDC. O workflow `.github/workflows/peos-permanent-preview-e2e.yml` não declara `id-token: write` nem no nível do workflow nem no job `protected-configuration`; suas permissões explícitas são `contents: read` e `actions: read`. Assim, se o executor protegido passar a chamar o issuer, a emissão OIDC será recusada pelo GitHub Actions.
+
+Correção recomendada: não ampliar permissões agora, pois o workflow ainda termina deliberadamente em `HOLD_E2E_LIVE_EXECUTOR_NOT_INSTALLED`. Quando o executor live for implementado e revisado, conceder `id-token: write` somente ao job mínimo que precisa emitir o token, mantendo o restante sem essa permissão, e testar audience/sub/claims exatos.
+
 ### PEOS-88-07 — Contagens de teste históricas não são transferíveis ao head atual
 Severidade: lacuna de evidência documental.
 
