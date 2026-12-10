@@ -27,7 +27,7 @@ function token(aud){
  const input=b64({alg:"RS256",kid:jwk.kid,typ:"JWT"})+"."+b64(p);
  return input+"."+sign("RSA-SHA256",Buffer.from(input),rsa.privateKey).toString("base64url");
 }
-async function fixture(t,{corruptReadback=false}={}){
+async function fixture(t,{corruptReadback=false,wrongReaderKey=false}={}){
  const root=await mkdtemp(join(tmpdir(),"peos-custody-service-"));await chmod(root,0o700);initializeCustodyLedger(root);
  const ledger=openCustodyLedger(root);t.after(async()=>{ledger.close();await rm(root,{recursive:true,force:true})});
  const e2e=canonical({version:1,purpose:"permanent-preview-auth0-e2e",environment:s.environment,...Object.fromEntries(["repository","project","alias","neonProject","neonBranch","neonEndpoint","database"].map(k=>[k,s[k]])),...binding,probeDeployment:"dpl_probe",probeRunId:10,probeAttempt:1,probeReceiptSha256:"c".repeat(64),auth0ClientIdSha256:"d".repeat(64),issuedAt:iso(now-1800000),expiresAt:iso(now+1800000),revoked:false});
@@ -64,7 +64,7 @@ async function fixture(t,{corruptReadback=false}={}){
   }
   throw Error("UNEXPECTED_B2_REQUEST");
  };
- const b2Reader=createJournalB2ReadOnlyAdapter({keyId:"reader-key-id",applicationKey:"reader-application-key",fetcher:b2Fetcher,clock});
+ const b2Reader=createJournalB2ReadOnlyAdapter({keyId:wrongReaderKey?"other-reader-key":"reader-key-id",applicationKey:"reader-application-key",fetcher:b2Fetcher,clock});
  const service=createCustodyPublisherService({
   origin:"https://custody.example.invalid",expectedOriginSha256:hash("https://custody.example.invalid"),
   repositoryId:"123",ownerId:"456",subject:"repo:"+s.repository+":environment:"+s.environment,
@@ -89,6 +89,12 @@ test("composes OIDC, authorization, B2 exact-version readback, SQLite CAS and Ed
 });
 test("B2 ciphertext mismatch fails closed and leaves the custody head unchanged",async t=>{
  const f=await fixture(t,{corruptReadback:true});assert.equal(await f.client.readHead(binding),null);
+ await f.reservationClient(null,f.reservation);
+ await assert.rejects(f.client.commitHead(binding,null,f.head),/HOLD_SIGNED_CUSTODY_HEAD/);
+ assert.equal(f.ledger.read(binding),null);
+});
+test("read key identity must match the independent custody binding",async t=>{
+ const f=await fixture(t,{wrongReaderKey:true});assert.equal(await f.client.readHead(binding),null);
  await f.reservationClient(null,f.reservation);
  await assert.rejects(f.client.commitHead(binding,null,f.head),/HOLD_SIGNED_CUSTODY_HEAD/);
  assert.equal(f.ledger.read(binding),null);

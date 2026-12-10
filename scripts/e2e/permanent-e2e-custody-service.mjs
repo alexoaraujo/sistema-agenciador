@@ -16,6 +16,15 @@ export function createCustodyPublisherService(options={}){
   need(ledger&&typeof ledger.read==="function"&&typeof ledger.reserveUpload==="function"&&typeof ledger.compareAndSet==="function");
   // The service accepts only read-only B2 adapters. Uploads are performed by
   // the separately authorized E2E writer, never by this publisher process.
+  const custodyConfig=JSON.parse(expectedCustody);
+  need(custodyConfig&&typeof custodyConfig.readerKeyIdSha256==="string"&&/^[a-f0-9]{64}$/.test(custodyConfig.readerKeyIdSha256));
+  const expectedReaderKeyIdSha256=custodyConfig.readerKeyIdSha256;
+  const verifiedReadScope=async mode=>{
+   need(mode==="read");
+   const r=await readScope(mode);
+   need(r?.result==="PASS_JOURNAL_B2_AUTHENTICATED_SCOPE_ONLY"&&r.mode==="read"&&r.keyIdSha256===expectedReaderKeyIdSha256&&r.operationalAdmission==="NOT_ATTESTED"&&r.liveExecutionAuthorized===false);
+   return r;
+  };
   const authenticate=createCustodyOidcAuthenticator({repositoryId,ownerId,subject,fetcher:oidcFetcher,clock});
   const authorize=createCustodyPublisherAuthorization({
    githubReadToken,repositoryId,ownerId,expectedE2E,expectedCustody,origin,publicKey,
@@ -28,7 +37,7 @@ export function createCustodyPublisherService(options={}){
     need(r?.result==="PASS_CUSTODY_PUBLISHER_AUTHORIZATION_CONTRACT_ONLY"&&r.operationalAdmission==="NOT_ATTESTED");
    };
    return readJournalObject(binding,candidate.nextSeq,candidate.manifestSha256,candidate.reference,{
-    guard,readScope,getObject,getRetention,clock
+    guard,readScope:verifiedReadScope,getObject,getRetention,clock
    });
   };
   const publish=createCustodyHeadPublisher({ledger,privateKey,authorize,verifyCandidate,clock});

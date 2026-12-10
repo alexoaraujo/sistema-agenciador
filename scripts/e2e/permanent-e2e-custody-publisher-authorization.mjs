@@ -1,7 +1,6 @@
 // Independent publisher authorization. No listener, provisioning or write token.
 import {createHash} from "node:crypto";
 import {e2eScope as s,verifyE2EAuthorization} from "./permanent-e2e-contract.mjs";
-import {verifyProtection} from "./permanent-probe-admission.mjs";
 import {validateCustodyHeadRequest} from "./permanent-e2e-custody-head-protocol.mjs";
 const need=v=>{if(!v)throw Error("REJECTED")};
 const canonical=v=>JSON.stringify(v,(_,o)=>o&&typeof o==="object"&&!Array.isArray(o)?Object.fromEntries(Object.keys(o).sort().map(k=>[k,o[k]])):o);
@@ -12,6 +11,14 @@ const digest=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
 const id=v=>typeof v==="string"&&/^[1-9][0-9]{0,19}$/.test(v);
 const e2eKey="PEOS_PERMANENT_E2E_AUTHORIZATION",custodyKey="PEOS_PERMANENT_E2E_CUSTODY_AUTHORIZATION";
 const root="https://api.github.com/repos/"+s.repository,env="/environments/"+s.environment;
+function verifyPublisherProtection(environment,policies){
+ const rules=environment?.protection_rules;
+ need(environment?.name===s.environment&&environment.can_admins_bypass===false&&Array.isArray(rules)&&rules.every(r=>["required_reviewers","branch_policy","wait_timer"].includes(r?.type))&&rules.filter(r=>r.type==="branch_policy").length<=1);
+ const reviewers=rules.filter(r=>r.type==="required_reviewers"),timers=rules.filter(r=>r.type==="wait_timer");
+ need(reviewers.length===1&&reviewers[0].prevent_self_review===false&&reviewers[0].reviewers?.length===1&&reviewers[0].reviewers[0].type==="User"&&reviewers[0].reviewers[0].reviewer?.id===325264809);
+ need(timers.length<=1&&timers.every(t=>Number.isInteger(t.wait_timer)&&t.wait_timer>=0));
+ need(environment.deployment_branch_policy?.custom_branch_policies===true&&environment.deployment_branch_policy?.protected_branches===false&&policies?.total_count===1&&policies.branch_policies?.length===1&&policies.branch_policies[0].name==="main"&&policies.branch_policies[0].type==="branch");
+}
 async function read(path,token,fetcher){
  const url=root+path;
  const r=await fetcher(url,{method:"GET",headers:{Authorization:"Bearer "+token,Accept:"application/json","Cache-Control":"no-cache"},redirect:"error",credentials:"omit",cache:"no-store",signal:AbortSignal.timeout(10000)});
@@ -42,7 +49,7 @@ export function createCustodyPublisherAuthorization({githubReadToken,repositoryI
     check();
     const [main,preview,environment,policies,run,e2e,custody]=await Promise.all(["/git/ref/heads/main","/git/ref/heads/preview",env,env+"/deployment-branch-policies?per_page=100","/actions/runs/"+x.runId,env+"/variables/"+e2eKey,env+"/variables/"+custodyKey].map(path=>read(path,githubReadToken,fetcher)));
     need(environment.name===s.environment&&!policies.pagination?.next);
-    verifyProtection({...environment,name:"AGENCY-P2-Permanent-Preview-Probe"},policies);
+    verifyPublisherProtection(environment,policies);
     need(main.ref==="refs/heads/main"&&main.object?.sha===x.controller&&preview.ref==="refs/heads/preview"&&preview.object?.sha===x.candidate);
     need(run.id===x.runId&&run.run_attempt===x.attempt&&run.event==="workflow_dispatch"&&run.status==="in_progress"&&run.head_branch==="main"&&run.head_sha===x.controller&&run.path===s.workflow&&run.repository?.full_name===s.repository&&run.head_repository?.full_name===s.repository&&String(run.repository?.id)===repositoryId&&String(run.repository?.owner?.id)===ownerId&&String(run.head_repository?.id)===repositoryId);
     need(e2e.name===e2eKey&&custody.name===custodyKey&&custody.value===expectedCustody);
