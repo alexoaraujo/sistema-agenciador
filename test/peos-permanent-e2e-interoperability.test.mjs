@@ -8,6 +8,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {readRuntimeAttestation} from "../scripts/e2e/permanent-e2e-runtime-readback.mjs";
+import {attestRuntime as installedAttestation} from "../lib/permanent-runtime-attestation.mjs";
 import {e2eScope as s,expectedE2EBindings} from "../scripts/e2e/permanent-e2e-contract.mjs";
 const source="b1ecaada1390c119a20f245264566c021c6ff80c",now=Date.parse("2026-12-09T18:20:00Z"),key="d".repeat(64),origin="synthetic.vercel.app";
 const client="synthetic-client",x={candidate:"a".repeat(40),deployment:"dpl_synthetic",auth0ClientIdSha256:createHash("sha256").update(client).digest("hex")};
@@ -46,6 +47,29 @@ test("servidor #89 rejeita deployment, cliente, expiração e chave divergentes"
  for(const patch of [{VERCEL_DEPLOYMENT_ID:"dpl_other"},{AUTH0_CLIENT_ID:"other"},{AGENCY_OPERATIONAL_LEASE_EXPIRES_AT:"2026-12-09T18:19:00Z"},{PEOS_RUNTIME_ATTESTATION_KEY:"f".repeat(64)},{VERCEL_ENV:"production"}]){
   const fetcher=async(url,o)=>{
    const result=attest({...env,...patch},config,new Request(url,{method:o.method,headers:o.headers}),now);
+   assert.equal(result,null);
+   return new Response('{"error":"not_found"}',{status:404,headers:{"content-type":"application/json","cache-control":"private, no-store"}});
+  };
+  await assert.rejects(readRuntimeAttestation({PEOS_RUNTIME_ATTESTATION_KEY:key},x,origin,a,{fetcher,clock:()=>now}),/HOLD_E2E_RUNTIME_ATTESTATION/);
+ }
+});
+
+test("protected consumer interoperates with installed application implementation",async()=>{
+ let calls=0;
+ const fetcher=async(url,o)=>{
+  calls++;
+  const result=installedAttestation(env,config,new Request(url,{method:o.method,headers:o.headers}),now);
+  assert.ok(result);
+  for(const v of [key,env.DATABASE_URL,env.AUTH0_SECRET,env.AUTH0_CLIENT_SECRET,env.AGENCY_OWNER_SUB,client])assert.ok(!JSON.stringify(result).includes(v));
+  return new Response(JSON.stringify(result),{headers:{"content-type":"application/json","cache-control":"private, no-store, max-age=0"}});
+ };
+ const result=await readRuntimeAttestation({PEOS_RUNTIME_ATTESTATION_KEY:key},x,origin,a,{fetcher,clock:()=>now});
+ assert.equal(calls,1);assert.equal(result.result,"PASS_RUNTIME_CONFIGURATION_ATTESTATION_ONLY");assert.equal(result.operationalAdmission,"NOT_ATTESTED");
+});
+test("installed implementation fails closed for missing key, expired authorization and Production",async()=>{
+ for(const patch of [{PEOS_RUNTIME_ATTESTATION_KEY:undefined},{AGENCY_OPERATIONAL_LEASE_EXPIRES_AT:"2026-12-09T18:19:00Z"},{VERCEL_ENV:"production"},{VERCEL_GIT_COMMIT_REF:"development"}]){
+  const fetcher=async(url,o)=>{
+   const result=installedAttestation({...env,...patch},config,new Request(url,{method:o.method,headers:o.headers}),now);
    assert.equal(result,null);
    return new Response('{"error":"not_found"}',{status:404,headers:{"content-type":"application/json","cache-control":"private, no-store"}});
   };
