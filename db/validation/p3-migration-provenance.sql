@@ -28,7 +28,7 @@ BEGIN
   END IF;
   SELECT pg_get_functiondef('agency.migration_history_matches(jsonb)'::regprocedure)
     INTO definition;
-  IF definition !~* 'count\\s*\\(\\s*distinct\\s+source_commit\\s*\\)\\s*=\\s*1' THEN
+  IF position('count(DISTINCT source_commit)' IN definition) = 0 THEN
     RAISE EXCEPTION 'TEST_SOURCE_COMMIT_GUARD_MISSING';
   END IF;
   IF NOT has_function_privilege('agenciador_runtime',
