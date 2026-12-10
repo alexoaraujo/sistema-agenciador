@@ -122,7 +122,7 @@ jobs:
             rm -rf -- "$home" || status=1
             return "$status"
           }
-          trap 'cleanup' EXIT
+          trap 'status=$?; trap - EXIT; cleanup || status=1; exit "$status"' EXIT
           if [[ "$before" == 1 ]]; then
             printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile peos-permanent-chromium-contract "%s" flags=(unconfined) {\n  userns,\n}\n' "$chrome" > "$profile"
             sudo apparmor_parser -a "$profile"
@@ -132,6 +132,9 @@ jobs:
           fi
           node scripts/e2e/permanent-e2e-chromium-loopback.mjs
           [[ "$(cat "$restriction")" == "$before" ]]
+          cleanup
+          trap - EXIT
+          echo PASS_CHROMIUM_APPARMOR_PROFILE_CLEANUP
   protected-configuration:
     needs: contract
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_main_sha == github.sha
