@@ -861,6 +861,7 @@ def selftest():
                   MIGRATION_SOURCE_SHA, source_meta, restore_meta, now)
     require(set(EXPECTED_MIGRATIONS) == {f"000{i}" for i in range(1, 10)}
             and EXPECTED_MIGRATIONS["0008"] == "523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27",
+            and EXPECTED_MIGRATIONS["0009"] == "d2ab6250ae21381dc94a5e97387a944077508dbfc7ba5a5706450db7f717c084",
             "SELFTEST_MIGRATION_0009_MANIFEST")
     require(PRESERVED_MANIFEST["migration_source_sha"] == PRESERVED_MIGRATION_SOURCE_SHA
             and set(PRESERVED_EXPECTED_MIGRATIONS) == {f"000{i}" for i in range(1, 8)}
@@ -880,7 +881,7 @@ def selftest():
     require("count(*)=9" in history_guard(MIGRATION_SOURCE_SHA)
             and "freights_commission_ceiling" in commission_ceiling_guard()
             and "p_commission_cents>p_freight_cents" in commission_ceiling_guard()
-            and "count(*) = 9" in commission_ceiling_guard() and "count(DISTINCT source_commit) = 1" in commission_ceiling_guard(), "SELFTEST_MIGRATION_0008_GUARDS")
+            and "count(*) = 9" in commission_ceiling_guard() and "count(DISTINCT source_commit) = 1" in commission_ceiling_guard(), "SELFTEST_MIGRATION_0009_GUARDS")
     fingerprint_sql = restore_fingerprint_sql()
     require(fingerprint_sql.startswith("SET ROLE agenciador_backup_login; "),
             "SELFTEST_RESTORE_FINGERPRINT_ROLE")
