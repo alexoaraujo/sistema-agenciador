@@ -1,0 +1,39 @@
+[Unit]
+Description=PEOS independent custody publisher
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=peos-custody
+Group=peos-custody
+WorkingDirectory=/opt/sistema-agenciador
+EnvironmentFile=/etc/peos-custody/peos-custody.env
+ExecStart=/usr/bin/node /opt/sistema-agenciador/scripts/e2e/permanent-e2e-custody-server-start.mjs
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+KillSignal=SIGTERM
+UMask=0077
+StateDirectory=peos-custody
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/peos-custody
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LimitNOFILE=1024
+
+[Install]
+WantedBy=multi-user.target
