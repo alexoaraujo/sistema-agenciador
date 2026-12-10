@@ -5,7 +5,7 @@ import test from "node:test";
 import {readFileSync} from "node:fs";
 const script=fileURLToPath(new URL("../scripts/vercel/ignore-build-step.sh",import.meta.url));
 const sha="a".repeat(40);
-const defaults={VERCEL_ENV:"preview",VERCEL_PROJECT_ID:"prj_I7D83LpNZQRk3i2ljbeiCFNqTCkx",VERCEL_GIT_REPO_OWNER:"alexoaraujo",VERCEL_GIT_REPO_SLUG:"sistema-agenciador",VERCEL_GIT_COMMIT_REF:"preview",VERCEL_GIT_COMMIT_SHA:sha,PEOS_PREVIEW_BUILD_APPROVED_SHA:sha};
+const defaults={VERCEL_ENV:"preview",VERCEL_TARGET_ENV:"preview",VERCEL_GIT_PROVIDER:"github",VERCEL_GIT_REPO_ID:"1475209225",VERCEL_PROJECT_ID:"prj_I7D83LpNZQRk3i2ljbeiCFNqTCkx",VERCEL_GIT_REPO_OWNER:"alexoaraujo",VERCEL_GIT_REPO_SLUG:"sistema-agenciador",VERCEL_GIT_COMMIT_REF:"preview",VERCEL_GIT_COMMIT_SHA:sha,PEOS_PREVIEW_BUILD_APPROVED_SHA:sha};
 function run(overrides={}) {
  const result=spawnSync("bash",[script],{env:{PATH:process.env.PATH??"/usr/bin:/bin",...defaults,...overrides},encoding:"utf8"});
  assert.ifError(result.error);
@@ -23,6 +23,12 @@ const blocked=[
  ["feature",{VERCEL_GIT_COMMIT_REF:"feature/x"}],
  ["production",{VERCEL_ENV:"production",VERCEL_GIT_COMMIT_REF:"main"}],
  ["missing env",{VERCEL_ENV:""}],
+ ["missing target environment",{VERCEL_TARGET_ENV:""}],
+ ["wrong target environment",{VERCEL_TARGET_ENV:"production"}],
+ ["missing Git provider",{VERCEL_GIT_PROVIDER:""}],
+ ["wrong Git provider",{VERCEL_GIT_PROVIDER:"gitlab"}],
+ ["missing repository ID",{VERCEL_GIT_REPO_ID:""}],
+ ["wrong repository ID",{VERCEL_GIT_REPO_ID:"0000000000"}],
  ["wrong project",{VERCEL_PROJECT_ID:"prj_3vdcS8oG8Hp0UGdbFt6fgWbbeiEP"}],
  ["unknown project",{VERCEL_PROJECT_ID:"prj_unknown"}],
  ["missing project",{VERCEL_PROJECT_ID:""}],

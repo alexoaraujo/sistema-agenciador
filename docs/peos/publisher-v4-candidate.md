@@ -60,7 +60,7 @@ The candidate `vercel.json` now contains narrowly scoped Git deployment rules:
 
 There is deliberately no `**: false` wildcard. The previous wildcard would also have disabled the permanent `preview` branch and made the exact-SHA Preview guard unreachable. The test now asserts that the candidate branch is disabled, `development` and `main` remain disabled, `preview` remains enabled, and no wildcard disable rule exists.
 
-The `ignore-build-step.sh` helper then fails closed unless the deployment is a Preview for the exact P2 project/repository and the commit SHA equals the approved Preview SHA (or the separately approved legacy post-merge SHA). This is a branch-versioned candidate safeguard, not a global project policy; it does not disable CLI or REST API deployments.
+The `ignore-build-step.sh` helper then fails closed unless the deployment has both `VERCEL_ENV=preview` and `VERCEL_TARGET_ENV=preview`, the exact P2 project ID, GitHub provider, repository ID `1475209225`, owner/slug, approved branch, and a commit SHA equal to the approved Preview SHA (or the separately approved legacy post-merge SHA). This is a branch-versioned candidate safeguard, not a global project policy; it does not disable CLI or REST API deployments.
 
 Readback for the validated candidate SHA returned zero deployment records in both linked Vercel projects. The `main` and `preview` branch files and project-level settings were not changed. Existing Production protection and domains were preserved. No Preview or Production deployment was triggered.
 
