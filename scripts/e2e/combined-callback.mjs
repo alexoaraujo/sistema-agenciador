@@ -21,7 +21,7 @@ export async function attachCallbackBoundary(context, page, origin, getToken) {
       const isCallback = isPreview && url.pathname === callbackPath;
       if (isCallback && (!armed || forwarded || resourceType !== "Document" ||
           !["GET","POST"].includes(request.method))) {
-        await session.send("Fetch.fulfillRequest",{requestId,responseCode:409});
+        await session.send("Fetch.fulfillRequest",{requestId,responseCode:409,responsePhrase:"Conflict",responseHeaders:[{name:"Content-Type",value:"text/plain; charset=utf-8"},{name:"Cache-Control",value:"no-store"},{name:"Content-Length",value:"25"}],body:Buffer.from("PEOS_CALLBACK_NOT_ALLOWED","utf8").toString("base64")});
         return;
       }
       if (isCallback) forwarded = true;

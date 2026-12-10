@@ -6,7 +6,7 @@ const profiles=Object.freeze({
  preview:Object.freeze({branch:"br-quiet-feather-b6j6fdvc",endpoint:"ep-old-recipe-b6ejcurh"}),
  development:Object.freeze({branch:"br-royal-moon-b6mpjt1v",endpoint:"ep-plain-mountain-b6yk11kh"})
 });
-const roles=Object.freeze({runtime:"agenciador_runtime_login",concurrency:"agenciador_concurrency_login"});
+const roles=Object.freeze({runtime:"agenciador_runtime_login",concurrency:"agenciador_runtime_login"});
 const need=(ok,code)=>{if(!ok)throw Error(code)};
 export function permanentNeonProfile(name){
  need(typeof name==="string"&&Object.hasOwn(profiles,name),"PERMANENT_PROFILE_REJECTED");
@@ -27,10 +27,10 @@ export function verifyPermanentConnection(name,purpose,value){
  const p=permanentNeonProfile(name);
  need(typeof purpose==="string"&&Object.hasOwn(roles,purpose),"PURPOSE_REJECTED");
  // Never return or log the supplied URL or parsed credentials.
- let u,secret;
- try{u=new URL(value);secret=decodeURIComponent(u.password)}catch{throw Error("CONNECTION_REJECTED")}
+ let u,secret,authority;
+ try{u=new URL(value);secret=decodeURIComponent(u.password);authority=value.split("://",2)[1]?.split("/",1)[0]}catch{throw Error("CONNECTION_REJECTED")}
  need(typeof value==="string"&&(u.protocol==="postgres:"||u.protocol==="postgresql:")&&
- u.hostname===p.host&&(!u.port||u.port==="5432")&&u.pathname==="/"+p.database&&
+ authority?.endsWith("@"+p.host)&&u.hostname===p.host&&!u.port&&u.pathname==="/"+p.database&&
  u.username===roles[purpose]&&secret.length>0&&!/[\u0000-\u001f\u007f]/.test(secret)&&
  !u.hash&&[...u.searchParams].length===2&&u.searchParams.get("sslmode")==="verify-full"&&
  u.searchParams.get("channel_binding")==="require","CONNECTION_REJECTED");

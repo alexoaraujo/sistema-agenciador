@@ -1,0 +1,8 @@
+{
+  "source": "b1ecaada1390c119a20f245264566c021c6ff80c",
+  "files": {
+    "permanent-runtime-attestation.mjs": "8afa8b05a103abbd469388e697b91267af32830a",
+    "database-binding.mjs": "d76236b98896cffd281bcd7ebf07bfe2a5f59733",
+    "operational-binding.mjs": "e7a35bbe71c358b07d0b243e9b4b60de212ab3d4"
+  }
+}

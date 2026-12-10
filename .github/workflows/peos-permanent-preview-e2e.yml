@@ -1,0 +1,248 @@
+name: PEOS permanent Preview E2E configuration preflight
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+      - 'scripts/**'
+      - 'test/**'
+      - 'db/migrations/**'
+      - 'db/migrations.sha256.json'
+      - 'lib/**'
+      - 'app/api/**'
+      - 'deploy/peos-custody/**'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+    inputs:
+      approved_main_sha:
+        description: Exact reviewed main executor SHA
+        required: true
+        type: string
+      candidate_sha:
+        description: Exact permanent Preview SHA
+        required: true
+        type: string
+      deployment_id:
+        description: Exact E2E deployment ID
+        required: true
+        type: string
+      probe_deployment_id:
+        description: Exact previous Probe deployment ID
+        required: true
+        type: string
+      probe_run_id:
+        description: Successful protected Probe run ID
+        required: true
+        type: string
+      probe_run_attempt:
+        description: Successful protected Probe attempt
+        required: true
+        type: string
+      probe_receipt_sha256:
+        description: Independent Probe receipt SHA-256
+        required: true
+        type: string
+      auth0_client_id_sha256:
+        description: Approved dedicated Auth0 client ID SHA-256
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: peos-permanent-preview-e2e-${{ github.event_name == 'workflow_dispatch' && 'protected' || github.ref }}
+  cancel-in-progress: false
+env:
+  APPROVED_MAIN_SHA: ${{ inputs.approved_main_sha }}
+  CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+  DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+  PROBE_DEPLOYMENT_ID: ${{ inputs.probe_deployment_id }}
+  PROBE_RUN_ID: ${{ inputs.probe_run_id }}
+  PROBE_RUN_ATTEMPT: ${{ inputs.probe_run_attempt }}
+  PROBE_RECEIPT_SHA256: ${{ inputs.probe_receipt_sha256 }}
+  AUTH0_CLIENT_ID_SHA256: ${{ inputs.auth0_client_id_sha256 }}
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Reject mismatched dispatch before protected credentials
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          node --input-type=module <<'NODE'
+          import {verifyPreparedE2EDispatch} from "./scripts/e2e/permanent-e2e-executor.mjs";
+          verifyPreparedE2EDispatch();
+          NODE
+      - name: Verify exact Preview migration bytes against reviewed controller policy
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          # Fetch only Git objects; never checkout or execute candidate code.
+          git -c protocol.file.allow=never fetch --no-tags --depth=1 origin refs/heads/preview
+          test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE_SHA"
+          python3 -B scripts/validation/agency-p2-manifest-admission.py verify "$CANDIDATE_SHA" - operational preview
+      - name: Verify offline contracts
+        run: |
+          set -euo pipefail
+          node --test test/peos-permanent-e2e-*.test.mjs
+          python3 -B scripts/validation/agency-p2-manifest-admission.py selftest
+          python3 -B scripts/validation/agency-p2-manifest-admission.py verify "$(git rev-parse HEAD)" - operational preview
+          bash -n scripts/validation/peos-permanent-e2e-container-cleanup.sh
+      - name: Real Chromium launcher contract without provider credentials
+        if: github.event_name == 'pull_request'
+        shell: bash
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          umask 077
+          home="$RUNNER_TEMP/peos-permanent-e2e-playwright"
+          mkdir -m 700 -- "$home"
+          trap 'rm -rf -- "$home"' EXIT
+          mkdir -m 700 -- "$home/browsers"
+          export PLAYWRIGHT_BROWSERS_PATH="$home/browsers"
+          printf '{"name":"peos-permanent-chromium-contract","version":"1.0.0","private":true}\n' > "$home/package.json"
+          npm install --prefix "$home" --save-exact --ignore-scripts --no-audit --no-fund playwright@1.65.1
+          node "$home/node_modules/playwright/cli.js" install chromium
+          # Ubuntu 24.04 blocks downloaded Chromium user namespaces by default.
+          # Allow only the resolved browser executable on this disposable,
+          # credential-free runner. Never change global kernel restrictions.
+          chrome="$(node --input-type=module <<'NODE'
+          import {resolvePreparedChromium} from "./scripts/e2e/permanent-e2e-chromium-launcher.mjs";
+          const {executable}=await resolvePreparedChromium(process.env);
+          console.log(executable);
+          NODE
+          )"
+          [[ "$chrome" == "$home"/browsers/chromium-*/chrome-linux64/chrome ]]
+          [[ "$chrome" =~ ^/[a-zA-Z0-9_./-]+$ ]]
+          test -f "$chrome"
+          restriction=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          before="$(cat "$restriction")"
+          profile="$home/peos-chromium.apparmor"
+          loaded=0
+          cleanup() {
+            local status=0
+            if [[ "$loaded" == 1 ]]; then
+              sudo apparmor_parser -R "$profile" || status=1
+            fi
+            [[ "$(cat "$restriction")" == "$before" ]] || status=1
+            rm -rf -- "$home" || status=1
+            return "$status"
+          }
+          trap 'status=$?; trap - EXIT; cleanup || status=1; exit "$status"' EXIT
+          if [[ "$before" == 1 ]]; then
+            printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile peos-permanent-chromium-contract "%s" flags=(unconfined) {\n  userns,\n}\n' "$chrome" > "$profile"
+            sudo apparmor_parser -a "$profile"
+            loaded=1
+          else
+            [[ "$before" == 0 ]]
+          fi
+          node scripts/e2e/permanent-e2e-chromium-loopback.mjs
+          [[ "$(cat "$restriction")" == "$before" ]]
+          cleanup
+          trap - EXIT
+          echo PASS_CHROMIUM_APPARMOR_PROFILE_CLEANUP
+  audit-toolchain:
+    needs: contract
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_main_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      manifest_sha: ${{ steps.seal.outputs.manifest_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: seal
+        name: Audit PG19 age and pinned AWS CLI without provider credentials
+        run: bash scripts/validation/agency-custody-audit.sh "$RUNNER_TEMP/peos-permanent-e2e-toolchain"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: peos-permanent-e2e-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/peos-permanent-e2e-toolchain/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          overwrite: false
+  protected-configuration:
+    needs: [contract, audit-toolchain]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_main_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: AGENCY-P2-Permanent-Preview-E2E
+    permissions:
+      contents: read
+      actions: read
+    env:
+      AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.audit-toolchain.outputs.manifest_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Verify configuration and immutable prerequisite evidence only
+        env:
+          PEOS_GITHUB_READ_TOKEN: ${{ secrets.PEOS_GITHUB_READ_TOKEN }}
+          VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
+          AGENCY_P2_NEON_METADATA_TOKEN: ${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}
+          PEOS_RUNTIME_ATTESTATION_KEY: ${{ secrets.PEOS_RUNTIME_ATTESTATION_KEY }}
+          PEOS_PERMANENT_E2E_AUTHORIZATION: ${{ vars.PEOS_PERMANENT_E2E_AUTHORIZATION }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {runPreparedE2EPreflight} from "./scripts/e2e/permanent-e2e-executor.mjs";
+          try {
+            const r=await runPreparedE2EPreflight();
+            if(r.result!=="PASS_E2E_PROTECTED_CONFIGURATION_ONLY" || r.liveExecutionAuthorized!==false)throw Error("HOLD");
+            console.log("PASS_E2E_PROTECTED_CONFIGURATION_ONLY");
+          } catch {
+            console.error("HOLD_E2E_PROTECTED_CONFIGURATION");
+            process.exitCode=1;
+          }
+          NODE
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: peos-permanent-e2e-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/peos-permanent-e2e-toolchain
+      - name: Verify audited handoff and prepare isolated tools without provider credentials
+        run: |
+          set -euo pipefail
+          umask 077
+          directory="$RUNNER_TEMP/peos-permanent-e2e-toolchain"
+          chmod 700 -- "$directory"
+          node --input-type=module <<'NODE'
+          import {join} from "node:path";
+          import {verifyPreparedE2EDispatch} from "./scripts/e2e/permanent-e2e-executor.mjs";
+          import {verifySealedToolchain} from "./scripts/e2e/permanent-probe-orchestration.mjs";
+          const x=verifyPreparedE2EDispatch();
+          await verifySealedToolchain(join(process.env.RUNNER_TEMP,"peos-permanent-e2e-toolchain"),process.env,x);
+          NODE
+          unset DOCKER_CONTEXT
+          export DOCKER_HOST=unix:///var/run/docker.sock
+          python3 -B scripts/validation/agency-toolchain-handoff.py load "$directory"
+          mkdir -m 700 -- "$RUNNER_TEMP/peos-permanent-e2e-private-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          aws_image="$(node --input-type=module -e 'import {AWS_IMAGE} from "./scripts/e2e/permanent-e2e-journal-aws-cli.mjs";console.log(AWS_IMAGE)')"
+          [[ "$aws_image" =~ ^amazon/aws-cli@sha256:[a-f0-9]{64}$ ]]
+          /usr/bin/docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$aws_image"
+          /usr/bin/docker --host unix:///var/run/docker.sock image inspect "$aws_image" | node --input-type=module -e '
+            import {AWS_IMAGE} from "./scripts/e2e/permanent-e2e-journal-aws-cli.mjs";
+            import {readFileSync} from "node:fs";
+            const v=JSON.parse(readFileSync(0,"utf8"));
+            if(v.length!==1||!/^sha256:[a-f0-9]{64}$/.test(v[0].Id)||v[0].Os!=="linux"||v[0].Architecture!=="amd64"||!v[0].RepoDigests.includes(AWS_IMAGE))throw Error("HOLD_AWS_IMAGE_IDENTITY");
+            console.log("PASS_E2E_AWS_IMAGE_IDENTITY_ONLY",v[0].Id);
+          '
+          echo PASS_E2E_TOOLCHAIN_HANDOFF_ONLY
+      - name: Explicitly block operational E2E until complete executor is reviewed
+        run: |
+          echo HOLD_E2E_LIVE_EXECUTOR_NOT_INSTALLED
+          exit 1
