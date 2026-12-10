@@ -41,7 +41,7 @@ for(const [name,mutate] of [
  ["alias ausente",d=>d.aliases.aliases=[]],
  ["Neon errado",d=>d.neonBranch.project_id="shiny-waterfall-35503890"],
  ["Neon descartável",d=>d.neonBranch.expires_at="2026-12-09T19:00:00Z"],
- ["expiração desconhecida",d=>delete d.neonBranch.expires_at],
+ 
  ["endpoint desabilitado",d=>d.neonEndpoint.disabled=true],
  ["concorrência NOLOGIN",d=>d.roles[1].authentication_method="no_login"],
  ["role de outra branch",d=>d.roles[0].branch_id="br-other"]
@@ -49,3 +49,5 @@ for(const [name,mutate] of [
 for(const [name,change] of Object.entries({revogada:{revoked:true},expirada:{expiresAt:"2026-12-09T18:19:00Z"},futura:{issuedAt:"2026-12-09T18:21:00Z"},longa:{expiresAt:"2026-12-09T19:00:01Z"},limite:{expiresAt:"2026-12-09T18:25:00Z"},escopo:{purpose:"e2e"},sha:{candidate:"c".repeat(40)},attempt:{attempt:2},extra:{unknown:true}}))test("rejeita autorização "+name,()=>{const a=canonical({...auth,...change});assert.throws(()=>verifyAuthorization(a,a,expected,now))});
 test("rejeita JSON não canônico ou duplicado",()=>{for(const a of [JSON.stringify(auth,null,2),raw.replace("{",'{"version":1,')])assert.throws(()=>verifyAuthorization(a,a,expected,now))});
 for(const purpose of ["runtime","concurrency"]){const role="agenciador_"+purpose+"_login",url="postgresql://"+role+":synthetic@"+p.host+"/agenciador?sslmode=verify-full&channel_binding=require";test("formato "+purpose,()=>{assert.equal(verifyConnection(purpose,url).result,"PASS_CONNECTION_FORMAT_ONLY");for(const bad of [url.replace(p.host,p.host+":5432"),url.replace(p.host,"example.invalid"),url.replace("/agenciador?","/agenciador_db?"),url.replace(role,"agenciador_owner"),url.replace("verify-full","require"),url.replace("channel_binding=require","channel_binding=prefer"),url+"&sslmode=verify-full",url+"&options=x",url+"#",url.replace("synthetic","%0A"),url.replace(p.host,p.host.replace(".c-2","-pooler.c-2"))])assert.throws(()=>verifyConnection(purpose,bad),/CONNECTION_REJECTED/)})}
+
+test("aceita expires_at omitido pelo Neon para branch permanente",()=>{const d=fixture();delete d.neonBranch.expires_at;assert.equal(verifyReadback(d,expected,raw,now).result,"PASS_PERMANENT_PROBE_READBACK_CONTRACT_ONLY")});
