@@ -5,7 +5,9 @@ import test from "node:test";
 import {readFileSync} from "node:fs";
 const script=fileURLToPath(new URL("../scripts/vercel/ignore-build-step.sh",import.meta.url));
 const sha="a".repeat(40);
-const defaults={VERCEL_ENV:"preview",VERCEL_TARGET_ENV:"preview",VERCEL_GIT_PROVIDER:"github",VERCEL_GIT_REPO_ID:"1475209225",VERCEL_PROJECT_ID:"prj_I7D83LpNZQRk3i2ljbeiCFNqTCkx",VERCEL_GIT_REPO_OWNER:"alexoaraujo",VERCEL_GIT_REPO_SLUG:"sistema-agenciador",VERCEL_GIT_COMMIT_REF:"preview",VERCEL_GIT_COMMIT_SHA:sha,PEOS_PREVIEW_BUILD_APPROVED_SHA:sha};
+const p2="prj_I7D83LpNZQRk3i2ljbeiCFNqTCkx";
+const principal="prj_3vdcS8oG8Hp0UGdbFt6fgWbbeiEP";
+const defaults={VERCEL_ENV:"preview",VERCEL_TARGET_ENV:"preview",VERCEL_GIT_PROVIDER:"github",VERCEL_GIT_REPO_ID:"1475209225",VERCEL_PROJECT_ID:p2,VERCEL_GIT_REPO_OWNER:"alexoaraujo",VERCEL_GIT_REPO_SLUG:"sistema-agenciador",VERCEL_GIT_COMMIT_REF:"preview",VERCEL_GIT_COMMIT_SHA:sha,PEOS_PREVIEW_BUILD_APPROVED_SHA:sha};
 function run(overrides={}) {
  const result=spawnSync("bash",[script],{env:{PATH:process.env.PATH??"/usr/bin:/bin",...defaults,...overrides},encoding:"utf8"});
  assert.ifError(result.error);
@@ -13,6 +15,9 @@ function run(overrides={}) {
  return result.status;
 }
 test("approved permanent P2 Preview may build",()=>assert.equal(run(),1));
+test("principal project preserves its existing Preview build policy",()=>{
+ assert.equal(run({VERCEL_PROJECT_ID:principal,VERCEL_GIT_COMMIT_REF:"feature/example",PEOS_PREVIEW_BUILD_APPROVED_SHA:""}),1);
+});
 test("legacy P2 postmerge requires its own exact approved SHA",()=>{
  const legacy={VERCEL_GIT_COMMIT_REF:"peos-postmerge-preview-main-20261208"};
  assert.equal(run(legacy),0);
@@ -29,7 +34,6 @@ const blocked=[
  ["wrong Git provider",{VERCEL_GIT_PROVIDER:"gitlab"}],
  ["missing repository ID",{VERCEL_GIT_REPO_ID:""}],
  ["wrong repository ID",{VERCEL_GIT_REPO_ID:"0000000000"}],
- ["wrong project",{VERCEL_PROJECT_ID:"prj_3vdcS8oG8Hp0UGdbFt6fgWbbeiEP"}],
  ["unknown project",{VERCEL_PROJECT_ID:"prj_unknown"}],
  ["missing project",{VERCEL_PROJECT_ID:""}],
  ["fork",{VERCEL_GIT_REPO_OWNER:"other"}],
