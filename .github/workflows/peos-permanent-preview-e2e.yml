@@ -135,15 +135,40 @@ jobs:
           cleanup
           trap - EXIT
           echo PASS_CHROMIUM_APPARMOR_PROFILE_CLEANUP
-  protected-configuration:
+  audit-toolchain:
     needs: contract
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_main_sha == github.sha
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
+    outputs:
+      manifest_sha: ${{ steps.seal.outputs.manifest_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: seal
+        name: Audit PG19 age and pinned AWS CLI without provider credentials
+        run: bash scripts/validation/agency-custody-audit.sh "$RUNNER_TEMP/peos-permanent-e2e-toolchain"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: peos-permanent-e2e-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/peos-permanent-e2e-toolchain/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          overwrite: false
+  protected-configuration:
+    needs: [contract, audit-toolchain]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_main_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     environment: AGENCY-P2-Permanent-Preview-E2E
     permissions:
       contents: read
       actions: read
+    env:
+      AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.audit-toolchain.outputs.manifest_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -172,6 +197,38 @@ jobs:
             process.exitCode=1;
           }
           NODE
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: peos-permanent-e2e-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/peos-permanent-e2e-toolchain
+      - name: Verify audited handoff and prepare isolated tools without provider credentials
+        run: |
+          set -euo pipefail
+          umask 077
+          directory="$RUNNER_TEMP/peos-permanent-e2e-toolchain"
+          chmod 700 -- "$directory"
+          node --input-type=module <<'NODE'
+          import {join} from "node:path";
+          import {verifyPreparedE2EDispatch} from "./scripts/e2e/permanent-e2e-executor.mjs";
+          import {verifySealedToolchain} from "./scripts/e2e/permanent-probe-orchestration.mjs";
+          const x=verifyPreparedE2EDispatch();
+          await verifySealedToolchain(join(process.env.RUNNER_TEMP,"peos-permanent-e2e-toolchain"),process.env,x);
+          NODE
+          unset DOCKER_CONTEXT
+          export DOCKER_HOST=unix:///var/run/docker.sock
+          python3 -B scripts/validation/agency-toolchain-handoff.py load "$directory"
+          mkdir -m 700 -- "$RUNNER_TEMP/peos-permanent-e2e-private-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          aws_image="$(node --input-type=module -e 'import {AWS_IMAGE} from "./scripts/e2e/permanent-e2e-journal-aws-cli.mjs";console.log(AWS_IMAGE)')"
+          [[ "$aws_image" =~ ^amazon/aws-cli@sha256:[a-f0-9]{64}$ ]]
+          /usr/bin/docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$aws_image"
+          /usr/bin/docker --host unix:///var/run/docker.sock image inspect "$aws_image" | node --input-type=module -e '
+            import {AWS_IMAGE} from "./scripts/e2e/permanent-e2e-journal-aws-cli.mjs";
+            import {readFileSync} from "node:fs";
+            const v=JSON.parse(readFileSync(0,"utf8"));
+            if(v.length!==1||!/^sha256:[a-f0-9]{64}$/.test(v[0].Id)||v[0].Os!=="linux"||v[0].Architecture!=="amd64"||!v[0].RepoDigests.includes(AWS_IMAGE))throw Error("HOLD_AWS_IMAGE_IDENTITY");
+            console.log("PASS_E2E_AWS_IMAGE_IDENTITY_ONLY",v[0].Id);
+          '
+          echo PASS_E2E_TOOLCHAIN_HANDOFF_ONLY
       - name: Explicitly block operational E2E until complete executor is reviewed
         run: |
           echo HOLD_E2E_LIVE_EXECUTOR_NOT_INSTALLED
