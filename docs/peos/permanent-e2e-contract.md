@@ -68,3 +68,6 @@ O módulo permanent-e2e-journal-b2-s3-readonly.mjs autentica a chave nativa B2, 
 
 ## Precisão de retenção B2
 O readback preserva milissegundos retornados pelo S3 GetObjectRetention. A cabeça assinada define a retenção mínima; o serviço aceita o timestamp efetivo somente se for igual ou posterior ao mínimo registrado. Datas anteriores, formato inválido ou modo diferente de COMPLIANCE são rejeitados. O formato com milissegundos segue o exemplo oficial da API Backblaze.
+
+## Runtime do publicador independente
+O runtime `permanent-e2e-custody-server-start.mjs` abre apenas ledger SQLite previamente inicializado, carrega a chave Ed25519 de arquivo privado e usa exclusivamente a chave B2 de leitura. O listener HTTP responde `/healthz` e encaminha somente `POST /v1/peos/custody-head`; por padrão liga em loopback, exigindo proxy TLS confiável que preserve o Host público. A inicialização do ledger é uma operação CLI explícita e não recria banco existente. `deploy/peos-custody/peos-custody.service` é uma unidade systemd de referência. Nenhum host, DNS, segredo ou serviço foi provisionado nesta PR.
