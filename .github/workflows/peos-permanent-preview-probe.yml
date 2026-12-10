@@ -2,20 +2,16 @@ name: PEOS permanent Preview protected Probe
 on:
   pull_request:
     paths:
-      - '.github/workflows/peos-permanent-preview-probe.yml'
-      - 'scripts/e2e/permanent-probe-*.mjs'
-      - 'scripts/e2e/permanent-neon-contract.mjs'
-      - 'scripts/validation/peos-permanent-preview-*.py'
-      - 'scripts/validation/peos-permanent-probe-cleanup.sh'
-      - 'test/peos-permanent-*.test.mjs'
-      - 'test/peos-permanent-preview-pg19.py'
-      - 'scripts/e2e/permanent-e2e-*.mjs'
-      - 'scripts/validation/peos-journal-age-roundtrip.mjs'
-      - 'scripts/validation/agency-custody-audit.sh'
-      - 'scripts/validation/agency-toolchain-handoff.py'
-      - 'scripts/validation/agency-install-tool.sh'
-      - 'test/fixtures/peos-runtime-attestation/**'
-      - 'scripts/validation/peos-permanent-e2e-*.py'
+      - '.github/workflows/**'
+      - 'scripts/**'
+      - 'test/**'
+      - 'db/migrations/**'
+      - 'db/migrations.sha256.json'
+      - 'lib/**'
+      - 'app/api/**'
+      - 'deploy/peos-custody/**'
+      - 'package.json'
+      - 'package-lock.json'
   workflow_dispatch:
     inputs:
       approved_main_sha:
@@ -62,10 +58,22 @@ jobs:
           import {verifyExecutor} from "./scripts/e2e/permanent-probe-admission.mjs";
           verifyExecutor(process.env,execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),executorInputs(process.env));
           NODE
+      - name: Verify exact Preview migration bytes against reviewed controller policy
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+        run: |
+          set -euo pipefail
+          # Fetch only Git objects; never checkout or execute candidate code.
+          git -c protocol.file.allow=never fetch --no-tags --depth=1 origin refs/heads/preview
+          test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE_SHA"
+          python3 -B scripts/validation/agency-p2-manifest-admission.py verify "$CANDIDATE_SHA" - operational preview
       - name: Run offline contracts
         run: |
           set -euo pipefail
           node --test test/peos-permanent-*.test.mjs
+          python3 -B scripts/validation/agency-p2-manifest-admission.py selftest
+          python3 -B scripts/validation/agency-p2-manifest-admission.py verify "$(git rev-parse HEAD)" - operational preview
           bash -n scripts/validation/peos-permanent-probe-cleanup.sh
           bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
           "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
