@@ -51,18 +51,20 @@ The original pinned AWS CLI image had four HIGH findings. The candidate now pins
 
 The Vercel API rejected the native environment-scoped Deployment Sources policy for both linked projects with `403 pro_plan_required`; that feature requires Pro or Enterprise.
 
-The candidate `vercel.json` contains these Git deployment rules:
+The candidate `vercel.json` now contains narrowly scoped Git deployment rules:
 
-- `**: false` — all branch patterns disabled for deployments using this candidate configuration.
-- `audit/peos-publisher-v4-pg19-20261210: false`.
+- `audit/peos-publisher-v4-pg19-20261210: false` — block this audit candidate's automatic Git deployment.
 - `development: false`.
 - `main: false`.
+- `preview: true` — preserve the permanent Preview branch's ability to reach the Ignored Build Step.
 
-The previous report incorrectly stated that `main` was explicitly enabled. It is explicitly disabled in this candidate file. This is a branch-versioned candidate safeguard, not a global project policy. It does not disable CLI or REST API deployments.
+There is deliberately no `**: false` wildcard. The previous wildcard would also have disabled the permanent `preview` branch and made the exact-SHA Preview guard unreachable. The test now asserts that the candidate branch is disabled, `development` and `main` remain disabled, `preview` remains enabled, and no wildcard disable rule exists.
+
+The `ignore-build-step.sh` helper then fails closed unless the deployment is a Preview for the exact P2 project/repository and the commit SHA equals the approved Preview SHA (or the separately approved legacy post-merge SHA). This is a branch-versioned candidate safeguard, not a global project policy; it does not disable CLI or REST API deployments.
 
 Readback for the validated candidate SHA returned zero deployment records in both linked Vercel projects. The `main` and `preview` branch files and project-level settings were not changed. Existing Production protection and domains were preserved. No Preview or Production deployment was triggered.
 
-The current `main` and `preview` configurations still require separately authorized version-controlled corrections before claiming a global Preview Git-deployment guard. Production remains HOLD.
+The separate #93/#94 branch-policy candidates still require their own review and explicit integration decision before claiming a global Preview build guard. Production remains HOLD.
 
 ## Shared custody/restore serialization
 

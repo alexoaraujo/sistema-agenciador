@@ -35,9 +35,12 @@ const blocked=[
  ["malformed SHA",{PEOS_PREVIEW_BUILD_APPROVED_SHA:"xyz",VERCEL_GIT_COMMIT_SHA:"xyz"}]
 ];
 for(const [name,env] of blocked)test("skip "+name,()=>assert.equal(run(env),0));
-test("static git configuration blocks automatic development and main deploys",()=>{
+test("static Git configuration blocks candidate, development and main while preserving Preview",()=>{
  const config=JSON.parse(readFileSync(new URL("../vercel.json",import.meta.url),"utf8"));
+ assert.equal(config.git.deploymentEnabled["audit/peos-publisher-v4-pg19-20261210"],false);
  assert.equal(config.git.deploymentEnabled.development,false);
  assert.equal(config.git.deploymentEnabled.main,false);
+ assert.equal(config.git.deploymentEnabled.preview,true);
+ assert.equal(config.git.deploymentEnabled["**"],undefined);
  assert.equal(config.ignoreCommand,"bash scripts/vercel/ignore-build-step.sh");
 });
