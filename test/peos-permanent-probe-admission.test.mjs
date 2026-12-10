@@ -15,7 +15,7 @@ function fixture(){
  main:{ref:"refs/heads/main",object:{sha:expected.controller}},preview:{ref:"refs/heads/preview",object:{sha:expected.candidate}},
  run:{id:12,run_attempt:1,event:"workflow_dispatch",status:"in_progress",head_branch:"main",head_sha:expected.controller,path:scope.workflow,repository:{full_name:scope.repository},head_repository:{full_name:scope.repository}},deployment,originLookup:structuredClone(deployment),aliasLookup:{id:deployment.id},aliases:{aliases:[scope.alias]},
  neonBranch:{id:p.branch,project_id:p.project,parent_id:p.parent,name:"preview",default:false,current_state:"ready",expires_at:null},neonEndpoint:{id:p.endpoint,project_id:p.project,branch_id:p.branch,host:p.host,type:"read_write",disabled:false},
- roles:["agenciador_runtime_login","agenciador_concurrency_login"].map(name=>({name,branch_id:p.branch,authentication_method:"password"}))};
+ roles:[{name:"agenciador_runtime_login",branch_id:p.branch,authentication_method:"password"},{name:"agenciador_concurrency_login",branch_id:p.branch,authentication_method:"no_login"}]};
 }
 test("readback sintético válido não autoriza execução real",()=>{assert.deepEqual(verifyReadback(fixture(),expected,raw,now),{result:"PASS_PERMANENT_PROBE_READBACK_CONTRACT_ONLY",operationalAdmission:"NOT_ATTESTED",liveExecutionAuthorized:false})});
 for(const [name,mutate] of [
@@ -43,11 +43,13 @@ for(const [name,mutate] of [
  ["Neon descartável",d=>d.neonBranch.expires_at="2026-12-09T19:00:00Z"],
  
  ["endpoint desabilitado",d=>d.neonEndpoint.disabled=true],
- ["concorrência NOLOGIN",d=>d.roles[1].authentication_method="no_login"],
+ ["concorrência inesperadamente LOGIN",d=>d.roles[1].authentication_method="password"],
+ ["runtime NOLOGIN",d=>d.roles[0].authentication_method="no_login"],
  ["role de outra branch",d=>d.roles[0].branch_id="br-other"]
 ])test("rejeita "+name,()=>{const d=fixture();mutate(d);assert.throws(()=>verifyReadback(d,expected,raw,now))});
 for(const [name,change] of Object.entries({revogada:{revoked:true},expirada:{expiresAt:"2026-12-09T18:19:00Z"},futura:{issuedAt:"2026-12-09T18:21:00Z"},longa:{expiresAt:"2026-12-09T19:00:01Z"},limite:{expiresAt:"2026-12-09T18:25:00Z"},escopo:{purpose:"e2e"},sha:{candidate:"c".repeat(40)},attempt:{attempt:2},extra:{unknown:true}}))test("rejeita autorização "+name,()=>{const a=canonical({...auth,...change});assert.throws(()=>verifyAuthorization(a,a,expected,now))});
 test("rejeita JSON não canônico ou duplicado",()=>{for(const a of [JSON.stringify(auth,null,2),raw.replace("{",'{"version":1,')])assert.throws(()=>verifyAuthorization(a,a,expected,now))});
-for(const purpose of ["runtime","concurrency"]){const role="agenciador_"+purpose+"_login",url="postgresql://"+role+":synthetic@"+p.host+"/agenciador?sslmode=verify-full&channel_binding=require";test("formato "+purpose,()=>{assert.equal(verifyConnection(purpose,url).result,"PASS_CONNECTION_FORMAT_ONLY");for(const bad of [url.replace(p.host,p.host+":5432"),url.replace(p.host,"example.invalid"),url.replace("/agenciador?","/agenciador_db?"),url.replace(role,"agenciador_owner"),url.replace("verify-full","require"),url.replace("channel_binding=require","channel_binding=prefer"),url+"&sslmode=verify-full",url+"&options=x",url+"#",url.replace("synthetic","%0A"),url.replace(p.host,p.host.replace(".c-2","-pooler.c-2"))])assert.throws(()=>verifyConnection(purpose,bad),/CONNECTION_REJECTED/)})}
+for(const purpose of ["runtime","concurrency"]){const role="agenciador_runtime_login",url="postgresql://"+role+":synthetic@"+p.host+"/agenciador?sslmode=verify-full&channel_binding=require";test("formato "+purpose,()=>{assert.equal(verifyConnection(purpose,url).result,"PASS_CONNECTION_FORMAT_ONLY");for(const bad of [url.replace(p.host,p.host+":5432"),url.replace(p.host,"example.invalid"),url.replace("/agenciador?","/agenciador_db?"),url.replace(role,"agenciador_owner"),url.replace("verify-full","require"),url.replace("channel_binding=require","channel_binding=prefer"),url+"&sslmode=verify-full",url+"&options=x",url+"#",url.replace("synthetic","%0A"),url.replace(p.host,p.host.replace(".c-2","-pooler.c-2"))])assert.throws(()=>verifyConnection(purpose,bad),/CONNECTION_REJECTED/)})}
+test("rejeita role de concorrência NOLOGIN como URL",()=>{const url="postgresql://agenciador_concurrency_login:synthetic@"+p.host+"/agenciador?sslmode=verify-full&channel_binding=require";assert.throws(()=>verifyConnection("concurrency",url),/CONNECTION_REJECTED/)})
 
 test("aceita expires_at omitido pelo Neon para branch permanente",()=>{const d=fixture();delete d.neonBranch.expires_at;assert.equal(verifyReadback(d,expected,raw,now).result,"PASS_PERMANENT_PROBE_READBACK_CONTRACT_ONLY")});
