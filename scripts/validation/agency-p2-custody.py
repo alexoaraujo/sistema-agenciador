@@ -26,7 +26,7 @@ BUCKET = "sistema-agenciador-backups"
 BUCKET_ID = "559262fbf4512aaeaa280611"
 ENDPOINT = "https://s3.us-east-005.backblazeb2.com"
 AWS_IMAGE = "amazon/aws-cli@sha256:562a106d365f102923e0b9f78b1ab3f732d3018cefcac67f53f47ffdffe05ab1"
-MIGRATION_SOURCE_SHA = "935418a955b480126b80fc4d0b66b684bb00dcc0"
+MIGRATION_SOURCE_SHA = "1d7af21ad116ff8e833f243cc9c0273abde832a2"
 TABLES = ("audit_events", "commission_receipts", "commission_reversals", "companies",
           "drivers", "freights", "loads", "owner_identity", "schema_migrations", "vehicles")
 EXPECTED_MIGRATIONS = {
