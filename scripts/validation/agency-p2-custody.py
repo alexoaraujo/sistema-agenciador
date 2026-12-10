@@ -860,7 +860,7 @@ def selftest():
     validate_pair(source, restore, "br-cccccccc", "ep-cccccccc", "a" * 40, "a" * 40,
                   MIGRATION_SOURCE_SHA, source_meta, restore_meta, now)
     require(set(EXPECTED_MIGRATIONS) == {f"000{i}" for i in range(1, 10)}
-            and EXPECTED_MIGRATIONS["0008"] == "523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27",
+            and EXPECTED_MIGRATIONS["0008"] == "523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27"
             and EXPECTED_MIGRATIONS["0009"] == "d2ab6250ae21381dc94a5e97387a944077508dbfc7ba5a5706450db7f717c084",
             "SELFTEST_MIGRATION_0009_MANIFEST")
     require(PRESERVED_MANIFEST["migration_source_sha"] == PRESERVED_MIGRATION_SOURCE_SHA
