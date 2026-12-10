@@ -12,6 +12,9 @@ import {createPreparedOidcIssuer} from "./permanent-e2e-oidc-issuer.mjs";
 import {createLocalAgeEncryptor} from "./permanent-e2e-journal-age.mjs";
 import {createJournalAwsCli} from "./permanent-e2e-journal-aws-cli.mjs";
 import {openSignedCustodiedJournal} from "./permanent-e2e-journal-signed-coordinator.mjs";
+import {createPreparedAuditReader} from "./permanent-e2e-audit-subprocess.mjs";
+import {verifyAuditConnection} from "./permanent-e2e-audit-adapter.mjs";
+import {exercisePermanentBrowserCore} from "./permanent-e2e-browser-core.mjs";
 const need=v=>{if(!v)throw Error("REJECTED")};
 const hash=b=>createHash("sha256").update(b).digest("hex");
 async function privateDir(d,root=false){
@@ -29,7 +32,7 @@ async function readAgeDigest(directory,expected){
   need(/^[a-f0-9]{64}$/.test(age));return age;
  }finally{await fd.close()}
 }
-export async function openPreparedCustody(e=process.env){
+async function prepare(e){
  try{
   const x=verifyPreparedE2EDispatch(e),checkout=x.controller;
   const raw=e[custodyAuthorizationVariable];
@@ -58,6 +61,39 @@ export async function openPreparedCustody(e=process.env){
   const adapters=(mode,credentials)=>async(b,seq,manifest)=>createJournalAwsCli(e,checkout,x,seq,manifest,{mode,credentials,expectedImageId:cfg.expectedImageId,guard});
   // Nenhum callback de transporte ou criptografia vindo do chamador.
   await guard();
-  return await openSignedCustodiedJournal(directory,binding,{guard,origin:cfg.origin,expectedOriginSha256:cfg.expectedOriginSha256,publicKey:cfg.publicKey,expectedPublicKeySha256:cfg.expectedPublicKeySha256,getIdentityToken:issuer,createWriterAdapters:adapters("write",cfg.writer),createReaderAdapters:adapters("read",cfg.reader),recipient:cfg.recipient,expectedRecipientSha256:cfg.expectedRecipientSha256,encrypt:createLocalAgeEncryptor(toolchain,age)});
+  const openJournal=async()=>openSignedCustodiedJournal(directory,binding,{guard,origin:cfg.origin,expectedOriginSha256:cfg.expectedOriginSha256,publicKey:cfg.publicKey,expectedPublicKeySha256:cfg.expectedPublicKeySha256,getIdentityToken:issuer,createWriterAdapters:adapters("write",cfg.writer),createReaderAdapters:adapters("read",cfg.reader),recipient:cfg.recipient,expectedRecipientSha256:cfg.expectedRecipientSha256,encrypt:createLocalAgeEncryptor(toolchain,age)});
+  return Object.freeze({x,guard,issuer,openJournal});
  }catch{throw Error("HOLD_PREPARED_CUSTODY")}
+}
+
+// Mantém o contrato de abertura original. Não é uma CLI.
+export async function openPreparedCustody(e=process.env){
+ try{return await (await prepare(e)).openJournal()}catch{throw Error("HOLD_PREPARED_CUSTODY")}
+}
+// Composição fixa: somente o Browser é fornecido pelo futuro launcher.
+// O resultado permanece componente, sem certificação ou publicação de status.
+export async function exercisePreparedBrowserCore(browser,e=process.env){
+ let journal;
+ try{
+  const {x,guard,issuer,openJournal}=await prepare(e);
+  need(browser&&typeof browser.newContext==="function");
+  verifyAuditConnection(e.PEOS_PERMANENT_AUDIT_DATABASE_URL);
+  const auditRead=await createPreparedAuditReader(e,x.controller,x,{guard});
+  const getToken=()=>issuer("https://github.com/alexoaraujo");
+  const establish=async context=>{
+   await guard();
+   need(typeof context?.cookies==="function"&&typeof context.newCDPSession==="function"&&typeof context.request?.fetch==="function");
+   const cookies=await context.cookies();need(Array.isArray(cookies)&&cookies.length===0);
+   await guard();
+  };
+  journal=await openJournal();
+  const result=await exercisePermanentBrowserCore(e,x.controller,x,{browser,guard,establish,getToken,journal:async event=>{
+   const receipt=await journal.append(event);
+   need(receipt?.result==="PASS_CUSTODIED_JOURNAL_CONTRACT_ONLY"&&receipt.operationalAdmission==="NOT_ATTESTED"&&receipt.liveExecutionAuthorized===false);
+  },auditRead});
+  need(result.result==="PASS_PERMANENT_BROWSER_CORE_COMPONENT_ONLY"&&result.operationalAdmission==="NOT_ATTESTED"&&result.liveExecutionAuthorized===false);
+  await guard();
+  return result;
+ }catch{throw Error("HOLD_PREPARED_BROWSER_CORE")}
+ finally{if(journal)try{await journal.close()}catch{throw Error("HOLD_PREPARED_BROWSER_CORE_CLEANUP")}}
 }
