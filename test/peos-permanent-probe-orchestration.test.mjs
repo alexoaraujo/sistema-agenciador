@@ -14,7 +14,7 @@ const image="sha256:"+"c".repeat(64);
 const a={version:1,purpose:"permanent-preview-probe-read-only",repository:scope.repository,environment:scope.environment,project:scope.project,alias:scope.alias,neonProject:scope.neonProject,neonBranch:scope.neonBranch,neonEndpoint:scope.neonEndpoint,database:scope.database,...x,issuedAt:"2026-12-09T18:00:00Z",expiresAt:"2026-12-09T19:00:00Z",revoked:false};
 const raw=JSON.stringify(Object.fromEntries(Object.keys(a).sort().map(k=>[k,a[k]])));
 const context={GITHUB_REPOSITORY:scope.repository,GITHUB_SHA:x.controller,GITHUB_RUN_ID:"12",GITHUB_RUN_ATTEMPT:"1"};
-const url=role=>"postgresql://agenciador_"+role+"_login:synthetic@"+p.host+"/agenciador?sslmode=verify-full&channel_binding=require";
+const url=()=>"postgresql://agenciador_runtime_login:synthetic@"+p.host+"/agenciador?sslmode=verify-full&channel_binding=require";
 const sha=v=>createHash("sha256").update(v).digest("hex");
 const goodReadback=()=>({result:"PASS_PERMANENT_PROBE_TRANSPORT_READBACK_ONLY",operationalAdmission:"NOT_ATTESTED",liveExecutionAuthorized:false});
 const goodSql=result=>({result,operationalAdmission:"NOT_ATTESTED"});
@@ -24,15 +24,15 @@ async function fixture(t){
  const files={};
  for(const name of ["pg19.tar","age","age-keygen"]){const bytes="synthetic-"+name;await writeFile(join(dir,name),bytes);files[name]=sha(bytes)}
  const manifest={context:{...context},image_id:image,files};
- const env={...context,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/main",GITHUB_WORKFLOW_REF:scope.repository+"/"+scope.workflow+"@refs/heads/main",GITHUB_WORKFLOW_SHA:x.controller,[KEY]:raw,PEOS_PERMANENT_RUNTIME_DATABASE_URL:url("runtime"),PEOS_PERMANENT_CONCURRENCY_DATABASE_URL:url("concurrency")};
+ const env={...context,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/main",GITHUB_WORKFLOW_REF:scope.repository+"/"+scope.workflow+"@refs/heads/main",GITHUB_WORKFLOW_SHA:x.controller,[KEY]:raw,PEOS_PERMANENT_RUNTIME_DATABASE_URL:url()};
  async function seal(){const bytes=JSON.stringify(manifest)+"\n";await writeFile(join(dir,"manifest.json"),bytes);env.AGENCY_TOOLCHAIN_MANIFEST_SHA=sha(bytes)}
  await seal();
  const calls=[];
  const adapters={
   readback:async()=>{calls.push("readback");return goodReadback()},
   inspectImage:async i=>{assert.equal(i,image);calls.push("inspect");return image+" linux/amd64"},
-  runtimeCatalog:async(i,u)=>{assert.equal(i,image);assert.equal(u,url("runtime"));calls.push("runtime");return goodSql("PERMANENT_RUNTIME_CATALOG_CHECK_ONLY")},
-  concurrencyCheck:async(i,u)=>{assert.equal(i,image);assert.equal(u,url("concurrency"));calls.push("concurrency");return goodSql("PERMANENT_ADVISORY_LOCK_CHECK_ONLY")}
+  runtimeCatalog:async(i,u)=>{assert.equal(i,image);assert.equal(u,url());calls.push("runtime");return goodSql("PERMANENT_RUNTIME_CATALOG_CHECK_ONLY")},
+  concurrencyCheck:async(i,u)=>{assert.equal(i,image);assert.equal(u,url());calls.push("concurrency");return goodSql("PERMANENT_ADVISORY_LOCK_CHECK_ONLY")}
  };
  return {dir,env,manifest,seal,calls,adapters,run:(clock=()=>now)=>orchestratePermanentProbe(env,x.controller,x,dir,adapters,{clock})};
 }
@@ -59,6 +59,7 @@ for(const [name,mutate] of [
  ["executor fora da main",async f=>{f.env.GITHUB_REF="refs/heads/preview"}],
  ["autorização ausente",async f=>delete f.env[KEY]]
 ])test("rejeita "+name+" antes de adaptadores",async t=>{const f=await fixture(t);await mutate(f);await reject(f.run());assert.deepEqual(f.calls,[])});
+test("concurrency reutiliza o mesmo runtime login e rejeita credencial distinta",async t=>{const f=await fixture(t);f.env.PEOS_PERMANENT_CONCURRENCY_DATABASE_URL="postgresql://agenciador_concurrency_login:synthetic@"+p.host+"/agenciador?sslmode=verify-full&channel_binding=require";await reject(f.run());assert.deepEqual(f.calls,[])});
 test("readback inválido impede SQL",async t=>{const f=await fixture(t);f.adapters.readback=async()=>({result:"SKIPPED"});await reject(f.run());assert.deepEqual(f.calls,[])});
 test("imagem divergente impede SQL",async t=>{const f=await fixture(t);f.adapters.inspectImage=async()=>image+" linux/arm64";await reject(f.run());assert.deepEqual(f.calls,["readback"])});
 test("runtime inválido impede concorrência",async t=>{const f=await fixture(t);f.adapters.runtimeCatalog=async()=>({result:"SKIPPED"});await reject(f.run());assert.deepEqual(f.calls,["readback","inspect","readback","inspect"])});
