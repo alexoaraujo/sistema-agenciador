@@ -2,7 +2,8 @@
 """Emit an atomic, fail-closed upgrade from the pinned P2 eight-migration chain to 0009.
 
 This emits SQL only. The caller must first attest the exact disposable Neon
-branch, endpoint, host, lease, and protected environment. Never use on Production.
+branch in project steep-fog-20143280, endpoint, host, lease, and protected
+Environment. Never use on Production or a permanent branch during validation.
 """
 import hashlib
 import json
@@ -52,6 +53,9 @@ DECLARE
   version_check text;
   verifier_source text;
 BEGIN
+  IF current_database() <> 'agenciador' THEN
+    RAISE EXCEPTION 'MIGRATION_0009_DATABASE_REJECTED';
+  END IF;
   IF current_setting('server_version_num')::integer / 10000 <> 19 THEN
     RAISE EXCEPTION 'MIGRATION_0009_REQUIRES_POSTGRESQL_19';
   END IF;
@@ -111,6 +115,7 @@ def main():
     sql = build_sql()
     if len(sys.argv) > 1 and sys.argv[1] == "selftest":
         for marker in (
+            "MIGRATION_0009_DATABASE_REJECTED",
             "MIGRATION_0009_BASELINE_PROVENANCE_REJECTED",
             "MIGRATION_0009_BASELINE_HASHES_REJECTED",
             "agenciador_migrator_login",
