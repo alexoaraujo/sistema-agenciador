@@ -72,7 +72,7 @@ jobs:
       - env:
           AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.preflight.outputs.manifest_sha }}
         run: python3 scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/agency-toolchain"
-      - run: docker pull amazon/aws-cli@sha256:562a106d365f102923e0b9f78b1ab3f732d3018cefcac67f53f47ffdffe05ab1
+      - run: docker build --pull --file scripts/validation/Dockerfile.aws-cli --tag peos-aws-cli:2.43.6-al2023-20261209 .
       - id: custody
         env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
@@ -112,7 +112,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: docker pull amazon/aws-cli@sha256:562a106d365f102923e0b9f78b1ab3f732d3018cefcac67f53f47ffdffe05ab1
+      - run: docker build --pull --file scripts/validation/Dockerfile.aws-cli --tag peos-aws-cli:2.43.6-al2023-20261209 .
       - id: verify
         env:
           APPROVED_SHA: ${{ inputs.approved_sha }}

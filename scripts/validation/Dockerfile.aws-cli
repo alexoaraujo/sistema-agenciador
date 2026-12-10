@@ -1,0 +1,8 @@
+# Amazon publishes immutable versioned AWS CLI tags; the resolved RepoDigest is recorded by agency-custody-audit.sh.
+FROM amazon/aws-cli:2.43.6@sha256:79f6b42c51f4a3666db5f387a68c997e68910d2f1224183381cf6f39e947bbb9
+USER root
+# Apply the official AL2023 security releases for CVE-2026-136270 and CVE-2026-44842.
+RUN dnf upgrade -y --releasever=2023.12.20261209 glibc glibc-common glibc-minimal-langpack libyaml \
+    && rpm -q glibc glibc-common glibc-minimal-langpack libyaml \
+    && dnf clean all \
+    && rm -rf /var/cache/dnf
