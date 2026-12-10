@@ -11,6 +11,10 @@ on:
       - 'test/peos-permanent-preview-pg19.py'
       - 'scripts/e2e/permanent-e2e-*.mjs'
       - 'scripts/validation/peos-journal-age-roundtrip.mjs'
+      - 'scripts/validation/agency-custody-audit.sh'
+      - 'scripts/validation/agency-toolchain-handoff.py'
+      - 'scripts/validation/agency-install-tool.sh'
+      - 'test/fixtures/peos-runtime-attestation/**'
       - 'scripts/validation/peos-permanent-e2e-*.py'
   workflow_dispatch:
     inputs:
