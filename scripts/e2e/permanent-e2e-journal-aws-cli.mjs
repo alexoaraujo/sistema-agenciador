@@ -30,7 +30,7 @@ export function journalAwsArguments(mode,operation,x,seq,manifest,args,bytes,now
  return [...base,operation,"--bucket",s.bucket,"--key",key,"--version-id",args.versionId,...(operation==="get-object"?["--range","bytes=0-262143","/custody.age"]:[])];
 }
 function docker(args,env=safeEnv){
- const r=spawnSync("/usr/bin/docker",args,{env,timeout:45000,maxBuffer:65536,stdio:["ignore","pipe","ignore"],encoding:"utf8",shell:false});
+ const r=spawnSync("/usr/bin/docker",["--host","unix:///var/run/docker.sock",...args],{env,timeout:45000,maxBuffer:65536,stdio:["ignore","pipe","ignore"],encoding:"utf8",shell:false});
  need(!r.error&&r.status===0&&r.signal===null&&typeof r.stdout==="string");return r.stdout;
 }
 async function privateRoot(e,x){
