@@ -2,9 +2,11 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "main": false,
       "development": false,
-      "main": false
+      "fix/peos-p2-preview-build-20261210": false,
+      "fix/peos-p2-development-build-20261210": false
     }
   },
-  "ignoreCommand": "bash scripts/vercel/ignore-build-step.sh"
+  "ignoreCommand": "decision=$(sh scripts/vercel/preview-build.sh) || exit 0; if [ \"$decision\" = build ]; then exit 1; fi; exit 0"
 }
