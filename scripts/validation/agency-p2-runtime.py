@@ -25,6 +25,7 @@ EXPECTED_MIGRATIONS = {
     "0006": "6cfc6c020c424744437c575ed26e23f43042c2d4d1f84ed05288d33cd8451563",
     "0007": "467abce310102540782b84a72a2d78f3c2566da31def033126b61af28abb9766",
     "0008": "523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27",
+    "0009": "d2ab6250ae21381dc94a5e97387a944077508dbfc7ba5a5706450db7f717c084",
 }
 
 RUNTIME_POLICY_QUERY = """SELECT count(*) = 5 AND count(DISTINCT tablename) = 5
@@ -146,7 +147,7 @@ def attest(branch, endpoint, host, expires, token):
     )
 
 def manifest_contract():
-    require(list(EXPECTED_MIGRATIONS) == [f"{index:04}" for index in range(1, 9)], "MANIFEST_REJECTED")
+    require(list(EXPECTED_MIGRATIONS) == [f"{index:04}" for index in range(1, 10)], "MANIFEST_REJECTED")
     require(all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in EXPECTED_MIGRATIONS.values()), "MANIFEST_HASH_REJECTED")
     return EXPECTED_MIGRATIONS
 
