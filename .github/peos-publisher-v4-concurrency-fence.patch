@@ -1,6 +1,6 @@
 --- a/peos-publisher-v4/scripts/postgres19-concurrency.sh
 +++ b/peos-publisher-v4/scripts/postgres19-concurrency.sh
-@@ -27,7 +27,7 @@
+@@ -27,5 +27,5 @@
  x="$(tr -d '\r\n' <"$a")"; y="$(tr -d '\r\n' <"$b")"
 -if ! { [[ "$x" == 1 && "$y" == 0 ]] || [[ "$x" == 0 && "$y" == 1 ]]; }; then
 +if ! { [[ "$x" =~ ^[1-9][0-9]*$ && "$y" == 0 ]] || [[ "$x" == 0 && "$y" =~ ^[1-9][0-9]*$ ]]; }; then
@@ -9,7 +9,7 @@
  count="$(psql -XAtq -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM peos_publisher.attempts WHERE run_id='456' AND state='RESERVED'")"
 --- a/peos-publisher-v4/SHA256SUMS
 +++ b/peos-publisher-v4/SHA256SUMS
-@@ -20,7 +20,7 @@
+@@ -20,6 +20,6 @@
  8d9e78a8dfaecc4b0b86c77561b1a5947539fceae7e6d133cc5d09fffa66e9f2  readonly-adapters.test.mjs
  21494b917d6f16fb9427c0bd9dc4db4077cd9c06a8164ae9444f8068b5e1f39e  role-readback.sql
  857eaa7693ee0323bc7f330d5f7f454489ba397162d9fd850fdf41ec4461b387  roles-bootstrap.sql
