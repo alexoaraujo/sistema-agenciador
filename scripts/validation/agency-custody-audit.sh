@@ -13,7 +13,7 @@ export TRIVY_CACHE_DIR="$work/cache"
 "$work/trivy" image --download-db-only --timeout 5m
 status=0
 for image in \
-  'amazon/aws-cli@sha256:a477f3b8652e42b846ef76636e4f2aa492c974e685952dba2b1060adb619fc45'; do
+  'amazon/aws-cli:2.43.6'; do
   echo "SCAN_IMAGE $image"
   if "$work/trivy" image --image-src remote --platform linux/amd64 --skip-db-update --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --timeout 5m "$image"; then
     echo "PASS_IMAGE $image"
