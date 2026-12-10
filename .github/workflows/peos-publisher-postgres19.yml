@@ -4,6 +4,7 @@ on:
     branches: [development]
     paths:
       - ".github/peos-publisher-v4-transfer/**"
+      - ".github/peos-publisher-v4-fixups.patch"
       - ".github/workflows/peos-publisher-postgres19.yml"
       - "vercel.json"
   workflow_dispatch:
@@ -41,6 +42,7 @@ jobs:
           cat .github/peos-publisher-v4-transfer/part-*.b64 | base64 --decode > /tmp/peos-publisher-v4.tar.xz
           echo "${EXPECTED_SHA256}  /tmp/peos-publisher-v4.tar.xz" | sha256sum --check
           tar -xJf /tmp/peos-publisher-v4.tar.xz -C "$GITHUB_WORKSPACE"
+          patch --batch --forward -p1 < .github/peos-publisher-v4-fixups.patch
       - name: Verify package checksums and run Node 26 tests
         working-directory: peos-publisher-v4
         run: |
