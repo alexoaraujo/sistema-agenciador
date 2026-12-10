@@ -463,7 +463,7 @@ async function runP2OperationalCrud(context) {
       undefined, 200, "freight cancelled readback",
     );
     assert.equal(freightReadback.data?.status, "cancelled");
-    console.log("PASS_P2_SCHEMA_0008_AUTH0_HTTP_CRUD_COMPANIES_DRIVERS_VEHICLES_LOADS_FREIGHTS");
+    console.log("PASS_P2_SCHEMA_0009_AUTH0_HTTP_CRUD_COMPANIES_DRIVERS_VEHICLES_LOADS_FREIGHTS");
   } catch (error) {
     primaryError = error;
     preservedFailurePhase = currentPhase;
@@ -601,7 +601,7 @@ try {
   await assertApiStatus(expiryContext, 401, "expired owner remains unauthorized");
   await expiryPage.close();
   await expiryContext.close();
-  console.log("PASS_PREVIEW_P2_SCHEMA_0008_AND_NATURAL_SESSION_EXPIRATION");
+  console.log("PASS_PREVIEW_P2_SCHEMA_0009_AND_NATURAL_SESSION_EXPIRATION");
   console.log("PASS_AUTH0_NEON_E2E_401_403_200_AND_LOGOUT");
 } catch (error) {
   console.error("E2E_DIAGNOSTIC " + JSON.stringify(safeDiagnostic(error, preservedFailurePhase || currentPhase)));
