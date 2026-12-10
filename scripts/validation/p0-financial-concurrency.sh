@@ -38,6 +38,18 @@ test "$(psql_main -Atc 'SELECT count(*) FROM agency.schema_migrations')" = "$exp
 echo PASS_HASHED_ATOMIC_PG19_BOOTSTRAP
 psql_main < db/validation/p3-migration-provenance.sql >/dev/null
 echo PASS_P3_MIGRATION_PROVENANCE
+python3 scripts/admin/agency-upgrade-pg19.py selftest
+psql_db postgres -c 'CREATE DATABASE agency_upgrade_test' >/dev/null
+python3 scripts/validation/agency-pg19-eight-migration-fixture.py > "$tmp/legacy-eight.sql"
+psql_db agency_upgrade_test < "$tmp/legacy-eight.sql" >/dev/null
+psql_db agency_upgrade_test -c "ALTER ROLE agenciador_migrator_login PASSWORD 'synthetic-ci-only'" >/dev/null
+python3 scripts/admin/agency-upgrade-pg19.py > "$tmp/upgrade-nine.sql"
+docker exec -i -e PGPASSWORD=synthetic-ci-only "$name" psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U agenciador_migrator_login -d agency_upgrade_test < "$tmp/upgrade-nine.sql" >/dev/null
+psql_db agency_upgrade_test < db/validation/p3-migration-provenance.sql >/dev/null
+test "$(psql_db agency_upgrade_test -Atc "SELECT count(*) || ':' || count(DISTINCT source_commit) || ':' || min(source_commit) FROM agency.schema_migrations")" = "9:1:1d7af21ad116ff8e833f243cc9c0273abde832a2"
+psql_db postgres -c 'DROP DATABASE agency_upgrade_test' >/dev/null
+test "$(psql_db postgres -Atc "SELECT count(*) FROM pg_database WHERE datname='agency_upgrade_test'")" = 0
+echo PASS_PG19_EXISTING_EIGHT_TO_NINE_MIGRATION_UPGRADE
 psql_main <<'SQL'
 BEGIN;
 SET LOCAL ROLE agenciador_owner;
