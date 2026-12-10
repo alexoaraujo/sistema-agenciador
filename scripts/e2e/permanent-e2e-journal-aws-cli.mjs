@@ -7,7 +7,10 @@ import {join,isAbsolute,resolve} from "node:path";
 import {journalB2Scope as s,journalObjectKey} from "./permanent-e2e-journal-b2.mjs";
 import {readJournalB2Scope} from "./permanent-e2e-journal-b2-readback.mjs";
 import {verifyE2EExecutor,verifyE2EAuthorization} from "./permanent-e2e-contract.mjs";
-export const AWS_IMAGE="amazon/aws-cli@sha256:562a106d365f102923e0b9f78b1ab3f732d3018cefcac67f53f47ffdffe05ab1";
+export function auditedAwsImage(env,expected){
+ need(typeof expected==="string"&&/^sha256:[a-f0-9]{64}$/.test(expected)&&env.AGENCY_AWS_IMAGE_ID===expected);
+ return expected;
+}
 const need=v=>{if(!v)throw Error("REJECTED")};
 const exact=(o,keys)=>o&&typeof o==="object"&&!Array.isArray(o)&&Object.keys(o).sort().join(",")===[...keys].sort().join(",");
 const hash=(b,algo="sha256",encoding="hex")=>createHash(algo).update(b).digest(encoding);
@@ -49,15 +52,16 @@ export function createJournalAwsCli(e,checkout,x,seq,manifest,{mode,credentials,
    const command=journalAwsArguments(mode,operation,x,seq,manifest,args,bytes,clock());
    await check();const scope=await readScope(mode);need(scope.keyIdSha256===hash(auth.keyId));
    const root=await privateRoot(e,x);
-   const image=JSON.parse(docker(["image","inspect",AWS_IMAGE]));
-   need(Array.isArray(image)&&image.length===1&&image[0].Id===expectedImageId&&image[0].Os==="linux"&&image[0].Architecture==="amd64"&&Array.isArray(image[0].RepoDigests)&&image[0].RepoDigests.includes(AWS_IMAGE));
+   const id=auditedAwsImage(e,expectedImageId);
+   const image=JSON.parse(docker(["image","inspect",id]));
+   need(Array.isArray(image)&&image.length===1&&image[0].Id===expectedImageId&&image[0].Os==="linux"&&image[0].Architecture==="amd64");
    dir=await mkdtemp(join(root,"b2-"));await chmod(dir,0o700);
    const path=join(dir,"object.age"),fileOperation=operation!=="get-object-retention";
    if(fileOperation)await writeFile(path,bytes??Buffer.alloc(0),{flag:"wx",mode:0o600});
    const env={...safeEnv,AWS_ACCESS_KEY_ID:auth.keyId,AWS_SECRET_ACCESS_KEY:auth.applicationKey,AWS_EC2_METADATA_DISABLED:"true",AWS_MAX_ATTEMPTS:"1",AWS_RETRY_MODE:"standard",AWS_PAGER:"",AWS_REQUEST_CHECKSUM_CALCULATION:"WHEN_REQUIRED",AWS_RESPONSE_CHECKSUM_VALIDATION:"WHEN_REQUIRED"};
    name="peos-e2e-b2-"+x.runId+"-"+x.attempt+"-"+randomBytes(12).toString("hex");
    await check();
-   const out=docker(["run","--pull=never","--rm","--name",name,"--label","io.peos.permanent-e2e="+x.runId+"-"+x.attempt,"--platform","linux/amd64","--read-only","--tmpfs","/tmp:rw,noexec,nosuid,size=64m","--cap-drop=ALL","--security-opt=no-new-privileges","--ulimit","fsize=262144:262144","--user",process.getuid()+":"+process.getgid(),...Object.keys(env).filter(k=>k.startsWith("AWS_")).flatMap(k=>["-e",k]),"-e","HOME=/tmp",...(fileOperation?["--mount","type=bind,source="+path+",target=/custody.age"+(mode==="write"?",readonly":"")]:[]),AWS_IMAGE,...command],env);
+   const out=docker(["run","--pull=never","--rm","--name",name,"--label","io.peos.permanent-e2e="+x.runId+"-"+x.attempt,"--platform","linux/amd64","--read-only","--tmpfs","/tmp:rw,noexec,nosuid,size=64m","--cap-drop=ALL","--security-opt=no-new-privileges","--ulimit","fsize=262144:262144","--user",process.getuid()+":"+process.getgid(),...Object.keys(env).filter(k=>k.startsWith("AWS_")).flatMap(k=>["-e",k]),"-e","HOME=/tmp",...(fileOperation?["--mount","type=bind,source="+path+",target=/custody.age"+(mode==="write"?",readonly":"")]:[]),id,...command],env);
    const meta=JSON.parse(out);need(meta&&typeof meta==="object"&&!Array.isArray(meta));
    await check();
    if(operation==="get-object"){

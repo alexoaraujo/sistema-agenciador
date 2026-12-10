@@ -25,7 +25,6 @@ PRODUCTION = "br-muddy-sound-b6kuslay"
 BUCKET = "sistema-agenciador-backups"
 BUCKET_ID = "559262fbf4512aaeaa280611"
 ENDPOINT = "https://s3.us-east-005.backblazeb2.com"
-AWS_IMAGE = "amazon/aws-cli@sha256:562a106d365f102923e0b9f78b1ab3f732d3018cefcac67f53f47ffdffe05ab1"
 MIGRATION_SOURCE_SHA = "1d7af21ad116ff8e833f243cc9c0273abde832a2"
 TABLES = ("audit_events", "commission_receipts", "commission_reversals", "companies",
           "drivers", "freights", "loads", "owner_identity", "schema_migrations", "vehicles")
@@ -596,10 +595,14 @@ def aws(operation, args):
     child.update(AWS_REQUEST_CHECKSUM_CALCULATION="WHEN_REQUIRED",
                  AWS_RESPONSE_CHECKSUM_VALIDATION="WHEN_REQUIRED",
                  AWS_EC2_METADATA_DISABLED="true", AWS_PAGER="", HOME="/tmp")
-    command = ["docker", "run", "--rm", "--platform", "linux/amd64", "--read-only",
+    image = env("AGENCY_AWS_IMAGE_ID")
+    require(re.fullmatch(r"sha256:[0-9a-f]{64}", image), "INVALID_AUDITED_AWS_IMAGE_ID")
+    observed = call(["docker", "image", "inspect", "--format", "{{.Id}} {{.Os}}/{{.Architecture}}", image]).decode().strip()
+    require(observed == image + " linux/amd64", "AUDITED_AWS_IMAGE_MISMATCH")
+    command = ["docker", "run", "--pull=never", "--rm", "--platform", "linux/amd64", "--read-only",
         "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m", "--cap-drop", "ALL",
         "--security-opt", "no-new-privileges", "--user", str(os.getuid()) + ":" + str(os.getgid()),
-        *sum((["-e", key] for key in child), []), *mounts, AWS_IMAGE, "--no-cli-pager",
+        *sum((["-e", key] for key in child), []), *mounts, image, "--no-cli-pager",
         "--endpoint-url", ENDPOINT, "--region", "us-east-005", "--output", "json",
         "s3api", operation, *args]
     return json.loads(call(command, child_env={**os.environ, **child}) or b"{}")
