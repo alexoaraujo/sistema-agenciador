@@ -15,6 +15,7 @@ import {openSignedCustodiedJournal} from "./permanent-e2e-journal-signed-coordin
 import {createPreparedAuditReader} from "./permanent-e2e-audit-subprocess.mjs";
 import {verifyAuditConnection} from "./permanent-e2e-audit-adapter.mjs";
 import {exercisePermanentBrowserCore} from "./permanent-e2e-browser-core.mjs";
+import {createE2ETimeBudget} from "./permanent-e2e-time-budget.mjs";
 const need=v=>{if(!v)throw Error("REJECTED")};
 const hash=b=>createHash("sha256").update(b).digest("hex");
 async function privateDir(d,root=false){
@@ -35,7 +36,7 @@ async function readAgeDigest(directory,expected){
 async function prepare(e){
  try{
   const x=verifyPreparedE2EDispatch(e),checkout=x.controller;
-  const raw=e[custodyAuthorizationVariable];
+  const raw=e[custodyAuthorizationVariable],budget=createE2ETimeBudget(e,x);
   const initial=await readProtectedCustodyAuthorization(e,checkout,x);
   const cfg=verifyPreparedCustodyConfig(e,x,raw,initial,Date.now());
   const r=await readE2EPrerequisites(e,checkout,x);
@@ -49,11 +50,15 @@ async function prepare(e){
   const guard=async()=>{
    try{
     need(!failed);
+    await budget.runGuard(async()=>{
     const before=await configGuard();
     need(before.result==="PASS_E2E_CONFIGURATION_GUARD_ONLY"&&before.liveExecutionAuthorized===false);
     const remote=await readProtectedCustodyAuthorization(e,checkout,x);
     const c=verifyPreparedCustodyConfig(e,x,raw,remote,Date.now());
     need(c.writer.applicationKey===cfg.writer.applicationKey&&c.reader.applicationKey===cfg.reader.applicationKey);
+    });
+    // Maior timeout do adaptador de auditoria: 90s. Não consumir reserva.
+    budget.requireRemaining(90000);
    }catch{failed=true;throw Error("HOLD_PREPARED_CUSTODY_GUARD")}
   };
   const issuer=createPreparedOidcIssuer(e,checkout,x,{guard});
