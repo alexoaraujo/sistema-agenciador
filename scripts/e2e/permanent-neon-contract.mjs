@@ -6,7 +6,9 @@ const profiles=Object.freeze({
  preview:Object.freeze({branch:"br-quiet-feather-b6j6fdvc",endpoint:"ep-old-recipe-b6ejcurh"}),
  development:Object.freeze({branch:"br-royal-moon-b6mpjt1v",endpoint:"ep-plain-mountain-b6yk11kh"})
 });
-const roles=Object.freeze({runtime:"agenciador_runtime_login",concurrency:"agenciador_concurrency_login"});
+// Both purposes use independent sessions of the restricted runtime login.
+// The historical concurrency role remains NOLOGIN; never activate it here.
+const roles=Object.freeze({runtime:"agenciador_runtime_login",concurrency:"agenciador_runtime_login"});
 const need=(ok,code)=>{if(!ok)throw Error(code)};
 export function permanentNeonProfile(name){
  need(typeof name==="string"&&Object.hasOwn(profiles,name),"PERMANENT_PROFILE_REJECTED");
