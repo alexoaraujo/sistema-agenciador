@@ -35,8 +35,10 @@ function parseRetention(xml){
  need(typeof xml==="string"&&xml.length<=8192&&!/<!DOCTYPE|<!ENTITY/i.test(xml));
  const mode=xml.match(/<Mode>([^<]+)<\/Mode>/g),dates=xml.match(/<RetainUntilDate>([^<]+)<\/RetainUntilDate>/g);
  need(mode?.length===1&&dates?.length===1);
- const m=mode[0].match(/^<Mode>(COMPLIANCE)<\/Mode>$/),d=dates[0].match(/^<RetainUntilDate>([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.0{1,3})?Z)<\/RetainUntilDate>$/);
- need(m&&d&&Number.isFinite(Date.parse(d[1]))&&new Date(Date.parse(d[1])).toISOString().replace(".000Z","Z")===d[1].replace(/\.0{1,3}Z$/,"Z"));
+ const m=mode[0].match(/^<Mode>(COMPLIANCE)<\/Mode>$/),d=dates[0].match(/^<RetainUntilDate>([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,3})?Z)<\/RetainUntilDate>$/);
+ const t=d?Date.parse(d[1]):NaN,fraction=d?.[1].match(/\.(\d{1,3})Z$/)?.[1]??"";
+ const normalized=d?.[1].replace(/(?:\.\d{1,3})?Z$/, "."+fraction.padEnd(3,"0")+"Z");
+ need(m&&d&&Number.isFinite(t)&&new Date(t).toISOString()===normalized);
  return Object.freeze({Retention:Object.freeze({Mode:m[1],RetainUntilDate:d[1]})});
 }
 export function createJournalB2ReadOnlyAdapter(options={}){

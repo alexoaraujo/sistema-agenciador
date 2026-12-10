@@ -14,7 +14,13 @@ const id=v=>Number.isSafeInteger(v)&&v>0;
 const seq=v=>id(v)&&v<=64;
 const exact=(o,keys)=>o&&typeof o==="object"&&!Array.isArray(o)&&JSON.stringify(Object.keys(o).sort())===JSON.stringify([...keys].sort());
 const hash=b=>createHash("sha256").update(b).digest("hex");
-const instant=v=>typeof v==="string"&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(Date.parse(v)).toISOString()===v.replace("Z",".000Z")?Date.parse(v):NaN;
+const instant=v=>{
+ if(typeof v!=="string")return NaN;
+ const m=v.match(/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,3}))?Z$/);
+ if(!m)return NaN;
+ const t=Date.parse(v),fraction=(m[2]??"").padEnd(3,"0");
+ return Number.isFinite(t)&&new Date(t).toISOString()===m[1]+"."+fraction+"Z"?t:NaN;
+};
 const version=v=>typeof v==="string"&&v.length>0&&v.length<=1024&&v!=="null"&&/^[A-Za-z0-9._~+=/-]+$/.test(v);
 const common=["listBuckets","readBucketRetentions"];
 const optional=["readBuckets","listFiles","readBucketEncryption"];

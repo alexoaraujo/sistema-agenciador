@@ -14,8 +14,13 @@ function scopeReceipt(r,mode){
  return r.keyIdSha256;
 }
 function normalizeRetention(v){
- need(typeof v==="string"&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.0{1,6})?(?:Z|\+00:00)$/.test(v));
- const t=Date.parse(v);need(Number.isFinite(t)&&iso(t).slice(0,19)===v.slice(0,19));return iso(t);
+ need(typeof v==="string");
+ const m=v.match(/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,3}))?(?:Z|\+00:00)$/);
+ need(m);
+ const t=Date.parse(v),fraction=(m[2]??"").padEnd(3,"0");
+ const normalized=m[1]+"."+fraction+"Z";
+ need(Number.isFinite(t)&&new Date(t).toISOString()===normalized);
+ return normalized;
 }
 function encryptedBytes(envelope,manifestSha256){
  need(envelope?.manifestSha256===manifestSha256&&envelope.operationalAdmission==="NOT_ATTESTED"&&envelope.liveExecutionAuthorized===false&&Buffer.isBuffer(envelope.ciphertext));
