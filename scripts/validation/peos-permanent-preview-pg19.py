@@ -16,7 +16,7 @@ from contextlib import ExitStack
 
 HOST = "ep-old-recipe-b6ejcurh.c-2.sa-east-1.aws.neon.tech"
 DATABASE = "agenciador"
-ROLES = {"runtime": "agenciador_runtime_login", "concurrency": "agenciador_concurrency_login"}
+ROLES = {"runtime": "agenciador_runtime_login", "concurrency": "agenciador_runtime_login"}
 DOCKER = ["docker", "--host", "unix:///var/run/docker.sock"]
 PSQL = ["psql", "-XqAt", "-w", "-v", "ON_ERROR_STOP=1"]
 
@@ -128,12 +128,16 @@ ROLLBACK;"""
 
 
 CONCURRENCY_GUARD = """SELECT pg_backend_pid(),
- current_user='agenciador_concurrency_login' AND session_user=current_user,
+ current_user='agenciador_runtime_login' AND session_user=current_user,
  current_database()='agenciador' AND current_setting('server_version_num')::int/10000=19,
  current_setting('transaction_read_only')::boolean,
- NOT (SELECT rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication
+ NOT (SELECT rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication OR rolinherit
       FROM pg_roles WHERE rolname=current_user),
- NOT EXISTS (SELECT 1 FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname=current_user)),
+ (SELECT count(*)=1 AND coalesce(bool_and(
+      roleid=(SELECT oid FROM pg_roles WHERE rolname='agenciador_runtime')
+      AND NOT admin_option AND NOT inherit_option AND set_option
+     ),false)
+  FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname=current_user)),
  to_regnamespace('agency') IS NOT NULL
  AND NOT has_schema_privilege(current_user,to_regnamespace('agency')::oid,'USAGE')
  AND NOT has_schema_privilege(current_user,to_regnamespace('agency')::oid,'CREATE');"""
