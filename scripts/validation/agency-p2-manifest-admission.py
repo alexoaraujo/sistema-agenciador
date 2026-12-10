@@ -76,7 +76,7 @@ def trusted_hashes():
                        for t in node.targets)]
     require(len(matches) == 1, "TRUSTED_POLICY_MISSING")
     expected = ast.literal_eval(matches[0])
-    require(isinstance(expected, dict) and set(expected) == {f"{i:04}" for i in range(1, 9)}
+    require(isinstance(expected, dict) and set(expected) == {f"{i:04}" for i in range(1, 10)}
             and all(isinstance(x, str) and re.fullmatch(r"[0-9a-f]{64}", x)
                     for x in expected.values()), "TRUSTED_POLICY_REJECTED")
     return expected
