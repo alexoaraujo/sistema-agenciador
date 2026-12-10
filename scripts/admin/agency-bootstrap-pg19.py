@@ -5,7 +5,7 @@ root=pathlib.Path(__file__).resolve().parents[2]
 manifest=json.loads((root/"db/migrations.sha256.json").read_text())
 commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True).strip()
 if not re.fullmatch("[0-9a-f]{40}",commit): raise SystemExit("BAD_COMMIT")
-if list(manifest)!=[f"{i:04}" for i in range(1,9)]: raise SystemExit("BAD_MANIFEST")
+if list(manifest)!=[f"{i:04}" for i in range(1,10)]: raise SystemExit("BAD_MANIFEST")
 if [p.relative_to(root).as_posix() for p in sorted((root/"db/migrations").glob("*.sql"))]!=[v["file"] for v in manifest.values()]: raise SystemExit("UNEXPECTED_MIGRATION_SET")
 parts=[]
 for version,entry in manifest.items():
