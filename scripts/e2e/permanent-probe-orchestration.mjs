@@ -67,7 +67,8 @@ export async function orchestratePermanentProbe(e,checkout,expected,directory,ad
   const binding=()=>verifyAuthorization(raw,e[KEY],expected,clock());
   const operationBudget=()=>need(Date.parse(binding().expiresAt)-clock()>6*60_000,"OPERATION_BUDGET_REJECTED");
   binding();
-  const runtime=e.PEOS_PERMANENT_RUNTIME_DATABASE_URL,concurrency=e.PEOS_PERMANENT_CONCURRENCY_DATABASE_URL;
+  const runtime=e.PEOS_PERMANENT_RUNTIME_DATABASE_URL,concurrency=e.PEOS_PERMANENT_CONCURRENCY_DATABASE_URL??runtime;
+  need(typeof runtime==="string"&&concurrency===runtime,"CONCURRENCY_CREDENTIAL_REUSE_REJECTED");
   verifyConnection("runtime",runtime);verifyConnection("concurrency",concurrency);
   need(["readback","inspectImage","runtimeCatalog","concurrencyCheck"].every(k=>typeof adapters?.[k]==="function"),"ADAPTERS_REJECTED");
   const toolchain=await verifySealedToolchain(directory,e,expected);
