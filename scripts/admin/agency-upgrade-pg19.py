@@ -47,7 +47,7 @@ def build_sql():
 DECLARE
   migration_count bigint;
   source_count bigint;
-  source_commit text;
+  chain_source_value text;
   actual_hashes jsonb;
   version_check text;
   verifier_source text;
@@ -67,7 +67,7 @@ BEGIN
 
   SELECT count(*), count(DISTINCT source_commit), min(source_commit),
          coalesce(jsonb_object_agg(version, sha256), '{{}}'::jsonb)
-    INTO migration_count, source_count, source_commit, actual_hashes
+    INTO migration_count, source_count, chain_source_value, actual_hashes
     FROM agency.schema_migrations;
 
   IF migration_count <> 8 OR source_count <> 1
