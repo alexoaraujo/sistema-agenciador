@@ -6,13 +6,13 @@ import {readJournalB2Scope} from "./permanent-e2e-journal-b2-readback.mjs";
 const need=v=>{if(!v)throw Error("REJECTED")};
 const emptyHash=createHash("sha256").update(Buffer.alloc(0)).digest("hex");
 const version=v=>typeof v==="string"&&v.length>0&&v.length<=1024&&v!=="null"&&!v.startsWith("-")&&/^[A-Za-z0-9._~+=/-]+$/.test(v);
-const key=v=>typeof v==="string"&&v.length<=1024&&new RegExp("^"+s.prefix+"[a-f0-9]{40}/[a-f0-9]{40}/dpl_[A-Za-z0-9]+/[1-9][0-9]*-[1-9][0-9]*/[0-9]{2}-[a-f0-9]{64}\\.age$").test(v);
+const key=v=>typeof v==="string"&&v.length<=1024&&new RegExp("^"+s.prefix+"[a-f0-9]{40}/[a-f0-9]{40}/dpl_[A-Za-z0-9]+/[1-9][0-9]*-[1-9][0-9]*/[0-9]{2}-[a-f0-9]{64}\.age$").test(v);
 const hmac=(key,value,encoding)=>createHmac("sha256",key).update(value).digest(encoding);
 const uriPart=v=>encodeURIComponent(v).replace(/[!'()*]/g,c=>"%"+c.charCodeAt(0).toString(16).toUpperCase());
 const encodePath=v=>v.split("/").map(uriPart).join("/");
 function signedRequest(method,objectKey,versionId,retention,credentials,clock){
  const now=clock();need(Number.isFinite(now));
- const d=new Date(now),amz=d.toISOString().replace(/[:-]|\\.\\d{3}/g,""),day=amz.slice(0,8);
+ const d=new Date(now),amz=d.toISOString().replace(/[:-]|\.\\d{3}/g,""),day=amz.slice(0,8);
  const host=new URL(s.endpoint).host,region=s.region,service="s3",scope=day+"/"+region+"/"+service+"/aws4_request";
  const path="/"+encodePath(s.bucket)+"/"+encodePath(objectKey);
  const params=retention?[["retention",""],["versionId",versionId]]:[["versionId",versionId]];
@@ -33,15 +33,17 @@ async function readBytes(response,max){
 }
 function parseRetention(xml){
  need(typeof xml==="string"&&xml.length<=8192&&!/<!DOCTYPE|<!ENTITY/i.test(xml));
- const mode=xml.match(/<Mode>([^<]+)<\\/Mode>/g),dates=xml.match(/<RetainUntilDate>([^<]+)<\\/RetainUntilDate>/g);
+ const mode=xml.match(/<Mode>([^<]+)<\/Mode>/g),dates=xml.match(/<RetainUntilDate>([^<]+)<\/RetainUntilDate>/g);
  need(mode?.length===1&&dates?.length===1);
- const m=mode[0].match(/^<Mode>(COMPLIANCE)<\\/Mode>$/),d=dates[0].match(/^<RetainUntilDate>([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.0{1,3})?Z)<\\/RetainUntilDate>$/);
- need(m&&d&&Number.isFinite(Date.parse(d[1]))&&new Date(Date.parse(d[1])).toISOString().replace(".000Z","Z")===d[1].replace(/\\.0{1,3}Z$/,"Z"));
+ const m=mode[0].match(/^<Mode>(COMPLIANCE)<\/Mode>$/),d=dates[0].match(/^<RetainUntilDate>([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.0{1,3})?Z)<\/RetainUntilDate>$/);
+ need(m&&d&&Number.isFinite(Date.parse(d[1]))&&new Date(Date.parse(d[1])).toISOString().replace(".000Z","Z")===d[1].replace(/\.0{1,3}Z$/,"Z"));
  return Object.freeze({Retention:Object.freeze({Mode:m[1],RetainUntilDate:d[1]})});
 }
-export function createJournalB2ReadOnlyAdapter({keyId,applicationKey,fetcher=fetch,clock=Date.now}={}){
+export function createJournalB2ReadOnlyAdapter(options={}){
  try{
-  need(typeof keyId==="string"&&/^[\\x21-\\x7e]{1,128}$/.test(keyId)&&!keyId.includes(":")&&typeof applicationKey==="string"&&/^[\\x21-\\x7e]{1,256}$/.test(applicationKey)&&!applicationKey.includes(":")&&typeof fetcher==="function"&&typeof clock==="function");
+  need(options&&typeof options==="object"&&!Array.isArray(options)&&Object.keys(options).every(k=>["keyId","applicationKey","fetcher","clock"].includes(k)));
+  const {keyId,applicationKey,fetcher=fetch,clock=Date.now}=options;
+  need(typeof keyId==="string"&&/^[\x21-\x7e]{1,128}$/.test(keyId)&&!keyId.includes(":")&&typeof applicationKey==="string"&&/^[\x21-\x7e]{1,256}$/.test(applicationKey)&&!applicationKey.includes(":")&&typeof fetcher==="function"&&typeof clock==="function");
   const credentials=Object.freeze({keyId,applicationKey});
   const checkArgs=args=>need(args&&Object.keys(args).sort().join(",")==="bucket,key,versionId"&&args.bucket===s.bucket&&key(args.key)&&version(args.versionId));
   const readScope=async mode=>{need(mode==="read");return readJournalB2Scope("read",credentials,{fetcher})};
@@ -59,7 +61,7 @@ export function createJournalB2ReadOnlyAdapter({keyId,applicationKey,fetcher=fet
    try{
     checkArgs(args);const signed=signedRequest("GET",args.key,args.versionId,true,credentials,clock);
     const response=await fetcher(signed.url,{method:"GET",headers:signed.headers,redirect:"error",credentials:"omit",cache:"no-store",signal:AbortSignal.timeout(15000)});
-    need(response.status===200&&/^application\\/xml(?:\\s*;|$)/i.test(response.headers.get("content-type")??""));
+    need(response.status===200&&/^application\/xml(?:\s*;|$)/i.test(response.headers.get("content-type")??""));
     const bytes=await readBytes(response,8192);
     return parseRetention(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
    }catch{throw Error("HOLD_JOURNAL_B2_S3_GET_RETENTION")}
