@@ -4,11 +4,11 @@
 - Base SHA: `3c1f47ec6e1572733f89cda550f44db18b77d26b`
 - Candidate branch: `audit/peos-publisher-v4-pg19-20261210`
 - Package seed archive SHA-256: `48e91b2b72aac1e6fd441b0392239e3863d2d5cbda25fabc5a14ce8f63514c08`
-- Corrective patch: `.github/peos-publisher-v4-fixups.patch` (versioned on this candidate branch).
+- Corrective patch: `.github/peos-publisher-v4-fixups.patch` plus `.github/peos-publisher-v4-concurrency-fence.patch` (both versioned on this candidate branch).
 - Runtime target: Node.js 26 and PostgreSQL 19.
 - Local evidence after patch: Node.js 22.16.0, 222/222 tests; package SHA256SUMS and shell syntax checks passed. This is not evidence of Node 26 or PostgreSQL 19 execution.
 - First real CI attempt: Node 26 tests passed 222/222; PostgreSQL 19 role bootstrap, schema installation, privilege readback and journal tests passed. The concurrency harness returned `[0,3]`: one request was rejected and the winner received fence `3`. The harness incorrectly required fence `1`, although the fence is monotonic and earlier smoke fixtures had already consumed lower values. The patch now requires exactly one positive fence and one zero, then verifies exactly one `RESERVED` row. A fresh PostgreSQL 19 run is required.
-- Other CI blockers: ShellCheck flagged the unqualified `*.test.mjs` glob; the workflow now uses `./*.test.mjs`. The B2 audit and related jobs detected four HIGH vulnerabilities in the previously pinned AWS CLI image. The candidate now pins the refreshed `amazon/aws-cli:2.43.5` digest (`sha256:a477f3b8652e42b846ef76636e4f2aa492c974e685952dba2b1060adb619fc45`) at all five references; the security scans must pass on the new digest before admission.
+- Other CI blockers: ShellCheck flagged the unqualified `*.test.mjs` glob; the workflow now uses `./*.test.mjs`. The B2 audit and related jobs detected four HIGH vulnerabilities in the previously pinned AWS CLI image. The candidate tested `amazon/aws-cli:2.43.5` and the scanner still found the same four HIGH findings. The references have now been moved to the Amazon-published `2.43.6` tag (reported as the current linux/amd64 tag by Docker Hub); CI must resolve and print its full immutable digest, then pin that digest before admission. The 2.43.6 scan has not yet passed.
 - Automated evidence: `.github/workflows/peos-publisher-postgres19.yml` reassembles the seed archive, verifies its SHA-256, applies the corrective patch, checks the internal checksums, and runs Node 26 plus disposable PostgreSQL 19 smoke/concurrency tests.
 
 ## Vercel Hobby limitation and safe fallback
