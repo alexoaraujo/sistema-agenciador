@@ -27,6 +27,9 @@ export async function startCustodyPublisherServer(e=process.env){
   const publicKey=createPublicKey(privateKey);
   ledger=openCustodyLedger(required(e,"PEOS_CUSTODY_LEDGER_DIR"));
   const b2=createJournalB2ReadOnlyAdapter({keyId:required(e,"PEOS_CUSTODY_B2_READ_KEY_ID"),applicationKey:required(e,"PEOS_CUSTODY_B2_READ_KEY")});
+  const custodyConfig=JSON.parse(required(e,"PEOS_PERMANENT_E2E_CUSTODY_AUTHORIZATION"));
+  const readScope=await b2.readScope("read");
+  need(readScope?.result==="PASS_JOURNAL_B2_AUTHENTICATED_SCOPE_ONLY"&&readScope.mode==="read"&&readScope.keyIdSha256===custodyConfig.readerKeyIdSha256&&readScope.operationalAdmission==="NOT_ATTESTED"&&readScope.liveExecutionAuthorized===false);
   const handler=createCustodyPublisherService({
    origin,expectedOriginSha256:originSha,repositoryId:required(e,"PEOS_CUSTODY_REPOSITORY_ID"),
    ownerId:required(e,"PEOS_CUSTODY_OWNER_ID"),subject:required(e,"PEOS_CUSTODY_OIDC_SUBJECT"),
@@ -38,7 +41,7 @@ export async function startCustodyPublisherServer(e=process.env){
   const host=e.PEOS_CUSTODY_BIND_HOST??"127.0.0.1";
   const port=Number(e.PEOS_CUSTODY_PORT??"8080");
   need(isIP(host)!==0&&Number.isSafeInteger(port)&&port>=1&&port<=65535);
-  const server=createCustodyPublisherHttpServer({handler,origin,host,port});
+  const server=createCustodyPublisherHttpServer({handler,origin});
   await new Promise((resolveListen,reject)=>{
    const failed=error=>reject(error);
    server.once("error",failed);
