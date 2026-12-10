@@ -102,3 +102,15 @@ O contrato `verifyProbePrerequisite` declara expressamente que valida forma, nã
 
 **HOLD — não integrar PR #88.**  
 Esta auditoria registra bloqueios e limites de evidência; não certifica admissão operacional. A branch desta auditoria é documental e independente da PR original.
+
+
+## Correção isolada preparada — filtros de disparo dos workflows
+
+- Branch: `fix/peos-pr88-workflow-path-coverage-20261210`
+- Base: head original da PR #88 `ad82f860bd7fb0d0b77f5195548c08d81cee15bc`
+- Arquivos alterados: somente os dois workflows PEOS.
+- Correção: incluir os helpers `agency-custody-audit.sh`, `agency-toolchain-handoff.py`, `agency-install-tool.sh` e fixtures `test/fixtures/peos-runtime-attestation/**` nos filtros `pull_request.paths` dos workflows Probe e E2E.
+- Commits: `547e0732573ce1326f282970437cf503e22bb20a` (Probe) e `b026d8440797faa0092a40e69d0c6aefda61ad0c` (E2E).
+- Estado: preparado isoladamente; ainda sem execução de CI nesta branch, sem PR aberta, sem merge e sem alteração da PR #88.
+
+A correção não altera permissões OIDC, secrets, Environment, branch protection, execução live, Neon, B2, Auth0 ou Production. A permissão `id-token: write` permanece como requisito futuro condicionado à implementação e revisão do executor live.
