@@ -4,19 +4,22 @@
 - Base SHA: `3c1f47ec6e1572733f89cda550f44db18b77d26b`
 - Candidate branch: `audit/peos-publisher-v4-pg19-20261210`
 - Package seed archive SHA-256: `48e91b2b72aac1e6fd441b0392239e3863d2d5cbda25fabc5a14ce8f63514c08`
-- Corrective patch SHA-256: `7a6a2703609cbfc04cc2820547065fcdf1ba705eaacc7ba66635c5e154e13f28`
+- Corrective patch: `.github/peos-publisher-v4-fixups.patch` (versioned on this candidate branch).
 - Runtime target: Node.js 26 and PostgreSQL 19.
 - Local evidence after patch: Node.js 22.16.0, 222/222 tests; package SHA256SUMS and shell syntax checks passed. This is not evidence of Node 26 or PostgreSQL 19 execution.
-- First real CI attempt: Node 26 tests passed 222/222; PostgreSQL 19 role bootstrap, schema installation, privilege readback and journal tests passed. The concurrency harness failed because its two authorization digests collided with fixtures from the preceding smoke suite. The patch assigns distinct digests and updates internal checksums; a fresh PostgreSQL 19 run is required.
+- First real CI attempt: Node 26 tests passed 222/222; PostgreSQL 19 role bootstrap, schema installation, privilege readback and journal tests passed. The concurrency harness returned `[0,3]`: one request was rejected and the winner received fence `3`. The harness incorrectly required fence `1`, although the fence is monotonic and earlier smoke fixtures had already consumed lower values. The patch now requires exactly one positive fence and one zero, then verifies exactly one `RESERVED` row. A fresh PostgreSQL 19 run is required.
+- Other CI blockers: ShellCheck flagged the unqualified `*.test.mjs` glob; the workflow now uses `./*.test.mjs`. The B2 audit and related jobs detected four HIGH vulnerabilities in the previously pinned AWS CLI image. The candidate now pins the refreshed `amazon/aws-cli:2.43.5` digest (`sha256:a477f3b8652e42b846ef76636e4f2aa492c974e685952dba2b1060adb619fc45`) at all five references; the security scans must pass on the new digest before admission.
 - Automated evidence: `.github/workflows/peos-publisher-postgres19.yml` reassembles the seed archive, verifies its SHA-256, applies the corrective patch, checks the internal checksums, and runs Node 26 plus disposable PostgreSQL 19 smoke/concurrency tests.
 
 ## Vercel Hobby limitation and safe fallback
 
-The Vercel API rejected the native environment-scoped Deployment Sources policy for both linked projects with `403 pro_plan_required`: that feature requires Pro or Enterprise. No Vercel project settings, secrets, domains, or Production settings were changed.
+The Vercel API rejected the native environment-scoped Deployment Sources policy for both linked projects with `403 pro_plan_required`: that feature requires Pro or Enterprise.
 
-For this candidate, the repository-level `vercel.json` uses `git.deploymentEnabled` minimatch rules: `**` is disabled, the exact candidate branch is explicitly disabled, and `main` is explicitly enabled. The existing `ignoreCommand` is preserved. Both Vercel projects are linked to this repository, so the same branch configuration applies. The first `*` rule failed to match the slash-containing branch and produced two canceled records; the corrected `**` rule produced no new Vercel deployment records for the corrected head. This is a version-controlled fallback, not an administrative project-wide policy: already-open branches with older `vercel.json` files are not retroactively changed.
+The `commandForIgnoringBuildStep` project setting was updated on both linked projects with a fail-closed exact-SHA condition: only the P2 project, Preview environment, `preview` branch, and commit matching `PEOS_PREVIEW_BUILD_APPROVED_SHA` are allowed to continue to build; all other contexts are skipped. Project metadata readback confirmed both project identities and existing domain lists remained intact. No secrets, domains, Production deployment targets, rulesets, or permanent branch refs were changed by this update.
 
-The main branch's own configuration is untouched. Production remains HOLD. The guard does not disable Vercel REST API deployments.
+Important precedence limitation: Vercel documents that a repository `vercel.json` `ignoreCommand` overrides the project-level Ignored Build Step. The current `main` and `preview` branch files still contain their older `ignoreCommand` and were not modified. Therefore the project-level guard is not a global replacement for those branch-level commands. The candidate branch's own `vercel.json` uses `git.deploymentEnabled` minimatch rules: `**` is disabled, the exact candidate branch is explicitly disabled, and `main` is explicitly enabled. This applies to candidate-branch Git deployments only. The first `*` rule failed to match the slash-containing branch and produced two canceled records; the corrected `**` rule produced no new Vercel deployment records for the corrected head.
+
+The main and preview branch configurations still require separately authorized version-controlled corrections before claiming a global Preview Git-deployment guard. Production remains HOLD. The guard does not disable Vercel REST API deployments.
 
 ## Package transport
 
