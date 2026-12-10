@@ -4,7 +4,8 @@
     "deploymentEnabled": {
       "**": false,
       "audit/peos-publisher-v4-pg19-20261210": false,
-      "main": true
+      "development": false,
+      "main": false
     }
   },
   "ignoreCommand": "bash scripts/vercel/ignore-build-step.sh"
