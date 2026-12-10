@@ -1,4 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "ignoreCommand": "if [ \"\u0024{VERCEL_ENV:-}\" = \"preview\" ]; then echo \"PEOS_HOLD: Preview deployment allowed\"; exit 1; else echo \"PEOS_HOLD: non-Preview deployment blocked (VERCEL_ENV=\u0024{VERCEL_ENV:-unset})\"; exit 0; fi"
+  "git": {
+    "deploymentEnabled": {
+      "fix/peos-p2-preview-build-20261210": false
+    }
+  },
+  "ignoreCommand": "decision=$(sh scripts/vercel/preview-build.sh) || exit 0; if [ \"$decision\" = build ]; then exit 1; fi; exit 0"
 }
