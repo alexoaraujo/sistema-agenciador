@@ -21,8 +21,13 @@ export function verifyProbeInventory(data,candidate){
  const selected=k=>{
   const rows=vars.filter(x=>x?.key===k&&x.gitBranch==="preview");
   need(rows.length===1&&Array.isArray(rows[0].target)&&rows[0].target.length===1&&rows[0].target[0]==="preview","VARIABLE_SCOPE_REJECTED");
-  // Não aceitar fallback genérico de Preview nem escopo desconhecido.
-  need(!vars.some(x=>x?.key===k&&!x.gitBranch&&(!Array.isArray(x.target)||x.target.includes("preview"))),"GENERIC_PREVIEW_BINDING_REJECTED");
+  // Vercel documenta que o valor branch-specific prevalece sobre o Preview genérico.
+  // Preservar fallback genérico para outras branches, mas exigir escopo Preview-only
+  // e mesmo tipo quando existir; nunca aceitar escopo ausente/misto ou duplicado.
+  const fallbacks=vars.filter(x=>x?.key===k&&!x.gitBranch);
+  need(fallbacks.every(x=>Array.isArray(x.target)&&x.target.length>0),"GENERIC_SCOPE_REJECTED");
+  const previewFallbacks=fallbacks.filter(x=>x.target.includes("preview"));
+  need(previewFallbacks.length<=1&&previewFallbacks.every(x=>x.target.length===1&&x.target[0]==="preview"&&x.type===rows[0].type),"GENERIC_PREVIEW_BINDING_REJECTED");
   return rows[0];
  };
  for(const k of keys)selected(k);
