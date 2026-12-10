@@ -49,6 +49,14 @@ Severidade: bloqueio de CI externo, não falha de código demonstrada.
 
 Os dois contextos Vercel do head atual apontam para `upgradeToPro=build-rate-limit`. Não alterar configuração, credenciais ou Production para contornar o limite. Reexecutar somente após janela de quota ou estratégia de build autorizada.
 
+
+### PEOS-88-07 — Contagens de teste históricas não são transferíveis ao head atual
+Severidade: lacuna de evidência documental.
+
+A descrição da PR registra 392/392 testes do Probe e 206/206 do E2E no SHA `4527645a098cf522ef6c5e79993ea6f6aa109284`. A comparação GitHub confirma que o head atual `ad82f860bd7fb0d0b77f5195548c08d81cee15bc` está 15 commits à frente desse SHA. Embora os 11 workflows de pull_request listados para o head atual tenham concluído com sucesso, as contagens numéricas antigas não devem ser apresentadas como contagens comprovadas para o head atual sem extrair os resultados dessa execução específica.
+
+Impacto: manter os checks atuais como sucesso no nível de workflow, mas não reutilizar os números históricos como prova de teste atual. Registrar contagem e SHA dos testes a partir do run correspondente ao head final.
+
 ### PEOS-88-05 — Não confundir contrato de recibo com autenticidade da evidência
 Severidade: alta para admissão.
 
