@@ -57,7 +57,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: docker pull amazon/aws-cli@sha256:562a106d365f102923e0b9f78b1ab3f732d3018cefcac67f53f47ffdffe05ab1
+      - run: docker pull amazon/aws-cli@sha256:a477f3b8652e42b846ef76636e4f2aa492c974e685952dba2b1060adb619fc45
       - env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
           AWS_ACCESS_KEY_ID: ${{ vars.AGENCY_B2_READ_KEY_ID }}
@@ -89,7 +89,7 @@ jobs:
       - env:
           AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.preflight.outputs.manifest_sha }}
         run: python3 scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/agency-toolchain"
-      - run: docker pull amazon/aws-cli@sha256:562a106d365f102923e0b9f78b1ab3f732d3018cefcac67f53f47ffdffe05ab1
+      - run: docker pull amazon/aws-cli@sha256:a477f3b8652e42b846ef76636e4f2aa492c974e685952dba2b1060adb619fc45
       - env:
           APPROVED_SHA: ${{ inputs.approved_sha }}
           AGENCY_P2_NEON_METADATA_TOKEN: ${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}
