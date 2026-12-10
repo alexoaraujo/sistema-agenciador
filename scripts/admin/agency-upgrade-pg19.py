@@ -71,7 +71,7 @@ BEGIN
     FROM agency.schema_migrations;
 
   IF migration_count <> 8 OR source_count <> 1
-     OR source_commit <> '{CHAIN_SOURCE_SHA}' THEN
+     OR chain_source_value <> '{CHAIN_SOURCE_SHA}' THEN
     RAISE EXCEPTION 'MIGRATION_0009_BASELINE_PROVENANCE_REJECTED';
   END IF;
   IF actual_hashes <> '{expected_json}'::jsonb THEN
