@@ -33,6 +33,6 @@
   },
   "0009": {
     "file": "db/migrations/0009_migration_provenance.sql",
-    "sha256": "d2ab6250ae21381dc94a5e97387a944077508dbfc7ba5a5706450db7f717c084"
+    "sha256": "f9d7fe8b485c9f993a6553bfd1eb70d63d177f6766e6659e90f3931a977bb682"
   }
 }
