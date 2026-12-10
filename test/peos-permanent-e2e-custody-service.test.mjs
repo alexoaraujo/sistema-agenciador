@@ -9,6 +9,7 @@ import {createCustodyPublisherService} from "../scripts/e2e/permanent-e2e-custod
 import {createCustodyHttpTransport,custodyRequestAudience} from "../scripts/e2e/permanent-e2e-custody-http.mjs";
 import {createSignedCustodyHeadClient,createSignedUploadReservationClient} from "../scripts/e2e/permanent-e2e-custody-head-protocol.mjs";
 import {journalB2Scope,journalObjectKey} from "../scripts/e2e/permanent-e2e-journal-b2.mjs";
+import {createJournalB2ReadOnlyAdapter} from "../scripts/e2e/permanent-e2e-journal-b2-s3-readonly.mjs";
 import {e2eScope as s} from "../scripts/e2e/permanent-e2e-contract.mjs";
 const now=Date.parse("2026-12-10T03:00:00Z"),clock=()=>now;
 const hash=b=>createHash("sha256").update(b).digest("hex");
@@ -52,17 +53,24 @@ async function fixture(t,{corruptReadback=false}={}){
   assert.equal(url,"https://token.actions.githubusercontent.com/.well-known/jwks");assert.equal(o.redirect,"error");
   return new Response(JSON.stringify({keys:[jwk]}),{headers:{"content-type":"application/json"}});
  };
+ const b2Fetcher=async(url,o)=>{
+  if(url==="https://api.backblazeb2.com/b2api/v4/b2_authorize_account")return new Response(JSON.stringify({authorizationToken:"b2-read-token",accountId:"a1b2c3",apiInfo:{storageApi:{apiUrl:"https://api999.backblazeb2.com",s3ApiUrl:journalB2Scope.endpoint,allowed:{buckets:[{id:journalB2Scope.bucketId,name:journalB2Scope.bucket}],namePrefix:journalB2Scope.prefix,capabilities:["listBuckets","readBucketRetentions","readFiles","readFileRetentions"]}}}}),{headers:{"content-type":"application/json"}});
+  if(url==="https://api999.backblazeb2.com/b2api/v4/b2_list_buckets")return new Response(JSON.stringify({buckets:[{bucketId:journalB2Scope.bucketId,bucketName:journalB2Scope.bucket,bucketType:"allPrivate",fileLockConfiguration:{isClientAuthorizedToRead:true,value:{isFileLockEnabled:true}}}]}),{headers:{"content-type":"application/json"}});
+  if(url.startsWith(journalB2Scope.endpoint)){
+   assert.equal(o.method,"GET");assert.equal(o.redirect,"error");assert.equal(o.credentials,"omit");
+   if(url.includes("?retention="))return new Response("<GetObjectRetentionOutput><Retention><Mode>COMPLIANCE</Mode><RetainUntilDate>"+retainUntil+"</RetainUntilDate></Retention></GetObjectRetentionOutput>",{headers:{"content-type":"application/xml"}});
+   assert.ok(url.includes("versionId=version-1"));
+   return new Response(corruptReadback?Buffer.alloc(ciphertext.length,1):ciphertext,{headers:{"content-length":String(ciphertext.length),"x-amz-version-id":"version-1"}});
+  }
+  throw Error("UNEXPECTED_B2_REQUEST");
+ };
+ const b2Reader=createJournalB2ReadOnlyAdapter({keyId:"reader-key-id",applicationKey:"reader-application-key",fetcher:b2Fetcher,clock});
  const service=createCustodyPublisherService({
   origin:"https://custody.example.invalid",expectedOriginSha256:hash("https://custody.example.invalid"),
   repositoryId:"123",ownerId:"456",subject:"repo:"+s.repository+":environment:"+s.environment,
   githubReadToken:"synthetic-github-read",expectedE2E:e2e,expectedCustody:custody,
   publicKey:ed.publicKey,privateKey:ed.privateKey,ledger,githubFetcher,oidcFetcher,clock,
-  readScope:async mode=>({result:"PASS_JOURNAL_B2_AUTHENTICATED_SCOPE_ONLY",mode,keyIdSha256:readerIdSha256,operationalAdmission:"NOT_ATTESTED",liveExecutionAuthorized:false}),
-  getObject:async args=>{
-   assert.equal(args.bucket,journalB2Scope.bucket);assert.equal(args.versionId,"version-1");
-   return {ciphertext:corruptReadback?Buffer.alloc(ciphertext.length,1):Buffer.from(ciphertext),metadata:{VersionId:"version-1",ContentLength:ciphertext.length}};
-  },
-  getRetention:async args=>({Retention:{Mode:"COMPLIANCE",RetainUntilDate:retainUntil}})
+  ...b2Reader
  });
  const transport=createCustodyHttpTransport({origin:"https://custody.example.invalid",expectedOriginSha256:hash("https://custody.example.invalid"),clock,getIdentityToken:async aud=>token(aud),fetcher:async(url,o)=>service(new Request(url,o))});
  const keyOptions={publicKey:ed.publicKey,expectedPublicKeySha256:hash(ed.publicKey.export({format:"der",type:"spki"})),clock};
