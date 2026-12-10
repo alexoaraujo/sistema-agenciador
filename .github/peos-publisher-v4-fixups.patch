@@ -37,8 +37,7 @@
 +reserve "$(printf '4%.0s' {1..64})" "$(printf 'b%.0s' {1..64})" "$(printf '5%.0s' {1..40})" '44444444-4444-4444-8444-444444444444' >"$b" & p2=$!
  wait "$p1"; wait "$p2"
  x="$(tr -d '\r\n' <"$a")"; y="$(tr -d '\r\n' <"$b")"
--if ! { [[ "$x" == 1 && "$y" == 0 ]] || [[ "$x" == 0 && "$y" == 1 ]]; }; then
-+if ! { [[ "$x" =~ ^[1-9][0-9]*$ && "$y" == 0 ]] || [[ "$x" == 0 && "$y" =~ ^[1-9][0-9]*$ ]]; }; then
+ if ! { [[ "$x" == 1 && "$y" == 0 ]] || [[ "$x" == 0 && "$y" == 1 ]]; }; then
 --- a/peos-publisher-v4/SHA256SUMS
 +++ b/peos-publisher-v4/SHA256SUMS
 @@ -1,4 +1,4 @@
@@ -52,7 +51,7 @@
  21494b917d6f16fb9427c0bd9dc4db4077cd9c06a8164ae9444f8068b5e1f39e  role-readback.sql
  857eaa7693ee0323bc7f330d5f7f454489ba397162d9fd850fdf41ec4461b387  roles-bootstrap.sql
 -1279fe990df8e272d93a0e52db62da99d72c719bbbee5f53739a6efa1442eb38  scripts/postgres19-concurrency.sh
-+827c4169ec50c41b18e1fc1d214fefb9a54b91193274c6e3fe521353096523b5  scripts/postgres19-concurrency.sh
++63f82721f5a32423091e14a8119fb6c31c6d9876e10742c502b583b65184c1a6  scripts/postgres19-concurrency.sh
  05e00a422a3822713a8b8c4e784efff653868f4f4c5b541888f4b497fcb85fd1  scripts/postgres19-smoke.sh
  6a3c61679b5cb3850c61a9962409c49de683d8461208c34ead160667bc8bf090  sqlite-journal.mjs
  e9ec5acc63729d85f286f33766e37489a909db5c64a84af79f0bf2d2cf79917c  sqlite-journal.test.mjs
