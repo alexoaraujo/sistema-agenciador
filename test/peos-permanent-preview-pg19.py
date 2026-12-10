@@ -47,6 +47,9 @@ class Contract(unittest.TestCase):
         self.assertNotIn("agenciador_db", q)
         self.assertNotRegex(q, r"(?m)^\s*(INSERT|UPDATE|DELETE|TRUNCATE|CREATE|ALTER|DROP|GRANT|REVOKE)\b")
         self.assertIn("current_database()='agenciador'", m.CONCURRENCY_GUARD)
+        self.assertIn("current_user='agenciador_runtime_login'", m.CONCURRENCY_GUARD)
+        self.assertIn("rolname='agenciador_runtime'", m.CONCURRENCY_GUARD)
+        self.assertIn("NOT inherit_option AND set_option", m.CONCURRENCY_GUARD)
         self.assertIn("NOT has_schema_privilege", m.CONCURRENCY_GUARD)
 
     def test_no_cli_live(self):
