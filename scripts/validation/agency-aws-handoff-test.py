@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import re
 import runpy
 import tempfile
 import unittest
@@ -45,6 +46,23 @@ class Transfer(unittest.TestCase):
         (self.root / "extra").touch()
         with self.assertRaises(ValueError):
             self.verify()
+
+    def test_every_custody_consumer_loads_before_use(self):
+        workflows = Path(__file__).resolve().parents[2] / ".github/workflows"
+        consumers = {
+            "agency-p2-custody": ("backup", "readback", "restore"),
+            "agency-p2-preserved-restore": ("readback-existing", "restore-existing"),
+        }
+        for workflow, commands in consumers.items():
+            source = (workflows / (workflow + ".yml")).read_text()
+            jobs = re.split(r"^  [a-z][-a-z0-9]*:$", source, flags=re.M)
+            for command in commands:
+                marker = "agency-p2-custody.py " + command + "\n"
+                job, = [part for part in jobs if marker in part]
+                before = job.split(marker)[0]
+                self.assertIn("needs.preflight.outputs.aws_manifest_sha", before)
+                self.assertIn("agency-aws-handoff.py load", before)
+                self.assertNotIn("docker pull amazon/aws-cli", job)
 
     def test_link_and_mutable_tag(self):
         with self.assertRaises(ValueError):
