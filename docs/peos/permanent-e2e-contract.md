@@ -62,3 +62,6 @@ O adaptador permanent-e2e-custody-publisher-authorization.mjs exige as autoriza�
 
 ## Composição do serviço independente de custódia
 O módulo permanent-e2e-custody-service.mjs conecta HTTP, GitHub OIDC, autorização independente, ledger SQLite e readback B2 por versão exata. O publicador recebe somente adaptadores B2 de leitura; rejeita opções desconhecidas e não aceita credenciais de escrita. A verificação B2 revalida a autorização antes e depois das leituras. O factory retorna um handler, não abre listener nem provisiona infraestrutura. A suíte sintética cobre reserva assinada, CAS, leitura da cabeça e rejeição de ciphertext divergente. A instalação de serviço externo, a chave privada protegida, o backend de leitura B2 real e a recuperação independente continuam HOLD.
+
+## Adaptador B2 somente leitura
+O módulo permanent-e2e-journal-b2-s3-readonly.mjs autentica a chave nativa B2, confirma o escopo de leitura no bucket e executa somente GET de uma versão exata e GET Object Retention via S3 SigV4. Rejeita redirecionamentos, versão divergente, retenção fora de COMPLIANCE, chaves fora do prefixo e opções desconhecidas. Não implementa PUT, DELETE, mudança de retenção nem aceita credenciais de escrita. Os testes usam respostas sintéticas; a compatibilidade live com a conta B2 e a instalação no serviço independente continuam HOLD.
