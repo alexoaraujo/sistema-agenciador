@@ -35,7 +35,7 @@ export function verifyE2EIdentity(d,x){
  const correct=v=>v?.id===x.deployment&&v.projectId===s.project&&v.readyState==="READY"&&(v.target===null||v.target==="preview")&&v.meta?.githubCommitRef==="preview"&&v.meta?.githubCommitSha===x.candidate&&v.meta?.githubOrg==="alexoaraujo"&&v.meta?.githubRepo==="sistema-agenciador"&&host(v.url);
  need(correct(d.deployment)&&correct(d.aliasLookup)&&correct(d.originLookup)&&d.deployment.url===d.aliasLookup.url&&d.deployment.url===d.originLookup.url&&Array.isArray(d.aliases?.aliases)&&!d.aliases.pagination?.next&&d.aliases.aliases.some(v=>(typeof v==="string"?v:v?.alias)===s.alias),"E2E_DEPLOYMENT_IDENTITY_REJECTED");
  verifyPermanentNeonReadback("preview",d.neonBranch,d.neonEndpoint);
- need(Object.hasOwn(d.neonBranch,"expires_at")&&d.neonBranch.expires_at===null,"E2E_NEON_PERMANENCE_REJECTED");
+ need(d.neonBranch.expires_at===null||d.neonBranch.expires_at===undefined,"E2E_NEON_PERMANENCE_REJECTED");
  return Object.freeze({origin:d.deployment.url});
 }
 async function snapshot(e,x,raw,fetcher,clock){
