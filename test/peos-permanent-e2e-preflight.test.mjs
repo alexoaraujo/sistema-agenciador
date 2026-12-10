@@ -79,3 +79,5 @@ test("guard rejeita resposta HMAC adulterada e bloqueia execução subsequente",
  await assert.rejects(guard(),/HOLD_E2E_CONFIGURATION_GUARD/);
  const count=f.calls.length;await assert.rejects(guard(),/HOLD_E2E_CONFIGURATION_GUARD/);assert.equal(f.calls.length,count);
 });
+
+test("aceita expires_at omitido pelo Neon para branch permanente",()=>{const d=fixture();delete d.neonBranch.expires_at;assert.deepEqual(verifyE2EIdentity(d,x),{origin:"synthetic.vercel.app"})});
