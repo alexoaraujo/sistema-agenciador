@@ -64,7 +64,7 @@ def baseline_sql():
 
 # The P2 profile is exercised only by the secretless integration harness for now.
 # The production-facing executor remains pinned to the reviewed legacy source.
-P2_HASHES = {"0001":"1667fd31ba9bbb1a556c52a7892e99f25cd7f9503df9566471dcfc385bc1ef25","0002":"a1be30ccda5361cdf133d500272c7458490a224a495152ea0ca7b7378d04d6c9","0003":"6b727f05e00b1ab5334016ef4ceb43a64686f1b04482ca6143f1e599c2a58d43","0004":"677a9436cd6d83568d822d52004e24582d2a98b2e3209f7309039aff66b9a8b0","0005":"4e788b862cc4b0ad8f5a9a5c319403df9983c6139bf78aad324072fd951624b2","0006":"6cfc6c020c424744437c575ed26e23f43042c2d4d1f84ed05288d33cd8451563","0007":"467abce310102540782b84a72a2d78f3c2566da31def033126b61af28abb9766","0008":"523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27"}
+P2_HASHES = {"0001":"1667fd31ba9bbb1a556c52a7892e99f25cd7f9503df9566471dcfc385bc1ef25","0002":"a1be30ccda5361cdf133d500272c7458490a224a495152ea0ca7b7378d04d6c9","0003":"6b727f05e00b1ab5334016ef4ceb43a64686f1b04482ca6143f1e599c2a58d43","0004":"677a9436cd6d83568d822d52004e24582d2a98b2e3209f7309039aff66b9a8b0","0005":"4e788b862cc4b0ad8f5a9a5c319403df9983c6139bf78aad324072fd951624b2","0006":"6cfc6c020c424744437c575ed26e23f43042c2d4d1f84ed05288d33cd8451563","0007":"467abce310102540782b84a72a2d78f3c2566da31def033126b61af28abb9766","0008":"523d9f20a2c8920dceab6962732f883e4bc3e4f4d9da99f3e009c8f123f64e27","0009":"d2ab6250ae21381dc94a5e97387a944077508dbfc7ba5a5706450db7f717c084"}
 def configure_p2_synthetic():
     global TABLES, PROFILE_VERSION
     TABLES = tuple(sorted(set((*TABLES, "schema_migrations"))))
@@ -72,7 +72,7 @@ def configure_p2_synthetic():
 
 def history_guard():
     expected=json.dumps(P2_HASHES,sort_keys=True)
-    return "(SELECT count(*)=8 AND coalesce(jsonb_object_agg(version,sha256),'{}'::jsonb)='" + expected + "'::jsonb FROM agency.schema_migrations)"
+    return "(SELECT count(*)=9 AND coalesce(jsonb_object_agg(version,sha256),'{}'::jsonb)='" + expected + "'::jsonb FROM agency.schema_migrations)"
 
 def p2_source_guard():
     names=",".join("'"+name+"'" for name in TABLES)
