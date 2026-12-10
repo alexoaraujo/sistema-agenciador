@@ -44,6 +44,8 @@ try{
       assert.equal(callbacks,1);assert.equal(methodSeen,mode);
       const duplicate=await page.goto(previewOrigin+"/auth/callback?code=duplicate");
       assert.equal(duplicate.status(),409);
+      assert.equal(await duplicate.text(),"PEOS_CALLBACK_NOT_ALLOWED");
+      assert.equal(duplicate.headers()["cache-control"],"no-store");
       assert.equal(callbacks,1);assert.equal(leaked,0);assert.equal(missing,0);
     }finally{await context.close();}
   }
