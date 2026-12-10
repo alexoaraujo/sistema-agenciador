@@ -82,6 +82,22 @@ jobs:
           set -euo pipefail
           node --test test/peos-permanent-e2e-*.test.mjs
           bash -n scripts/validation/peos-permanent-e2e-container-cleanup.sh
+      - name: Real Chromium launcher contract without provider credentials
+        if: github.event_name == 'pull_request'
+        shell: bash
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          umask 077
+          home="$RUNNER_TEMP/peos-permanent-e2e-playwright"
+          mkdir -m 700 -- "$home"
+          trap 'rm -rf -- "$home"' EXIT
+          mkdir -m 700 -- "$home/browsers"
+          export PLAYWRIGHT_BROWSERS_PATH="$home/browsers"
+          printf '{"name":"peos-permanent-chromium-contract","version":"1.0.0","private":true}\n' > "$home/package.json"
+          npm install --prefix "$home" --save-exact --ignore-scripts --no-audit --no-fund playwright@1.65.1
+          node "$home/node_modules/playwright/cli.js" install chromium
+          node scripts/e2e/permanent-e2e-chromium-loopback.mjs
   protected-configuration:
     needs: contract
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_main_sha == github.sha
