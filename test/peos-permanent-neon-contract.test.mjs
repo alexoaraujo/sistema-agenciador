@@ -39,6 +39,8 @@ for(const [label,mutate] of [
  ["encoded newline",u=>u.replace("synthetic","%0A")],
  ["porta padrão explícita",u=>u.replace("/agenciador",":5432/agenciador")],
  ["bad port",u=>u.replace("/agenciador",":5433/agenciador")],
+ ["empty fragment",u=>u+"#"],
+ ["normalized authority",u=>u.replace(fixture().p.host,fixture().p.host.toUpperCase())],
  ["fragment",u=>u+"#bad"]
 ])test("reject connection "+label,()=>assert.throws(()=>verifyPermanentConnection("preview","runtime",mutate(url(fixture().p)))));
 test("reject unlisted profile and purpose",()=>{assert.throws(()=>permanentNeonProfile("production"));assert.throws(()=>permanentNeonProfile("__proto__"));assert.throws(()=>verifyPermanentConnection("preview","owner",url(fixture().p)))});

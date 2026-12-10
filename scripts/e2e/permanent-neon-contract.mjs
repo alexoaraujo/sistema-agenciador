@@ -30,12 +30,12 @@ export function verifyPermanentConnection(name,purpose,value){
  need(typeof purpose==="string"&&Object.hasOwn(roles,purpose),"PURPOSE_REJECTED");
  // A porta explícita também é rejeitada pelo runtime; mantenha os contratos alinhados.
  // Never return or log the supplied URL or parsed credentials.
- let u,secret;
- try{u=new URL(value);secret=decodeURIComponent(u.password)}catch{throw Error("CONNECTION_REJECTED")}
+ let u,secret,authority;
+ try{u=new URL(value);secret=decodeURIComponent(u.password);authority=value.split("://",2)[1]?.split("/",1)[0]}catch{throw Error("CONNECTION_REJECTED")}
  need(typeof value==="string"&&(u.protocol==="postgres:"||u.protocol==="postgresql:")&&
- u.hostname===p.host&&!u.port&&u.pathname==="/"+p.database&&
+ authority?.endsWith("@"+p.host)&&u.hostname===p.host&&!u.port&&u.pathname==="/"+p.database&&
  u.username===roles[purpose]&&secret.length>0&&!/[\u0000-\u001f\u007f]/.test(secret)&&
- !u.hash&&[...u.searchParams].length===2&&u.searchParams.get("sslmode")==="verify-full"&&
+ !value.includes("#")&&!u.hash&&[...u.searchParams].length===2&&u.searchParams.get("sslmode")==="verify-full"&&
  u.searchParams.get("channel_binding")==="require","CONNECTION_REJECTED");
  return Object.freeze({result:"PASS_PERMANENT_CONNECTION_FORMAT_ONLY",profile:name,purpose,operationalAdmission:"NOT_ATTESTED"});
 }
