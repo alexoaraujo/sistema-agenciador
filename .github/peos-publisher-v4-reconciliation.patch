@@ -1,0 +1,172 @@
+--- a/SHA256SUMS
++++ b/SHA256SUMS
+@@ -1,19 +1,19 @@
+ fd83b2bfc13fe4125cd3c8a0ba4b22679fe3f722489286f201ea4d622ea760d3  README.md
+-a29e80aaaca738f8e961ba23cd0d5afb4d60cce5e405fbc61428098955469bb1  authorization-verifier.mjs
+-6202f0cbb2888e268aeee410274b6543809bca48c9985a48303c7b81dd3144b6  authorization-verifier.test.mjs
++26f863fca7a0aacb6f0ef850f45ff7607306ae41066322411c40400281263cb1  authorization-verifier.mjs
++f09614fe42f0c5528f8bde62d1cb03696b12f5dcf4dbb637b5e89a7fd06445f1  authorization-verifier.test.mjs
+ 5a9e65560fba6b4df93aed592888627b2f07c27e482e35ca82abb9c180b9abc5  custody.mjs
+ 5e5cd3ed4db2a5fbfcb2bde2c9447af5e121c700f4b19df0005a24823b02cd14  custody.test.mjs
+ 38298dbb972182ebb78a39a1a47e92ebdedcc13ad361e2ac96db120f60ab6ff5  distributed.test.mjs
+ 39088eef1863cdf201d0efb477a963736911d8c297e8339e744294749c4f5d2b  environment.txt
+ 2cfc5b975c14e8ede6ff736aa8e84bf8b8c90193e4267df562f2c4d42289f25a  install-as-migrator.psql
+ 8a17746b6ae13faed195cd15c566f34e7a7bb9ff1543d7a428cc575c94244341  postgres-journal.mjs
+-ac65d1f4cdb29e333de6c2440600ba5363150cecb30b3d4fd28f4fb2b0c2765d  postgres-role-adapters.mjs
+-c02eafb67355027e54dd790dc2f4ddce3b413d40788e77073ec3e40f6275968c  postgres-role-adapters.test.mjs
++de6f64254e2ddfe43c70a775c564d094c2da715282f6ad25200a37a78761346b  postgres-role-adapters.mjs
++ba6191b9c3b404d8b680b35d95fa0771f0e4a47ef98545ab35c9c8821122fbe8  postgres-role-adapters.test.mjs
+ 3069aeb09f5c402c36c9d3d888c57191962bdb2d2b380bb9aacd525eb2d1fbd3  postgres-schema-v3-reference.sql
+ a442262db12dd4d05bd9b904a059c65a782d9d561e0e9f0c9b22a5ae1221d8ec  postgres19-smoke.sql
+ 7dc14510fdf47221e91daeba0905c8115929d82e69069dbb91fc96af4fa42cac  postgres19-validation.workflow.yml
+-d979c4b9fba1be579d0aec8f55a8d67c0941ed68af77ad733df9f8c516d1ac54  preview-publisher.mjs
+-f54ec50ea4bd339d04e38ab68d0e33f9b1767d9073747103a1dd48b1b55f4836  preview-publisher.test.mjs
++bc2c937115910e8e9f9a4b2337250ae317a98361da1d0e4704a989f025519f79  preview-publisher.mjs
++950852eeb96ffbe8d06613980ae885d5d65b50b4cf616819c0cc980418535286  preview-publisher.test.mjs
+ a86eeaecc9a739e3feaceb0487fd77a88e436bf00f60dafbd09fdbdf2e93c43b  privilege-contract.test.mjs
+ 6dd628617ee1ca3745a032c67ede49b6348827b1ae891c32d9253877847dbc70  publisher-schema-v4.sql
+ 87c792edfe89b582b2a9bf1e12938b5f2ee6f1d1c7e5b5514ccf2fe77a188c1a  readonly-adapters.mjs
+--- a/authorization-verifier.mjs
++++ b/authorization-verifier.mjs
+@@ -78,6 +78,7 @@
+ ];
+ 
+ function authorizationRecord(envelope, publicKeys, current) {
++  if (!Number.isSafeInteger(current) || current < 0) return null;
+   const verified = verifyEnvelope(envelope, publicKeys, AUTH_KEYS);
+   if (!verified) return null;
+   const p = verified.payload;
+@@ -111,6 +112,15 @@
+ 
+ // Public keys are supplied by deployment configuration, never by the signed payload.
+ // The registry must be a separate connection using agenciador_authorization_verifier.
++function currentTime(readClock) {
++  try {
++    const value = readClock();
++    return Number.isSafeInteger(value) && value >= 0 ? value : null;
++  } catch {
++    return null;
++  }
++}
++
+ export function createAuthorizationVerifier({ mode, publicKeys, registry, now = () => Date.now() }) {
+   if (mode !== 'simulation') throw new Error('LIVE_VERIFIER_NOT_ENABLED');
+   if (!registry || typeof registry.registerAuthorization !== 'function'
+@@ -121,12 +131,16 @@
+ 
+   return {
+     verify(envelope) {
+-      const result = authorizationRecord(envelope, publicKeys, now());
++      const current = currentTime(now);
++      if (current === null) return null;
++      const result = authorizationRecord(envelope, publicKeys, current);
+       return result?.record ?? null;
+     },
+ 
+     async register(envelope) {
+-      const result = authorizationRecord(envelope, publicKeys, now());
++      const current = currentTime(now);
++      if (current === null) return false;
++      const result = authorizationRecord(envelope, publicKeys, current);
+       if (!result) return false;
+       const p = result.verified.payload;
+       try {
+@@ -146,8 +160,8 @@
+       const verified = verifyEnvelope(envelope, publicKeys, REVOCATION_KEYS);
+       if (!verified) return false;
+       const p = verified.payload;
+-      const issuedAt = isoMillis(p.issuedAt), current = now();
+-      if (p.schemaVersion !== 1 || p.teamId !== SCOPE.teamId || p.projectId !== SCOPE.projectId
++      const issuedAt = isoMillis(p.issuedAt), current = currentTime(now);
++      if (current === null || p.schemaVersion !== 1 || p.teamId !== SCOPE.teamId || p.projectId !== SCOPE.projectId
+           || p.projectName !== SCOPE.projectName || p.repository !== SCOPE.repository || p.repoId !== SCOPE.repoId
+           || p.branch !== SCOPE.branch || p.target !== SCOPE.target
+           || typeof p.digest !== 'string' || !HEX64.test(p.digest)
+--- a/authorization-verifier.test.mjs
++++ b/authorization-verifier.test.mjs
+@@ -21,8 +21,8 @@
+   const canonical = canonicalAuthorizationJson(p);
+   return { keyId:id, payload:p, signature:sign(null,Buffer.from(canonical),key).toString('base64') };
+ }
+-function verifier(db = registry(), keys = new Map([[keyId,publicKey]])) {
+-  return { db, api:createAuthorizationVerifier({mode:'simulation',publicKeys:keys,registry:db,now:()=>now}) };
++function verifier(db = registry(), keys = new Map([[keyId,publicKey]]), clock = () => now) {
++  return { db, api:createAuthorizationVerifier({mode:'simulation',publicKeys:keys,registry:db,now:clock}) };
+ }
+ 
+ test('verified authorization is normalized for the publisher request and snapshot contract', () => {
+@@ -141,3 +141,18 @@
+   assert.throws(()=>createAuthorizationVerifier({mode:'live',publicKeys:new Map([[keyId,publicKey]]),registry:registry()}),/LIVE_VERIFIER_NOT_ENABLED/);
+   assert.throws(()=>createAuthorizationVerifier({mode:'simulation',publicKeys:new Map([[keyId,publicKey]])}),/INVALID_AUTHORIZATION_REGISTRY/);
+ });
++
++test('invalid or unavailable clock fails closed for authorization and revocation', async () => {
++  const revocation = {schemaVersion:1,...SCOPE,digest:'e'.repeat(64),reasonDigest:'f'.repeat(64),
++    issuedAt:new Date(now-1000).toISOString(),revoked:true};
++  const clocks = [() => NaN, () => Infinity, () => -1, () => 'not-a-clock', () => { throw new Error('clock unavailable'); }];
++  for (const clock of clocks) {
++    const {db,api}=verifier(registry(),new Map([[keyId,publicKey]]),clock);
++    assert.equal(api.verify(signed(payload())),null);
++    assert.equal(await api.register(signed(payload())),false);
++    assert.equal(await api.revoke(signed(revocation)),false);
++    assert.equal(db.registered.length,0);
++    assert.equal(db.revoked.length,0);
++  }
++});
++
+--- a/postgres-role-adapters.mjs
++++ b/postgres-role-adapters.mjs
+@@ -111,12 +111,12 @@
+     async read(key) {
+       if (!safe(key, HEX64)) return undefined;
+       const r = await query(
+-        'SELECT key,project_id,sha,config_digest,executor_sha,run_id,attempt,holder,fence::text AS fence,state,deployment_id,final_state,custody_digest FROM peos_publisher.runtime_status WHERE key=$1',
++        'SELECT key,team_id,project_id,repository,repo_id,branch,target,authorization_digest,sha,config_digest,executor_sha,run_id,attempt,holder,fence::text AS fence,state,deployment_id,final_state,custody_digest FROM peos_publisher.runtime_status WHERE key=$1',
+         [key],
+       );
+       if (r.rows.length === 0) return undefined;
+       const row = one(r);
+-      if (row.project_id !== SCOPE.projectId || row.team_id !== SCOPE.teamId
++      if (row.key !== key || row.project_id !== SCOPE.projectId || row.team_id !== SCOPE.teamId
+           || !safe(row.authorization_digest, HEX64) || !safe(row.sha, HEX40)
+           || !safe(row.config_digest, HEX64) || !safe(row.executor_sha, HEX40)
+           || !safe(String(row.fence), DECIMAL) || !safe(row.run_id, DECIMAL) || row.run_id.length > 20
+--- a/postgres-role-adapters.test.mjs
++++ b/postgres-role-adapters.test.mjs
+@@ -174,7 +174,16 @@
+   assert.equal(row.projectId, SCOPE.projectId);
+   assert.equal(row.fence, fence);
+   assert.equal(row.deploymentId, 'dpl_123');
++  assert.match(pool.calls[0].sql, /SELECT key,team_id,project_id,repository,repo_id,branch,target,authorization_digest/);
+   assert.match(pool.calls[0].sql, /FROM peos_publisher\.runtime_status/);
++});
++
++test('publisher read rejects a runtime-view row for a different key', async () => {
++  const wrong = fakePool(() => ({ rows: [{ key:'f'.repeat(64),team_id:SCOPE.teamId,project_id:SCOPE.projectId,
++    repository:SCOPE.repository,repo_id:SCOPE.repoId,branch:'preview',target:'preview',authorization_digest:authorizationDigest,
++    sha,config_digest:configDigest,executor_sha:executorSha,run_id:'123',attempt:1,holder,fence,
++    state:'RECORDED',deployment_id:'dpl_123',final_state:null,custody_digest:null }] }));
++  await assert.rejects(openPublisherJournal({ pool:wrong,mode:'simulation',executorSha,holder }).read(key), /PEOS_DB_IDENTITY_MISMATCH/);
+ });
+ 
+ test('publisher read rejects cross-project database rows and ambiguous cardinality', async () => {
+--- a/preview-publisher.mjs
++++ b/preview-publisher.mjs
+@@ -101,7 +101,7 @@
+     // Atomic transaction: reserve key AND exclusive team/project publication slot.
+     // Keep the slot until explicit trusted reconciliation, even after receipt.
+     // This prevents cross-SHA races and uncertain retries. Never auto-release.
+-    if(await ports.journal.reserveExclusive(SCOPE.projectId,key,{state:'RESERVED',sha:r.sha,configDigest:r.configDigest,runId:r.runId,attempt:r.attempt})!==true)
++    if(await ports.journal.reserveExclusive(SCOPE.projectId,key,{state:'RESERVED',authorizationDigest:r.authorizationDigest,sha:r.sha,configDigest:r.configDigest,runId:r.runId,attempt:r.attempt})!==true)
+       return hold('RESERVATION_CONFLICT',{key});
+     reserved=true;
+     s=await ports.readSnapshot(r); now=ports.now();
+--- a/preview-publisher.test.mjs
++++ b/preview-publisher.test.mjs
+@@ -13,6 +13,7 @@
+ const check=async(h,reason,calls=0)=>{const x=await publishPreview(h.r,h.ports);assert.equal(x.reason,reason);assert.equal(x.status,'HOLD');assert.equal(h.calls,calls);return x};
+ test('happy path: exact Git SHA, no force or production target',async()=>{let h=harness();let x=await publishPreview(h.r,h.ports);assert.equal(x.status,'SIMULATED_SUBMISSION_RECORDED');assert.equal(x.operationalAdmission,'HOLD');assert.equal(h.calls,1);assert.equal(h.reads,2);assert.equal(h.posts[0].forceNew,'0');assert.equal(h.posts[0].requestBody.gitSource.sha,h.r.sha);assert.equal(h.posts[0].requestBody.gitSource.ref,'preview');assert.equal(h.posts[0].requestBody.target,undefined);assert.equal(h.records.get(x.key).state,'RECORDED')});
+ for(const [k,v] of [['sha','a'],['executorSha','b'],['branch','main'],['target','production'],['projectId','wrong'],['teamId','wrong'],['repository','fork/repo'],['repoId','1'],['configDigest','x'],['authorizationDigest','x'],['attempt',0],['runId','0']]) test('invalid request '+k,async()=>{let h=harness();h.r[k]=v;await check(h,'INVALID_REQUEST')});
++test('reservation forwards the exact one-use authorization digest',async()=>{let h=harness(),seen;let reserve=h.ports.journal.reserveExclusive;h.ports.journal.reserveExclusive=async(project,key,request)=>{seen=request.authorizationDigest;return reserve(project,key,request)};let x=await publishPreview(h.r,h.ports);assert.equal(x.status,'SIMULATED_SUBMISSION_RECORDED');assert.equal(seen,h.r.authorizationDigest)});
+ test('live mode denied',async()=>{let h=harness();h.ports.mode='live';await check(h,'LIVE_ADAPTER_NOT_ENABLED')});
+ for(const k of ['protectedEnvironmentVerified','trustedExecutorVerified','approvalVerified','automaticDeploymentsDisabled','externalWriteIsolationVerified','inventoryComplete'])test('missing verified evidence '+k,async()=>{let h=harness();delete h.snapshot[k];await check(h,'IDENTITY_OR_AUTHORIZATION_INVALID')});
