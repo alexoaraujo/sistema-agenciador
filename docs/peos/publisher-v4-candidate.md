@@ -25,11 +25,18 @@ This branch is a reconciliation candidate. It does not merge or close PRs #92, #
 
 - Seed archive SHA-256: `48e91b2b72aac1e6fd441b0392239e3863d2d5cbda25fabc5a14ce8f63514c08`.
 - The archive is stored as eight ordered Base64 parts under `.github/peos-publisher-v4-transfer/`.
-- The workflow reassembles and verifies the exact archive, extracts it, applies the two checked-in corrective patches, and verifies the package `SHA256SUMS`.
+- The workflow reassembles and verifies the exact archive, extracts it, applies the three checked-in corrective patches, and verifies the package `SHA256SUMS`.
 - The concurrency fence patch accepts one positive monotonic fence and one zero result; it does not assume the winning fence must equal one.
 - Node 26 tests and a disposable PostgreSQL 19 service validate roles, journal behavior, and independent-connection concurrency.
 - The workflow uploads the extracted `peos-publisher-v4/` source tree as `peos-publisher-v4-source-${sha}` for seven days so an independent reviewer can inspect the exact tested source. The archive itself remains opaque in the Git diff; absence of the source artifact is a review blocker, not a PASS.
 
+## Static review corrections added after source extraction
+
+- `preview-publisher.mjs` now forwards the exact `authorizationDigest` into the durable `reserve_attempt` call; a regression test asserts the one-use digest reaches the journal.
+- `postgres-role-adapters.mjs` now selects all scope and authorization columns that its runtime-view mapper validates, and rejects a row whose key differs from the requested key.
+- `authorization-verifier.mjs` now fails closed when the clock returns NaN, infinity, a negative/non-integer value, a non-number, or throws. New tests cover authorization verification, registration, and revocation.
+- `.github/peos-publisher-v4-reconciliation.patch` applies these changes after the seed fixups and concurrency-fence patches, then verifies all entries in `SHA256SUMS`.
+- Local Node.js 22.16.0 regression run: 225/225 tests passed; patch application and package SHA256 manifest verification passed. This is not a substitute for the integrated Node 26 / PostgreSQL 19 rerun now triggered by this patch.
 ## Evidence carried forward — not fresh operational admission
 
 - PR #95 head `1e7f5357e4584309e638ef74ff0784fb5d0ce9d6`: 14 workflows completed successfully; job readback showed 16 successful and 23 skipped jobs. The Backup Contract, custody vulnerability audit, and P0 financial recovery jobs passed, including the AWS image handoff.
