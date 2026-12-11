@@ -6,6 +6,7 @@ on:
       - ".github/peos-publisher-v4-transfer/**"
       - ".github/peos-publisher-v4-fixups.patch"
       - ".github/peos-publisher-v4-concurrency-fence.patch"
+      - ".github/peos-publisher-v4-reconciliation.patch"
       - ".github/workflows/peos-publisher-postgres19.yml"
       - "vercel.json"
       - "docs/peos/publisher-v4-candidate.md"
@@ -52,6 +53,7 @@ jobs:
           tar -xJf /tmp/peos-publisher-v4.tar.xz -C "$GITHUB_WORKSPACE"
           patch --batch --forward -p1 < .github/peos-publisher-v4-fixups.patch
           patch --batch --forward -p1 < .github/peos-publisher-v4-concurrency-fence.patch
+          patch --batch --forward -p1 < .github/peos-publisher-v4-reconciliation.patch
       - name: Publish extracted Publisher V4 source for independent review
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
