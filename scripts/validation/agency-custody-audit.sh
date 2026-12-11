@@ -12,16 +12,8 @@ tar -xzf "$work/trivy.tar.gz" -C "$work" trivy
 export TRIVY_CACHE_DIR="$work/cache"
 "$work/trivy" image --download-db-only --timeout 5m
 status=0
-for image in \
-  'amazon/aws-cli@sha256:562a106d365f102923e0b9f78b1ab3f732d3018cefcac67f53f47ffdffe05ab1'; do
-  echo "SCAN_IMAGE $image"
-  if "$work/trivy" image --image-src remote --platform linux/amd64 --skip-db-update --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --timeout 5m "$image"; then
-    echo "PASS_IMAGE $image"
-  else
-    echo "BLOCKED_IMAGE_SCAN_OR_FINDINGS $image"
-    status=1
-  fi
-done
+python3 scripts/validation/agency-aws-handoff-test.py
+bash scripts/validation/agency-aws-candidate.sh "$work" "$work/trivy"
 # Scan actual executable Go build metadata; fail closed if no package inventory.
 mkdir "$work/bin"
 bash scripts/validation/agency-install-tool.sh age "$work/bin"

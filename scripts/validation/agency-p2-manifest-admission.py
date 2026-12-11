@@ -76,7 +76,7 @@ def trusted_hashes():
                        for t in node.targets)]
     require(len(matches) == 1, "TRUSTED_POLICY_MISSING")
     expected = ast.literal_eval(matches[0])
-    require(isinstance(expected, dict) and set(expected) == {f"{i:04}" for i in range(1, 9)}
+    require(isinstance(expected, dict) and set(expected) == {f"{i:04}" for i in range(1, 10)}
             and all(isinstance(x, str) and re.fullmatch(r"[0-9a-f]{64}", x)
                     for x in expected.values()), "TRUSTED_POLICY_REJECTED")
     return expected
@@ -122,7 +122,7 @@ def verify(entries, baseline, expected, read, *, require_operational, branch):
 
 
 def selftest():
-    payloads = {f"{i:04}": f"-- synthetic migration {i}\n".encode() for i in range(1, 9)}
+    payloads = {f"{i:04}": f"-- synthetic migration {i}\n".encode() for i in range(1, 10)}
     expected = {k: hashlib.sha256(v).hexdigest() for k, v in payloads.items()}
     data = {}
     entries = {}
@@ -161,12 +161,12 @@ def selftest():
     reject(infra, branch="audit/peos-chain-consolidated-20261204")
     reject({"package.json": infra["README.md"]})
     reject({p: v for p, v in entries.items() if p != MANIFEST})
-    reject({p: v for p, v in entries.items() if p != PREFIX + "0008_test.sql"})
-    reject({**entries, PREFIX + "0009_extra.sql": infra["README.md"]})
+    reject({p: v for p, v in entries.items() if p != PREFIX + "0009_test.sql"})
+    reject({**entries, PREFIX + "0010_extra.sql": infra["README.md"]})
     reject({**entries, MANIFEST: ("120000", "blob", key)})
     reject({**entries, PREFIX + "0001_test.sql": ("120000", "blob", "1".zfill(40))})
     reject(entries, blobs={**data, "1".zfill(40): b"changed"})
-    old = {k: v for k, v in manifest.items() if k != "0008"}
+    old = {k: v for k, v in manifest.items() if k != "0009"}
     reject(entries, blobs={**data, key: json.dumps(old).encode()})
     reject(entries, blobs={**data, key: b'{"0001":{},"0001":{}}'})
     wrong = {**manifest, "0001": {**manifest["0001"], "file": "../test.sql"}}

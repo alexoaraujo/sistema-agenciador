@@ -1,0 +1,213 @@
+name: PEOS permanent Preview protected Probe
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+      - 'scripts/**'
+      - 'test/**'
+      - 'db/migrations/**'
+      - 'db/migrations.sha256.json'
+      - 'lib/**'
+      - 'app/api/**'
+      - 'deploy/peos-custody/**'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+    inputs:
+      approved_main_sha:
+        description: Exact reviewed main executor SHA
+        required: true
+        type: string
+      candidate_sha:
+        description: Exact current permanent Preview SHA
+        required: true
+        type: string
+      deployment_id:
+        description: Exact READY P2 Preview deployment
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: peos-permanent-preview-probe-${{ github.event_name == 'workflow_dispatch' && 'protected' || github.ref }}
+  cancel-in-progress: false
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Reject mismatched dispatch without credentials
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          APPROVED_MAIN_SHA: ${{ inputs.approved_main_sha }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import {execFileSync} from "node:child_process";
+          import {executorInputs} from "./scripts/e2e/permanent-probe-executor.mjs";
+          import {verifyExecutor} from "./scripts/e2e/permanent-probe-admission.mjs";
+          verifyExecutor(process.env,execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),executorInputs(process.env));
+          NODE
+      - name: Verify exact Preview migration bytes against reviewed controller policy
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+        run: |
+          set -euo pipefail
+          # Fetch only Git objects; never checkout or execute candidate code.
+          git -c protocol.file.allow=never fetch --no-tags --depth=1 origin refs/heads/preview
+          test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE_SHA"
+          python3 -B scripts/validation/agency-p2-manifest-admission.py verify "$CANDIDATE_SHA" - operational preview
+      - name: Run offline contracts
+        run: |
+          set -euo pipefail
+          node --test test/peos-permanent-*.test.mjs
+          python3 -B scripts/validation/agency-p2-manifest-admission.py selftest
+          python3 -B scripts/validation/agency-p2-manifest-admission.py verify "$(git rev-parse HEAD)" - operational preview
+          bash -n scripts/validation/peos-permanent-probe-cleanup.sh
+          bash scripts/validation/agency-install-tool.sh actionlint "$RUNNER_TEMP/agency-tools"
+          "$RUNNER_TEMP/agency-tools/actionlint" .github/workflows/*.yml
+      - name: Exercise real age with disposable synthetic journal
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          tools="$(mktemp -d)"
+          trap 'rm -rf -- "$tools"; test ! -e "$tools"' EXIT
+          bash scripts/validation/agency-install-tool.sh age "$tools"
+          export PEOS_SYNTHETIC_AGE_DIR="$tools"
+          PEOS_SYNTHETIC_AGE_SHA256="$(sha256sum "$tools/age" | cut -d ' ' -f 1)"
+          export PEOS_SYNTHETIC_AGE_SHA256
+          node --test scripts/validation/peos-journal-age-roundtrip.mjs
+  audit:
+    needs: contract
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_main_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      manifest_sha: ${{ steps.seal.outputs.manifest_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: seal
+        run: bash scripts/validation/agency-custody-audit.sh "$RUNNER_TEMP/peos-permanent-probe-toolchain"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: peos-permanent-probe-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/peos-permanent-probe-toolchain/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+  protected-probe:
+    needs: [contract, audit]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_main_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: AGENCY-P2-Permanent-Preview-Probe
+    permissions:
+      contents: read
+      actions: read
+    env:
+      APPROVED_MAIN_SHA: ${{ inputs.approved_main_sha }}
+      CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+      DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+      AGENCY_TOOLCHAIN_MANIFEST_SHA: ${{ needs.audit.outputs.manifest_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Validate native protection and exact readback before SQL credentials
+        env:
+          PEOS_GITHUB_READ_TOKEN: ${{ secrets.PEOS_GITHUB_READ_TOKEN }}
+          VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
+          AGENCY_P2_NEON_METADATA_TOKEN: ${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}
+          PEOS_PERMANENT_PROBE_AUTHORIZATION: ${{ vars.PEOS_PERMANENT_PROBE_AUTHORIZATION }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import {execFileSync} from "node:child_process";
+          import {executorInputs} from "./scripts/e2e/permanent-probe-executor.mjs";
+          import {readPermanentProbe} from "./scripts/e2e/permanent-probe-readback.mjs";
+          const result=await readPermanentProbe(process.env,execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),executorInputs(process.env));
+          if(result.result!=="PASS_PERMANENT_PROBE_TRANSPORT_READBACK_ONLY")throw Error("HOLD");
+          console.log("PASS_PROTECTED_PERMANENT_READBACK_ONLY");
+          NODE
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: peos-permanent-probe-toolchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/peos-permanent-probe-toolchain
+      - name: Verify sealed toolchain and load audited image without provider credentials
+        run: |
+          set -euo pipefail
+          umask 077
+          node --input-type=module <<'NODE'
+          import {join} from "node:path";
+          import {executorInputs} from "./scripts/e2e/permanent-probe-executor.mjs";
+          import {verifySealedToolchain} from "./scripts/e2e/permanent-probe-orchestration.mjs";
+          await verifySealedToolchain(join(process.env.RUNNER_TEMP,"peos-permanent-probe-toolchain"),process.env,executorInputs(process.env));
+          NODE
+          python3 -B scripts/validation/agency-toolchain-handoff.py load "$RUNNER_TEMP/peos-permanent-probe-toolchain"
+          mkdir -m 700 -- "$RUNNER_TEMP/peos-permanent-probe-private-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+      - id: probe
+        name: Protected read-only runtime and advisory lock Probe
+        env:
+          PEOS_GITHUB_READ_TOKEN: ${{ secrets.PEOS_GITHUB_READ_TOKEN }}
+          VERCEL_READ_TOKEN: ${{ secrets.VERCEL_READ_TOKEN }}
+          AGENCY_P2_NEON_METADATA_TOKEN: ${{ secrets.AGENCY_P2_NEON_METADATA_TOKEN }}
+          PEOS_PERMANENT_PROBE_AUTHORIZATION: ${{ vars.PEOS_PERMANENT_PROBE_AUTHORIZATION }}
+          PEOS_PERMANENT_RUNTIME_DATABASE_URL: ${{ secrets.PEOS_PERMANENT_RUNTIME_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import {runPreparedPermanentProbe} from "./scripts/e2e/permanent-probe-executor.mjs";
+          try{
+            const result=await runPreparedPermanentProbe();
+            if(result.result!=="PASS_PERMANENT_PROBE_COMPONENTS_ONLY")throw Error("HOLD");
+            console.log("PASS_PERMANENT_PREVIEW_PROBE_ONLY_NOT_ADMISSION");
+          }catch{console.error("HOLD_PERMANENT_PREVIEW_PROBE");process.exitCode=1}
+          NODE
+      - id: cleanup
+        name: Independently clean only this run and attempt
+        if: always()
+        timeout-minutes: 3
+        run: bash scripts/validation/peos-permanent-probe-cleanup.sh
+      - id: receipt
+        name: Seal Probe receipt after successful cleanup
+        if: success() && steps.probe.outcome == 'success' && steps.cleanup.outcome == 'success'
+        env:
+          PROBE_OUTCOME: ${{ steps.probe.outcome }}
+          CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
+        run: |
+          set -euo pipefail
+          umask 077
+          node --input-type=module <<'NODE'
+          import {emitProbeReceipt} from "./scripts/e2e/permanent-probe-receipt.mjs";
+          await emitProbeReceipt();
+          NODE
+      - name: Upload immutable Probe receipt
+        if: success() && steps.receipt.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: peos-permanent-probe-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/peos-permanent-probe-receipt/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: false

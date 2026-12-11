@@ -9,7 +9,7 @@ function fixture(name="preview"){
 function url(p,user="agenciador_runtime_login"){return "postgresql://"+user+":synthetic@"+p.host+"/agenciador?sslmode=verify-full&channel_binding=require"}
 for(const name of ["preview","development"]){
  test("exact permanent metadata "+name,()=>{const {branch,endpoint}=fixture(name);assert.equal(verifyPermanentNeonReadback(name,branch,endpoint).operationalAdmission,"NOT_ATTESTED")});
- test("exact connection formats "+name,()=>{const {p}=fixture(name);for(const purpose of ["runtime","concurrency"]){const result=verifyPermanentConnection(name,purpose,url(p,"agenciador_"+purpose+"_login"));assert.equal(result.operationalAdmission,"NOT_ATTESTED");assert.ok(!JSON.stringify(result).includes("synthetic"))}});
+ test("exact connection formats "+name,()=>{const {p}=fixture(name);for(const purpose of ["runtime","concurrency"]){const result=verifyPermanentConnection(name,purpose,url(p));assert.equal(result.operationalAdmission,"NOT_ATTESTED");assert.ok(!JSON.stringify(result).includes("synthetic"))}});
 }
 for(const [label,mutate] of [
  ["wrong project",d=>d.branch.project_id="production"],
@@ -39,6 +39,15 @@ for(const [label,mutate] of [
  ["encoded newline",u=>u.replace("synthetic","%0A")],
  ["porta padrão explícita",u=>u.replace("/agenciador",":5432/agenciador")],
  ["bad port",u=>u.replace("/agenciador",":5433/agenciador")],
+ ["empty fragment",u=>u+"#"],
+ ["normalized authority",u=>u.replace(fixture().p.host,fixture().p.host.toUpperCase())],
  ["fragment",u=>u+"#bad"]
 ])test("reject connection "+label,()=>assert.throws(()=>verifyPermanentConnection("preview","runtime",mutate(url(fixture().p)))));
 test("reject unlisted profile and purpose",()=>{assert.throws(()=>permanentNeonProfile("production"));assert.throws(()=>permanentNeonProfile("__proto__"));assert.throws(()=>verifyPermanentConnection("preview","owner",url(fixture().p)))});
+
+test("concurrency cannot authenticate as the historical NOLOGIN role",()=>{
+ for(const name of ["preview","development"]){const {p}=fixture(name);
+  assert.throws(()=>verifyPermanentConnection(name,"concurrency",url(p,"agenciador_concurrency_login")));
+  assert.throws(()=>verifyPermanentConnection(name,"concurrency",url(p,"agenciador_migrator_login")));
+ }
+});

@@ -1,0 +1,57 @@
+--- a/peos-publisher-v4/README.md
++++ b/peos-publisher-v4/README.md
+@@ -1,6 +1,6 @@
+ # PEOS Publisher V4 — role-separated PostgreSQL journal candidate
+ 
+-**Status: CANDIDATE / SIMULATION-ONLY / PRODUCTION HOLD.** This package is not published to GitHub and has not been applied to Neon, B2, or Vercel. It is scoped to the dedicated P2 Preview project and a separate journal database.
++**Status: CANDIDATE / SIMULATION-ONLY / PRODUCTION HOLD.** The immutable seed archive is included in Draft PR #96; it has not been applied to Neon, B2, or Vercel. It is scoped to the dedicated P2 Preview project and a separate journal database.
+ 
+ ## What changed in V4
+ 
+@@ -64,7 +64,7 @@
+ - Ed25519: valid and tampered envelopes tested using ephemeral test keypairs; no production private key is included.
+ - PostgreSQL 19 execution: **NOT RUN**. This environment has no PostgreSQL server, `psql`, Docker, or PostgreSQL 19 service.
+ - Node 26 execution: **NOT RUN**. The repository requires Node `>=26 <27`; the local runtime is Node 22.16.0. The included manual workflow is the next real validation gate.
+-- No live Neon branch, B2 bucket, Vercel project, GitHub branch, PR, deployment, secret, or ruleset was modified.
++- The package itself contains no live integration or Production mutation. Staging created a GitHub candidate branch and Draft PR #96. The initial Preview webhook attempts were canceled before build; the corrected head has no new Vercel deployment record. No Neon branch, B2 bucket, Vercel project settings, Production, secret, or ruleset was changed.
+ 
+ ## Disposable PostgreSQL 19 validation
+ 
+--- a/peos-publisher-v4/scripts/postgres19-concurrency.sh
++++ b/peos-publisher-v4/scripts/postgres19-concurrency.sh
+@@ -15,14 +15,14 @@
+ # Each racing publisher must present a distinct, signed, one-use authorization.
+ psql -XAtq -v ON_ERROR_STOP=1 <<SQL
+ SET SESSION AUTHORIZATION agenciador_authorization_verifier;
+-SELECT peos_publisher.register_authorization('$(printf '7%.0s' {1..64})','$(printf '3%.0s' {1..40})','$(printf 'c%.0s' {1..64})','$(printf 'd%.0s' {1..40})','456',1,'team_oZwyOnhX8Gfx4JNflFubUelo','prj_I7D83LpNZQRk3i2ljbeiCFNqTCkx','alexoaraujo/sistema-agenciador','1475209225','preview','preview',clock_timestamp()-interval '1 second',clock_timestamp()+interval '45 minutes','test-auth-v1','$(printf '8%.0s' {1..64})');
+-SELECT peos_publisher.register_authorization('$(printf '9%.0s' {1..64})','$(printf '5%.0s' {1..40})','$(printf 'c%.0s' {1..64})','$(printf 'd%.0s' {1..40})','456',1,'team_oZwyOnhX8Gfx4JNflFubUelo','prj_I7D83LpNZQRk3i2ljbeiCFNqTCkx','alexoaraujo/sistema-agenciador','1475209225','preview','preview',clock_timestamp()-interval '1 second',clock_timestamp()+interval '45 minutes','test-auth-v1','$(printf 'a%.0s' {1..64})');
++SELECT peos_publisher.register_authorization('$(printf 'a%.0s' {1..64})','$(printf '3%.0s' {1..40})','$(printf 'c%.0s' {1..64})','$(printf 'd%.0s' {1..40})','456',1,'team_oZwyOnhX8Gfx4JNflFubUelo','prj_I7D83LpNZQRk3i2ljbeiCFNqTCkx','alexoaraujo/sistema-agenciador','1475209225','preview','preview',clock_timestamp()-interval '1 second',clock_timestamp()+interval '45 minutes','test-auth-v1','$(printf '8%.0s' {1..64})');
++SELECT peos_publisher.register_authorization('$(printf 'b%.0s' {1..64})','$(printf '5%.0s' {1..40})','$(printf 'c%.0s' {1..64})','$(printf 'd%.0s' {1..40})','456',1,'team_oZwyOnhX8Gfx4JNflFubUelo','prj_I7D83LpNZQRk3i2ljbeiCFNqTCkx','alexoaraujo/sistema-agenciador','1475209225','preview','preview',clock_timestamp()-interval '1 second',clock_timestamp()+interval '45 minutes','test-auth-v1','$(printf 'a%.0s' {1..64})');
+ RESET SESSION AUTHORIZATION;
+ SQL
+ 
+ a="$(mktemp)"; b="$(mktemp)"; trap 'rm -f "$a" "$b"' EXIT
+-reserve "$(printf '2%.0s' {1..64})" "$(printf '7%.0s' {1..64})" "$(printf '3%.0s' {1..40})" '22222222-2222-4222-8222-222222222222' >"$a" & p1=$!
+-reserve "$(printf '4%.0s' {1..64})" "$(printf '9%.0s' {1..64})" "$(printf '5%.0s' {1..40})" '44444444-4444-4444-8444-444444444444' >"$b" & p2=$!
++reserve "$(printf '2%.0s' {1..64})" "$(printf 'a%.0s' {1..64})" "$(printf '3%.0s' {1..40})" '22222222-2222-4222-8222-222222222222' >"$a" & p1=$!
++reserve "$(printf '4%.0s' {1..64})" "$(printf 'b%.0s' {1..64})" "$(printf '5%.0s' {1..40})" '44444444-4444-4444-8444-444444444444' >"$b" & p2=$!
+ wait "$p1"; wait "$p2"
+ x="$(tr -d '\r\n' <"$a")"; y="$(tr -d '\r\n' <"$b")"
+ if ! { [[ "$x" == 1 && "$y" == 0 ]] || [[ "$x" == 0 && "$y" == 1 ]]; }; then
+--- a/peos-publisher-v4/SHA256SUMS
++++ b/peos-publisher-v4/SHA256SUMS
+@@ -1,4 +1,4 @@
+-6ef78fd7e92f84d7ce840bf03896a45d47478e351b7caa5ab3d30487fa04da0b  README.md
++fd83b2bfc13fe4125cd3c8a0ba4b22679fe3f722489286f201ea4d622ea760d3  README.md
+ a29e80aaaca738f8e961ba23cd0d5afb4d60cce5e405fbc61428098955469bb1  authorization-verifier.mjs
+ 6202f0cbb2888e268aeee410274b6543809bca48c9985a48303c7b81dd3144b6  authorization-verifier.test.mjs
+ 5a9e65560fba6b4df93aed592888627b2f07c27e482e35ca82abb9c180b9abc5  custody.mjs
+@@ -20,7 +20,7 @@
+ 8d9e78a8dfaecc4b0b86c77561b1a5947539fceae7e6d133cc5d09fffa66e9f2  readonly-adapters.test.mjs
+ 21494b917d6f16fb9427c0bd9dc4db4077cd9c06a8164ae9444f8068b5e1f39e  role-readback.sql
+ 857eaa7693ee0323bc7f330d5f7f454489ba397162d9fd850fdf41ec4461b387  roles-bootstrap.sql
+-1279fe990df8e272d93a0e52db62da99d72c719bbbee5f53739a6efa1442eb38  scripts/postgres19-concurrency.sh
++63f82721f5a32423091e14a8119fb6c31c6d9876e10742c502b583b65184c1a6  scripts/postgres19-concurrency.sh
+ 05e00a422a3822713a8b8c4e784efff653868f4f4c5b541888f4b497fcb85fd1  scripts/postgres19-smoke.sh
+ 6a3c61679b5cb3850c61a9962409c49de683d8461208c34ead160667bc8bf090  sqlite-journal.mjs
+ e9ec5acc63729d85f286f33766e37489a909db5c64a84af79f0bf2d2cf79917c  sqlite-journal.test.mjs

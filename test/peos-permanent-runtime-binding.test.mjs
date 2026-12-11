@@ -39,3 +39,22 @@ test("legacy mode cannot bind permanent hosts even with legacy database",()=>{
  const e={AGENCY_DB_HOST:host,DATABASE_URL:url.replace("/agenciador?","/agenciador_db?")};
  assert.equal(runtimeDatabaseBinding(e,now),null);
 });
+
+test("legacy mode rejects every permanent host and identity, including baseline",()=>{
+ for(const [branch,endpoint] of [["br-jolly-queen-b6lebjzw","ep-falling-term-b6mcknf5"],["br-quiet-feather-b6j6fdvc","ep-old-recipe-b6ejcurh"],["br-royal-moon-b6mpjt1v","ep-plain-mountain-b6yk11kh"]]){
+  const h=endpoint+".c-2.sa-east-1.aws.neon.tech";
+  const legacy={...valid,AGENCY_RUNTIME_PROFILE:"legacy-disposable",VERCEL_GIT_COMMIT_REF:"audit/synthetic",AGENCY_OPERATIONAL_BRANCH_ID:branch,AGENCY_OPERATIONAL_ENDPOINT_ID:endpoint,AGENCY_DB_HOST:h,AGENCY_OPERATIONAL_DB_HOST:h,DATABASE_URL:url.replace(host,h).replace("/agenciador?","/agenciador_db?")};
+  assert.equal(runtimeDatabaseBinding(legacy,now),null);
+  assert.equal(operationalBinding(legacy,now),null);
+  const fakeHost="ep-synthetic-123.c-2.sa-east-1.aws.neon.tech";
+  assert.equal(operationalBinding({...legacy,AGENCY_OPERATIONAL_ENDPOINT_ID:"ep-synthetic-123",AGENCY_DB_HOST:fakeHost,AGENCY_OPERATIONAL_DB_HOST:fakeHost,DATABASE_URL:legacy.DATABASE_URL.replace(h,fakeHost)},now),null);
+ }
+});
+
+test("permanent runtime rejects ambiguous URLs rejected by the Probe",()=>{
+ for(const connection of [url+"#",url.replace(host,host+":"),url.replace(host,host+"\t")]){
+  const e={...valid,DATABASE_URL:connection};
+  assert.equal(runtimeDatabaseBinding(e,now),null);
+  assert.equal(operationalBinding(e,now),null);
+ }
+});

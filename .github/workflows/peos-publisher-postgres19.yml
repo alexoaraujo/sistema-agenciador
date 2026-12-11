@@ -1,0 +1,81 @@
+name: PEOS Publisher PostgreSQL 19
+on:
+  pull_request:
+    branches: [development]
+    paths:
+      - ".github/peos-publisher-v4-transfer/**"
+      - ".github/peos-publisher-v4-fixups.patch"
+      - ".github/peos-publisher-v4-concurrency-fence.patch"
+      - ".github/peos-publisher-v4-reconciliation.patch"
+      - ".github/workflows/peos-publisher-postgres19.yml"
+      - "vercel.json"
+      - "docs/peos/publisher-v4-candidate.md"
+      - ".github/workflows/agency-p2-custody.yml"
+      - ".github/workflows/agency-p2-preserved-restore.yml"
+      - "scripts/validation/agency-custody-audit.sh"
+      - "scripts/validation/agency-p2-custody.py"
+      - "scripts/vercel/ignore-build-step.sh"
+      - "test/vercel-ignore-build-step.test.mjs"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  postgres19:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: peos-test-only
+          POSTGRES_DB: peos_publisher_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d peos_publisher_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      - name: Reassemble and verify immutable Publisher V4 archive
+        env:
+          EXPECTED_SHA256: "48e91b2b72aac1e6fd441b0392239e3863d2d5cbda25fabc5a14ce8f63514c08"
+        run: |
+          cat .github/peos-publisher-v4-transfer/part-*.b64 | base64 --decode > /tmp/peos-publisher-v4.tar.xz
+          echo "${EXPECTED_SHA256}  /tmp/peos-publisher-v4.tar.xz" | sha256sum --check
+          tar -xJf /tmp/peos-publisher-v4.tar.xz -C "$GITHUB_WORKSPACE"
+          patch --batch --forward -p1 < .github/peos-publisher-v4-fixups.patch
+          patch --batch --forward -p1 < .github/peos-publisher-v4-concurrency-fence.patch
+          patch --batch --forward -p1 < .github/peos-publisher-v4-reconciliation.patch
+      - name: Publish extracted Publisher V4 source for independent review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: peos-publisher-v4-source-${{ github.sha }}
+          path: peos-publisher-v4/
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 6
+      - name: Verify package checksums and run Node 26 tests
+        working-directory: peos-publisher-v4
+        run: |
+          sha256sum --check SHA256SUMS
+          node --test ./*.test.mjs
+          bash -n scripts/postgres19-smoke.sh scripts/postgres19-concurrency.sh
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Run real PostgreSQL 19 role, journal and concurrency validation
+        working-directory: peos-publisher-v4
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGDATABASE: peos_publisher_test
+          PGUSER: postgres
+          PGPASSWORD: peos-test-only
+        run: ./scripts/postgres19-smoke.sh
