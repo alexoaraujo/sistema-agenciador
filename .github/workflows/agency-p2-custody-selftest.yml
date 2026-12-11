@@ -6,6 +6,7 @@ on:
       - "scripts/validation/agency_p2_custody_binding.py"
       - ".github/workflows/agency-p2-custody-selftest.yml"
       - ".github/workflows/agency-p2-preserved-restore.yml"
+      - "docs/peos/publisher-v4-candidate.md"
   push:
     branches: [main]
     paths:
