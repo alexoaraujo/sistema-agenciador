@@ -35,7 +35,6 @@ const blocked=[
  ["missing repository ID",{VERCEL_GIT_REPO_ID:""}],
  ["wrong repository ID",{VERCEL_GIT_REPO_ID:"0000000000"}],
  ["unknown project",{VERCEL_PROJECT_ID:"prj_unknown"}],
- ["unknown project",{VERCEL_PROJECT_ID:"prj_unknown"}],
  ["missing project",{VERCEL_PROJECT_ID:""}],
  ["fork",{VERCEL_GIT_REPO_OWNER:"other"}],
  ["wrong repo",{VERCEL_GIT_REPO_SLUG:"other"}],
@@ -49,6 +48,8 @@ for(const [name,env] of blocked)test("skip "+name,()=>assert.equal(run(env),0));
 test("static Git configuration blocks candidate, development and main while preserving Preview",()=>{
  const config=JSON.parse(readFileSync(new URL("../vercel.json",import.meta.url),"utf8"));
  assert.equal(config.git.deploymentEnabled["audit/peos-integrated-91-92-0009-20261210"],false);
+ assert.equal(config.git.deploymentEnabled["audit/peos-publisher-v4-pg19-20261210"],false);
+ assert.equal(config.git.deploymentEnabled["audit/peos-reconcile-publisher-v4-0009-20261210"],false);
  assert.equal(config.git.deploymentEnabled.development,false);
  assert.equal(config.git.deploymentEnabled.main,false);
  assert.equal(config.git.deploymentEnabled.preview,true);
