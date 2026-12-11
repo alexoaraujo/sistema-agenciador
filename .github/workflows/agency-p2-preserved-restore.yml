@@ -9,7 +9,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: agency-p2-preserved-restore
+  # Shared with agency-p2-custody.yml to serialize the common Neon source/restore resources.
+  group: agency-p2-custody
   cancel-in-progress: false
 jobs:
   dispatch-authorization:
