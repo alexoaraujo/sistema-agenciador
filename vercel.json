@@ -3,6 +3,8 @@
   "git": {
     "deploymentEnabled": {
       "audit/peos-integrated-91-92-0009-20261210": false,
+      "audit/peos-publisher-v4-pg19-20261210": false,
+      "audit/peos-reconcile-publisher-v4-0009-20261210": false,
       "development": false,
       "main": false,
       "preview": true
